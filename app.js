@@ -21,13 +21,21 @@ const MODULES = [
   { key: "finance", label: "Finance" },
   { key: "marketing", label: "Marketing" },
   { key: "technology", label: "Technology" },
+  { key: "connections", label: "Connected accounts" },
   { key: "profile", label: "Company profile" },
 ];
 const MARKETING_SUB = [
   { key: "hot-leads", label: "Hot Leads OS" },
   { key: "inbound-leads", label: "Inbound Leads OS" },
   { key: "pipeline", label: "Prospect Pipeline" },
+  { key: "blog-plan", label: "Blog Plan" },
+  { key: "partners", label: "Partners" },
 ];
+
+/* One ordered stage list shared by Sales, Prospect Pipeline and Blog Plan,
+   so an empty stage still shows up and the count never hides a gap. */
+const LEAD_STAGES = ["Sourced", "Qualified", "Contacted", "Offer Made", "Proposal Review Booked", "Closed Won", "Nurture", "Closed Lost"];
+const CONTENT_STAGES = ["Ideated", "Drafting", "In review", "Published", "Indexed", "Ranking"];
 
 const state = { user: null, workspace: null, companies: [], slug: null, module: "overview", cache: {} };
 
@@ -276,6 +284,11 @@ async function renderView() {
   const clients = await get("clients", { company_id: c.id });
   const leads = await get("leads", { company_id: c.id });
   const tech = await get("tech_stack", { company_id: c.id });
+  const plan = await get("content_plan", { company_id: c.id });
+  const partners = await get("partners", { company_id: c.id });
+  const conns = await get("connections", { company_id: c.id });
+  const wsConns = state.workspace ? await get("connections", { workspace_id: state.workspace.id }) : [];
+  const allConns = conns.concat((wsConns || []).filter((x) => !x.company_id));
 
   const recent = search.slice(-3);
   const imp90 = recent.reduce((s, r) => s + Number(r.impressions || 0), 0);
@@ -364,9 +377,9 @@ async function renderView() {
       break;
 
     case "sales": {
-      const stages = {};
-      pipeline.forEach((l) => { stages[l.stage || "New"] = (stages[l.stage || "New"] || 0) + 1; });
-      const stageRows = Object.entries(stages).sort((a, b) => b[1] - a[1]);
+      const counts = {};
+      pipeline.forEach((l) => { counts[l.stage || "Sourced"] = (counts[l.stage || "Sourced"] || 0) + 1; });
+      const stageRows = LEAD_STAGES.map((s) => [s, counts[s] || 0]);
       const max = Math.max(1, ...stageRows.map((s) => s[1]));
       view.innerHTML = `<div class="grid g4">
         ${kpi("Pipeline contacts", n0(pipeline.length), "From the prospect pipeline")}
@@ -374,8 +387,8 @@ async function renderView() {
         ${kpi("Inbound leads", n0(inbound.length), "")}
         ${kpi("Pipeline value", money(pipeline.reduce((s, l) => s + Number(l.value || 0), 0)), "Unset until values are entered")}
       </div>
-      <div class="sec"><div class="sec-head"><h2>Pipeline by stage</h2></div>
-        <div class="card">${stageRows.length ? stageRows.map(([stage, count]) => `<div style="display:flex;align-items:center;gap:12px;margin-bottom:8px"><div style="width:150px;font-size:13px">${esc(stage)}</div><div style="flex:1;height:8px;border-radius:99px;background:#eef2f7;overflow:hidden"><div style="height:100%;width:${(count / max) * 100}%;background:#16294a"></div></div><div class="mini" style="width:44px;text-align:right">${n0(count)}</div></div>`).join("") : `<div class="mini">No pipeline contacts yet.</div>`}</div></div>
+      <div class="sec"><div class="sec-head"><h2>Pipeline by stage</h2><span class="mini">Every stage, in order</span></div>
+        <div class="card">${LEAD_STAGES.map((stage) => { const count = counts[stage] || 0; return `<div style="display:flex;align-items:center;gap:12px;margin-bottom:8px"><div style="width:190px;font-size:13px">${esc(stage)}</div><div style="flex:1;height:8px;border-radius:99px;background:#eef2f7;overflow:hidden"><div style="height:100%;width:${(count / max) * 100}%;background:${count ? "#16294a" : "transparent"}"></div></div><div class="mini" style="width:44px;text-align:right">${n0(count)}</div></div>`; }).join("")}</div></div>
       <div class="sec"><div class="sec-head"><h2>Latest contacts</h2><span class="mini"><a href="#/${esc(c.slug)}/pipeline">Open prospect pipeline</a></span></div>
         <div class="card">${pipeline.length ? table(["Contact", "Company", "Stage", "Email"], pipeline.slice(0, 10).map((l) => `<tr><td>${esc(l.name)}</td><td>${esc(l.company || "")}</td><td><span class="pill">${esc(l.stage || "")}</span></td><td class="mini">${esc(l.email || "")}</td></tr>`)) : `<div class="empty">No contacts yet.</div>`}</div></div>`;
       break;
@@ -399,6 +412,12 @@ async function renderView() {
         <a class="card" href="#/${esc(c.slug)}/inbound-leads" style="text-decoration:none;color:inherit"><h3>Inbound Leads OS</h3><div class="stat">${n0(inbound.length)}</div><div class="stat-sub">Form, quote and booking requests</div></a>
         <a class="card" href="#/${esc(c.slug)}/pipeline" style="text-decoration:none;color:inherit"><h3>Prospect Pipeline</h3><div class="stat">${n0(pipeline.length)}</div><div class="stat-sub">Outbound list for this company</div></a>
       </div>
+      <div class="sec"><div class="sec-head"><h2>Content and partners</h2></div>
+        <div class="grid g3">
+          <a class="card" href="#/${esc(c.slug)}/blog-plan" style="text-decoration:none;color:inherit"><h3>Blog Plan</h3><div class="stat">${n0(plan.length)}</div><div class="stat-sub">${n0(plan.filter((p) => p.stage === "Published" || p.stage === "Indexed" || p.stage === "Ranking").length)} live, ${n0(plan.filter((p) => ["Ideated", "Drafting", "In review"].indexOf(p.stage || "") >= 0).length)} in progress</div></a>
+          <a class="card" href="#/${esc(c.slug)}/partners" style="text-decoration:none;color:inherit"><h3>Partners</h3><div class="stat">${n0(partners.length)}</div><div class="stat-sub">Growers, resellers and referral partners</div></a>
+          <a class="card" href="#/${esc(c.slug)}/connections" style="text-decoration:none;color:inherit"><h3>Connected accounts</h3><div class="stat">${n0(allConns.length)}</div><div class="stat-sub">Sources feeding this company's numbers</div></a>
+        </div></div>
       <div class="sec"><div class="sec-head"><h2>Search and content</h2></div>
         <div class="grid g3">
           ${kpi("Search impressions, 3 months", n0(imp90), "Google Search only")}
@@ -420,21 +439,65 @@ async function renderView() {
     }
 
     case "pipeline": {
-      const stages = Array.from(new Set(pipeline.map((l) => l.stage || "New")));
+      const stageCounts = {};
+      pipeline.forEach((l) => { const s = l.stage || "Sourced"; stageCounts[s] = (stageCounts[s] || 0) + 1; });
+      const stages = LEAD_STAGES.concat(Object.keys(stageCounts).filter((s) => LEAD_STAGES.indexOf(s) < 0));
       const active = state.pipelineStage || "All";
-      const list = active === "All" ? pipeline : pipeline.filter((l) => (l.stage || "New") === active);
+      const list = active === "All" ? pipeline : pipeline.filter((l) => (l.stage || "Sourced") === active);
       view.innerHTML = `<div class="grid g4">
         ${kpi("Contacts", n0(pipeline.length), "Outbound list for " + c.name)}
-        ${kpi("Stages", n0(stages.length), "")}
+        ${kpi("Working stages", n0(stages.filter((s) => stageCounts[s]).length), "Stages with contacts")}
         ${kpi("With email", n0(pipeline.filter((l) => l.email).length), "")}
         ${kpi("With phone", n0(pipeline.filter((l) => l.phone).length), "")}
       </div>
-      <div class="sec"><div class="tabs">${["All"].concat(stages).map((s) => `<button class="tab${s === active ? " on" : ""}" data-stage="${esc(s)}">${esc(s)}</button>`).join("")}</div>
+      <div class="sec"><div class="tabs">${["All"].concat(stages).map((s) => `<button class="tab${s === active ? " on" : ""}" data-stage="${esc(s)}">${esc(s)}${s === "All" ? " " + n0(pipeline.length) : " " + n0(stageCounts[s] || 0)}</button>`).join("")}</div>
         <div class="card">${list.length ? table(["Company", "Domain", "Contact", "Email", "Stage"], list.slice(0, 200).map((l) => `<tr><td>${esc(l.name)}</td><td class="mini">${esc(l.company || "")}</td><td>${esc(l.next_action || "")}</td><td class="mini">${esc(l.email || "")}</td><td><span class="pill">${esc(l.stage || "")}</span></td></tr>`)) : `<div class="empty">Nothing in this stage.</div>`}
         ${list.length > 200 ? `<div class="mini" style="margin-top:10px">Showing the first 200 of ${n0(list.length)}.</div>` : ""}</div></div>`;
       view.querySelectorAll(".tab").forEach((el) => el.addEventListener("click", () => { state.pipelineStage = el.dataset.stage; renderView(); }));
       break;
     }
+
+    case "blog-plan": {
+      const counts = {};
+      plan.forEach((p) => { const s = p.stage || "Ideated"; counts[s] = (counts[s] || 0) + 1; });
+      const active = state.planStage || "All";
+      const list = active === "All" ? plan : plan.filter((p) => (p.stage || "Ideated") === active);
+      const order = (p) => { const i = CONTENT_STAGES.indexOf(p.stage || "Ideated"); return i < 0 ? 99 : i; };
+      const sorted = list.slice().sort((a, b) => order(a) - order(b) || String(a.title).localeCompare(String(b.title)));
+      view.innerHTML = `<div class="grid g4">
+        ${kpi("Pieces planned", n0(plan.length), "All stages")}
+        ${kpi("In progress", n0((counts["Ideated"] || 0) + (counts["Drafting"] || 0) + (counts["In review"] || 0)), "Ideated, drafting, in review")}
+        ${kpi("Published", n0((counts["Published"] || 0) + (counts["Indexed"] || 0) + (counts["Ranking"] || 0)), "Live on the site")}
+        ${kpi("Ranking", n0(counts["Ranking"] || 0), "Position 20 or better in Search Console")}
+      </div>
+      <div class="sec"><div class="tabs">${["All"].concat(CONTENT_STAGES).map((s) => `<button class="tab${s === active ? " on" : ""}" data-stage="${esc(s)}">${esc(s)}${s === "All" ? " " + n0(plan.length) : " " + n0(counts[s] || 0)}</button>`).join("")}</div>
+        <div class="card">${sorted.length ? table(["Title", "Target query", "Cluster", "Stage", "Owner", "URL"], sorted.map((p) => `<tr><td>${p.url ? `<a href="${esc(p.url)}" target="_blank" rel="noopener">${esc(p.title)}</a>` : esc(p.title)}</td><td class="mini">${esc(p.target_query || "not set")}</td><td class="mini">${esc(p.cluster || "")}</td><td><span class="pill ${p.stage === "Ranking" ? "green" : p.stage === "Published" || p.stage === "Indexed" ? "" : "amber"}">${esc(p.stage || "")}</span></td><td class="mini">${esc(p.owner || "")}</td><td class="mini">${p.url ? `<a href="${esc(p.url)}" target="_blank" rel="noopener">open</a>` : "not published"}</td></tr>`), 4) : `<div class="empty">No blog pieces in this stage yet.</div>`}</div>
+        <div class="stat-sub">Stages: ${CONTENT_STAGES.join(", ")}. Published means live, Indexed means Search Console is showing it, Ranking means it holds position 20 or better.</div></div>`;
+      view.querySelectorAll(".tab").forEach((el) => el.addEventListener("click", () => { state.planStage = el.dataset.stage; renderView(); }));
+      break;
+    }
+
+    case "partners":
+      view.innerHTML = `<div class="grid g4">
+        ${kpi("Partners", n0(partners.length), "All types")}
+        ${kpi("Active", n0(partners.filter((p) => p.status === "Active").length), "")}
+        ${kpi("In conversation", n0(partners.filter((p) => p.status === "In conversation").length), "")}
+        ${kpi("With a link", n0(partners.filter((p) => p.url).length), "")}
+      </div>
+      <div class="sec"><div class="sec-head"><h2>Partner list</h2><span class="mini">Per company</span></div>
+        <div class="card">${partners.length ? table(["Partner", "Type", "Status", "Contact", "Email", "Link"], partners.map((p) => `<tr><td>${esc(p.name)}</td><td class="mini">${esc(p.partner_type || "")}</td><td><span class="pill ${p.status === "Active" ? "green" : ""}">${esc(p.status || "")}</span></td><td class="mini">${esc(p.contact_name || "")}</td><td class="mini">${esc(p.email || "")}</td><td class="mini">${p.url ? `<a href="${esc(p.url)}" target="_blank" rel="noopener">open</a>` : "not entered"}</td></tr>`)) : `<div class="empty">No partners recorded for this company yet. Growers, resellers and referral partners all live here.</div>`}</div></div>`;
+      break;
+
+    case "connections":
+      view.innerHTML = `<div class="grid g4">
+        ${kpi("Connected accounts", n0(allConns.length), "For this company")}
+        ${kpi("Connected", n0(allConns.filter((x) => x.status === "connected").length), "")}
+        ${kpi("Needs attention", n0(allConns.filter((x) => String(x.status || "").indexOf("connected") !== 0).length), "Anything not reporting cleanly")}
+        ${kpi("Sources", n0(new Set(allConns.map((x) => x.provider)).size), "Distinct providers")}
+      </div>
+      <div class="sec"><div class="sec-head"><h2>Accounts</h2><span class="mini">What feeds this company's numbers</span></div>
+        <div class="card">${allConns.length ? table(["Provider", "Account", "Status", "Detail", "Scope", "Checked"], allConns.map((x) => `<tr><td>${esc(x.provider)}</td><td class="mini">${esc(x.account || "")}</td><td><span class="pill ${String(x.status || "").indexOf("connected") === 0 ? "green" : "amber"}">${esc(x.status || "")}</span></td><td class="mini">${esc(x.detail || "")}</td><td class="mini">${x.company_id ? "this company" : "whole workspace"}</td><td class="mini">${x.last_checked || "not recorded"}</td></tr>`)) : `<div class="empty">Nothing connected for this company yet.</div>`}</div></div>`;
+      break;
 
     case "technology":
       view.innerHTML = `<div class="sec"><div class="sec-head"><h2>Stack</h2><span class="mini">Per company, not per workspace</span></div>
@@ -447,7 +510,7 @@ async function renderView() {
       break;
 
     default: {
-      const stageRows = Object.entries(pipeline.reduce((acc, l) => { acc[l.stage || "New"] = (acc[l.stage || "New"] || 0) + 1; return acc; }, {})).sort((a, b) => b[1] - a[1]).slice(0, 4);
+      const stageRows = Object.entries(pipeline.reduce((acc, l) => { const s = l.stage || "Sourced"; acc[s] = (acc[s] || 0) + 1; return acc; }, {})).sort((a, b) => b[1] - a[1]).slice(0, 4);
       view.innerHTML = `<div class="grid g4">
         ${kpi("Search impressions, 3 months", n0(imp90), "Google Search only")}
         ${kpi("Clicks, 3 months", n0(clk90), "")}
