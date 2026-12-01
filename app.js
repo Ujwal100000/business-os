@@ -659,40 +659,59 @@ async function renderView() {
 
     case "build": {
       const items = await get("build_items", { company_id: c.id });
+      const team = await get("team_members", { workspace_id: state.workspace.id });
+      const people = team.filter((t) => t.status === "active" || t.status === "invited");
+      const personLabel = (t) => t.name || String(t.email || "").split("@")[0];
       const canEdit = state.myRole === "owner" || state.myRole === "admin" || state.myRole === "member";
+      const myRow = people.find((t) => String(t.email || "").toLowerCase() === String(state.user.email || "").toLowerCase());
+      const myName = myRow ? personLabel(myRow) : String(state.user.email || "me").split("@")[0];
+      const today = new Date().toISOString().slice(0, 10);
       const byStage = (k) => items.filter((i) => i.status === k).sort((a, b) => (a.position || 0) - (b.position || 0) || String(a.title).localeCompare(String(b.title)));
-      const shippedOrLater = items.filter((i) => i.status === "shipped" || i.status === "functional").length;
-      const live = items.filter((i) => i.status === "functional").length;
       const open = items.filter((i) => i.status === "requested" || i.status === "approved" || i.status === "building").length;
+      const shipped = items.filter((i) => i.status === "shipped" || i.status === "functional").length;
+      const live = items.filter((i) => i.status === "functional").length;
+      const mine = items.filter((i) => i.assignee && String(i.assignee).toLowerCase() === String(myName).toLowerCase() && i.status !== "functional").length;
+      const fmtDay = (iso) => {
+        const d = new Date(iso + "T12:00:00");
+        if (isNaN(d)) return iso;
+        return d.toLocaleDateString(undefined, { day: "numeric", month: "short" });
+      };
       const card = (i) => {
         const idx = BUILD_STAGES.findIndex((s) => s.key === i.status);
-        const prev = idx > 0 ? BUILD_STAGES[idx - 1].key : null;
-        const next = idx >= 0 && idx < BUILD_STAGES.length - 1 ? BUILD_STAGES[idx + 1].key : null;
-        return `<div class="kb-card" draggable="true" data-id="${i.id}" data-status="${esc(i.status)}">
+        const prev = canEdit && idx > 0 ? BUILD_STAGES[idx - 1].key : null;
+        const next = canEdit && idx >= 0 && idx < BUILD_STAGES.length - 1 ? BUILD_STAGES[idx + 1].key : null;
+        const late = i.due_date && i.due_date < today && i.status !== "shipped" && i.status !== "functional";
+        return `<div class="kb-card" ${canEdit ? 'draggable="true"' : ""} data-id="${i.id}">
           <div class="kb-title">${esc(i.title)}</div>
-          ${i.note ? `<div class="kb-note">${esc(i.note)}</div>` : ""}
-          <div class="kb-foot">
+          ${i.description ? `<div class="kb-note">${esc(i.description)}</div>` : ""}
+          <div class="kb-meta">
+            ${i.area ? `<span class="pill">${esc(i.area)}</span>` : ""}
+            <span class="pill ${i.assignee ? "" : "amber"}">${i.assignee ? esc(i.assignee) : "Unassigned"}</span>
+            ${i.due_date ? `<span class="pill ${late ? "red" : ""}">${late ? "Overdue " : "Due "}${esc(fmtDay(i.due_date))}</span>` : `<span class="pill">No due date</span>`}
+          </div>
+          ${i.requested_by ? `<div class="kb-by">Asked by ${esc(i.requested_by)}</div>` : ""}
+          ${canEdit ? `<div class="kb-foot">
             <div class="kb-move">${prev ? `<button type="button" data-move="${esc(prev)}" title="Move back to ${esc(prev)}">&larr;</button>` : ""}${next ? `<button type="button" data-move="${esc(next)}" title="Move on to ${esc(next)}">&rarr;</button>` : ""}</div>
             <button class="kb-del" type="button" data-del="1">Remove</button>
-          </div>
+          </div>` : ""}
         </div>`;
       };
       view.innerHTML = `<div class="grid g4">
         ${kpi("On the board", n0(items.length), "Everything asked for, in one place")}
         ${kpi("Open", n0(open), "Requested, approved or building")}
-        ${kpi("Shipped", n0(shippedOrLater), "Delivered to the world")}
-        ${kpi("Functional", n0(live), "Working end to end")}
+        ${kpi("Assigned to me", n0(mine), "Not finished yet")}
+        ${kpi("Functional", n0(live), shipped ? n0(shipped) + " shipped in total" : "Working end to end")}
       </div>
-      <div class="sec"><div class="sec-head"><h2>Build board</h2><span class="mini">Drag a card between columns, or use the arrows. ${canEdit ? "Anything new starts in Requested." : "Only owners and admins can change this board."}</span></div>
+      <div class="sec"><div class="sec-head"><h2>Build board</h2><span class="mini">Requests always start in Requested. Drag a card to move it on, or use the arrows.</span>${canEdit ? `<button class="btn btn-primary" type="button" id="addRequest">Add request</button>` : ""}</div>
         <div class="kb">${BUILD_STAGES.map((s) => {
           const cards = byStage(s.key);
           return `<div class="kb-col" data-col="${s.key}">
             <div class="kb-head"><span>${esc(s.label)}</span><span class="kb-count">${n0(cards.length)}</span></div>
-            ${cards.length ? cards.map(card).join("") : `<div class="kb-empty">Nothing here yet.</div>`}
-            ${canEdit ? `<button class="kb-add" type="button" data-add="${s.key}">Add</button>` : ""}
+            ${cards.length ? cards.map(card).join("") : `<div class="kb-empty">${s.key === "requested" ? "No requests yet." : "Nothing here yet."}</div>`}
+            ${s.key === "requested" && canEdit ? `<button class="kb-add" type="button" data-add="requested">Add request</button>` : ""}
           </div>`;
-        }).join("")}</div></div>
-      <div class="sec"><div class="card"><div class="mini">The board is per company, so ${esc(c.name)} keeps its own requests. Requested is the idea, Approved means agreed and scoped, Building is in progress, Shipped means delivered, Functional means it is live and actually working. Cards are drag and drop, arrows do the same job on a phone.</div></div></div>`;
+        }).join("")}</div>
+        <div class="stat-sub">Requested is the ask, Approved means agreed and scoped, Building is in progress, Shipped means delivered, Functional means it is live and working. Only the arrows and drag change a stage.</div></div>`;
 
       const refresh = async () => {
         Object.keys(state.cache).forEach((k) => { if (k.indexOf("build_items") === 0) delete state.cache[k]; });
@@ -704,52 +723,88 @@ async function renderView() {
         await refresh();
       };
       view.querySelectorAll(".kb-card").forEach((el) => {
-        el.addEventListener("dragstart", (e) => { el.classList.add("dragging"); e.dataTransfer.setData("text/plain", el.dataset.id); });
-        el.addEventListener("dragend", () => el.classList.remove("dragging"));
+        if (el.getAttribute("draggable") === "true") {
+          el.addEventListener("dragstart", (e) => { el.classList.add("dragging"); e.dataTransfer.setData("text/plain", el.dataset.id); });
+          el.addEventListener("dragend", () => el.classList.remove("dragging"));
+        }
         const id = el.dataset.id;
         el.querySelectorAll("[data-move]").forEach((b) => b.addEventListener("click", (e) => { e.stopPropagation(); setStatus(id, b.dataset.move); }));
         const del = el.querySelector("[data-del]");
         if (del) del.addEventListener("click", async (e) => {
           e.stopPropagation();
-          if (!confirm("Remove this card from the board?")) return;
+          if (!confirm("Remove this request from the board?")) return;
           const { error } = await db.from("build_items").delete().eq("id", id);
           if (error) { toast(error.message); return; }
           await refresh();
         });
       });
       view.querySelectorAll(".kb-col").forEach((col) => {
-        col.addEventListener("dragover", (e) => { e.preventDefault(); col.classList.add("over"); });
+        col.addEventListener("dragover", (e) => { if (!canEdit) return; e.preventDefault(); col.classList.add("over"); });
         col.addEventListener("dragleave", () => col.classList.remove("over"));
         col.addEventListener("drop", async (e) => {
+          if (!canEdit) return;
           e.preventDefault();
           col.classList.remove("over");
           const id = e.dataTransfer.getData("text/plain");
           if (id) await setStatus(id, col.dataset.col);
         });
       });
-      view.querySelectorAll("[data-add]").forEach((b) => b.addEventListener("click", () => {
-        const stage = b.dataset.add;
-        const form = document.createElement("div");
-        form.className = "kb-form";
-        form.innerHTML = `<input type="text" placeholder="What needs building?" />
-          <div style="display:flex;gap:6px"><button class="btn btn-primary" type="button" style="padding:5px 12px;font-size:12px">Save</button><button class="btn" type="button" style="padding:5px 12px;font-size:12px">Cancel</button></div>`;
-        b.replaceWith(form);
-        const input = form.querySelector("input");
-        input.focus();
-        const save = async () => {
-          const title = (input.value || "").trim();
-          if (!title) { input.focus(); return; }
-          const { error } = await db.from("build_items").insert({ workspace_id: state.workspace.id, company_id: c.id, title, status: stage, position: byStage(stage).length });
-          if (error) { toast(error.message); return; }
+
+      const openRequestForm = () => {
+        const areas = MODULES.map((m) => m.label).concat(["Company profile", "Something new"]);
+        const opts = (sel) => people.map((t) => `<option value="${esc(personLabel(t))}"${sel === personLabel(t) ? " selected" : ""}>${esc(personLabel(t))}${t.role ? " (" + esc(t.role) + ")" : ""}</option>`).join("");
+        const wrap = document.createElement("div");
+        wrap.className = "modal";
+        wrap.innerHTML = `<form class="modal-card" id="brForm" style="max-width:520px">
+          <h3>Add a request</h3>
+          <p class="muted">It lands in Requested for ${esc(c.name)}. Move it along once it is agreed and built.</p>
+          <div class="field"><label for="brBy">Requested by</label><select id="brBy">${opts(myName) || `<option selected>${esc(myName)}</option>`}</select></div>
+          <div class="field"><label for="brArea">Area, where you want the change</label><input id="brArea" list="brAreas" placeholder="Finance, Sales, Build..." /><datalist id="brAreas">${areas.map((a) => `<option value="${esc(a)}"></option>`).join("")}</datalist></div>
+          <div class="field"><label for="brTitle">Title</label><input id="brTitle" required placeholder="Year end checklist for clients" /></div>
+          <div class="field"><label for="brDesc">Description</label><textarea id="brDesc" rows="3" placeholder="What should change, and why"></textarea></div>
+          <div class="br-two">
+            <div class="field"><label for="brDue">Due date</label><input id="brDue" type="date" /></div>
+            <div class="field"><label for="brAssignee">Assignee</label><select id="brAssignee"><option value="">Unassigned</option>${opts(null)}</select></div>
+          </div>
+          <div class="modal-actions"><button class="btn btn-primary" type="submit">Add request</button><button class="link-btn" type="button" data-cancel>Cancel</button></div>
+          <div id="brAlert" class="alert alert-error"></div>
+        </form>`;
+        document.body.appendChild(wrap);
+        const form = wrap.querySelector("#brForm");
+        const alertBox = wrap.querySelector("#brAlert");
+        const close = () => wrap.remove();
+        wrap.addEventListener("click", (e) => { if (e.target === wrap) close(); });
+        wrap.querySelector("[data-cancel]").addEventListener("click", close);
+        form.querySelector("#brTitle").focus();
+        form.addEventListener("submit", async (e) => {
+          e.preventDefault();
+          const title = (form.querySelector("#brTitle").value || "").trim();
+          if (!title) { alertBox.textContent = "A title is needed."; alertBox.classList.add("show"); return; }
+          const payload = {
+            workspace_id: state.workspace.id,
+            company_id: c.id,
+            title,
+            status: "requested",
+            position: byStage("requested").length,
+            requested_by: form.querySelector("#brBy").value || myName,
+            area: (form.querySelector("#brArea").value || "").trim() || null,
+            description: (form.querySelector("#brDesc").value || "").trim() || null,
+            due_date: form.querySelector("#brDue").value || null,
+            assignee: form.querySelector("#brAssignee").value || null,
+          };
+          const { error } = await db.from("build_items").insert(payload);
+          if (error) { alertBox.textContent = error.message; alertBox.classList.add("show"); return; }
+          close();
+          toast("Request added to Requested");
           await refresh();
-        };
-        form.querySelector(".btn-primary").addEventListener("click", save);
-        form.querySelectorAll(".btn")[1].addEventListener("click", () => refresh());
-        input.addEventListener("keydown", (e) => { if (e.key === "Enter") save(); if (e.key === "Escape") refresh(); });
-      }));
+        });
+      };
+      const addBtn = view.querySelector("#addRequest");
+      if (addBtn) addBtn.addEventListener("click", openRequestForm);
+      const colAdd = view.querySelector('[data-add="requested"]');
+      if (colAdd) colAdd.addEventListener("click", openRequestForm);
       break;
     }
-
 
     case "technology":
       view.innerHTML = `<div class="sec"><div class="sec-head"><h2>Stack</h2><span class="mini">Per company, not per workspace</span></div>

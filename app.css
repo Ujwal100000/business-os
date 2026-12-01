@@ -157,3 +157,7 @@ table.tbl tr:last-child td { border-bottom: 0; }
 @media (max-width: 640px) { .kb { grid-template-columns: 1fr; } }
 #toast { position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%) translateY(14px); background: var(--navy); color: #fff; padding: 10px 16px; border-radius: 10px; font-size: 13px; opacity: 0; pointer-events: none; transition: opacity .18s ease, transform .18s ease; z-index: 90; max-width: 90vw; box-shadow: 0 12px 30px rgba(11,21,38,.24); }
 #toast.on { opacity: 1; transform: translateX(-50%) translateY(0); }
+.kb-meta { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 7px; }
+.kb-by { font-size: 10.5px; color: #98a3b6; margin-top: 6px; }
+.br-two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+@media (max-width: 520px) { .br-two { grid-template-columns: 1fr; } }
