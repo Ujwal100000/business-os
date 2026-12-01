@@ -190,17 +190,18 @@ function kpi(label, value, sub) {
   return `<div class="card"><div class="mini">${esc(label)}</div><div class="stat">${value}</div>${sub ? `<div class="stat-sub">${sub}</div>` : ""}</div>`;
 }
 function bars(rows, valueFn, labelFn) {
-  const values = rows.map(valueFn);
+  const values = rows.map((r) => Number(valueFn(r) || 0));
   const max = Math.max(1, ...values);
   const cols = rows
     .map((r) => {
       const v = Number(valueFn(r) || 0);
-      const h = v === 0 ? 3 : Math.max(6, Math.round((v / max) * 132));
-      return `<div class="b"><span class="v">${n0(v)}</span><i style="height:${h}px"></i><span class="l">${esc(labelFn(r))}</span></div>`;
+      const h = v === 0 ? 3 : Math.max(8, Math.round((v / max) * 118));
+      return `<div class="col"><span class="v">${n0(v)}</span><div class="bar" style="height:${h}px"></div><span class="l">${esc(labelFn(r))}</span></div>`;
     })
     .join("");
-  return `<div class="chart"><div class="bars">${cols}</div></div>`;
+  return `<div class="chart">${cols}</div>`;
 }
+
 function table(headers, rows, numericFrom) {
   if (!rows.length) return "";
   return `<table class="tbl"><thead><tr>${headers

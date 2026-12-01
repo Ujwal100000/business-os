@@ -71,10 +71,6 @@ table.tbl td { padding: 9px 10px; border-bottom: 1px solid #eef2f7; vertical-ali
 table.tbl tr:last-child td { border-bottom: 0; }
 .num { text-align: right; font-variant-numeric: tabular-nums; }
 
-.bars { display: flex; align-items: flex-end; gap: 8px; height: 150px; margin-top: 6px; }
-.bars .b { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 6px; height: 100%; }
-.bars .b i { display: block; width: 100%; background: linear-gradient(180deg, #95a9c9, #6f88ad); border-radius: 5px 5px 0 0; }
-.bars .b span { font-size: 10.5px; color: var(--muted); }
 
 .pill { display: inline-block; font-size: 11px; padding: 2px 7px; border-radius: 999px; background: #eef2f7; color: #475569; }
 .pill.green { background: #e6f7ef; color: #0b7a53; }
@@ -114,12 +110,11 @@ table.tbl tr:last-child td { border-bottom: 0; }
 .col2-head { padding: 0 8px 10px; border-bottom: 1px solid var(--line); }
 .col2-title { font-size: 12px; font-weight: 650; letter-spacing: 0.02em; color: var(--navy); }
 .col2-sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
-.chart { padding: 10px 4px 0; }
-.chart .bars { display: flex; align-items: flex-end; gap: 22px; height: 170px; border-bottom: 1px solid var(--line); padding: 0 6px; }
-.chart .b { display: flex; flex-direction: column; justify-content: flex-end; align-items: center; width: 64px; height: 100%; }
-.chart .b .v { font-size: 11px; color: var(--muted); margin-bottom: 5px; }
-.chart .b i { display: block; width: 44px; background: linear-gradient(180deg, #8fa6c6, #5d7799); border-radius: 4px 4px 0 0; }
-.chart .b .l { font-size: 10.5px; color: var(--muted); margin-top: 6px; }
+.chart { display: flex; align-items: flex-end; justify-content: flex-start; gap: 30px; height: 190px; padding: 14px 10px 0; border-bottom: 1px solid var(--line); }
+.chart .col { display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 7px; height: 100%; width: 76px; }
+.chart .col .v { font-size: 11.5px; color: #5b6b85; font-weight: 600; }
+.chart .col .bar { width: 46px; border-radius: 4px 4px 0 0; background: linear-gradient(180deg, #8fa6c6, #5d7799); }
+.chart .col .l { font-size: 10.5px; color: var(--muted); white-space: nowrap; }
 .modal { position: fixed; inset: 0; background: rgba(11, 21, 38, .55); display: flex; align-items: center; justify-content: center; z-index: 60; padding: 20px; }
 .modal.hide { display: none; }
 .modal-card { background: #fff; border-radius: 14px; padding: 24px; width: 100%; max-width: 420px; box-shadow: 0 24px 60px rgba(11, 21, 38, .28); }
