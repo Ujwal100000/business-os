@@ -209,6 +209,46 @@ function table(headers, rows, numericFrom) {
     .join("")}</tr></thead><tbody>${rows.join("")}</tbody></table>`;
 }
 
+/* A query is only growth if it is not the company's own name.
+   Brand keys are the compacted name, slug and domain label, so spacing and
+   misspellings still count as brand while real demand terms do not. */
+function brandKeys(c) {
+  const grab = [];
+  if (c.name) grab.push(String(c.name).replace(/([a-z0-9])([A-Z])/g, "$1 $2"));
+  if (c.slug) grab.push(String(c.slug).replace(/-/g, " "));
+  if (c.domain) grab.push(String(c.domain).split(".")[0].replace(/[-_]/g, " "));
+  const keys = new Set();
+  grab.forEach((s) => {
+    s.split(/\s+/)
+      .map((w) => w.toLowerCase().replace(/[^a-z0-9]/g, ""))
+      .filter(Boolean)
+      .forEach((w) => keys.add(w));
+  });
+  const joined = Array.from(keys).join("");
+  const out = new Set([joined]);
+  Array.from(keys).forEach((w) => {
+    if (w.length >= 6) {
+      const t = w.replace(/^(app|the|get|go|my)/, "");
+      if (t.length >= 5) out.add(t);
+    }
+  });
+  return Array.from(out).filter((k) => k.length >= 5);
+}
+function queryKind(q, c) {
+  const keys = brandKeys(c);
+  const toks = String(q || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9 ]+/g, " ")
+    .split(/\s+/)
+    .filter(Boolean);
+  const compact = toks.join("");
+  if (!compact) return "non-brand";
+  if (keys.some((k) => compact.includes(k) || (compact.length >= 5 && k.includes(compact)))) return "brand";
+  const fragment = (t) => t.length >= 4 && keys.some((k) => k.includes(t.slice(0, 4)) || k.startsWith(t));
+  if (toks.length && toks.every(fragment)) return "brand variant";
+  return "non-brand";
+}
+
 /* ---------------- views ---------------- */
 async function renderView() {
   const c = currentCompany();
@@ -247,6 +287,16 @@ async function renderView() {
   const inbound = leads.filter((l) => l.source === "inbound");
   const mrr = clients.filter((x) => x.status === "active").reduce((s, x) => s + Number(x.mrr || 0), 0);
   const kwSorted = keywords.slice().sort((a, b) => Number(b.impressions) - Number(a.impressions));
+  const kwKinds = kwSorted.map((k) => queryKind(k.query, c));
+  const brandImpr = kwSorted.reduce((s, k, i) => s + (kwKinds[i] !== "non-brand" ? Number(k.impressions || 0) : 0), 0);
+  const otherImpr = kwSorted.reduce((s, k, i) => s + (kwKinds[i] === "non-brand" ? Number(k.impressions || 0) : 0), 0);
+  const brandN = kwKinds.filter((x) => x === "brand").length;
+  const variantN = kwKinds.filter((x) => x === "brand variant").length;
+  const otherN = kwKinds.filter((x) => x === "non-brand").length;
+  const kwFrom = keywords.length ? keywords.map((k) => k.window_start).filter(Boolean).sort()[0] : null;
+  const kwTo = keywords.length ? keywords.map((k) => k.window_end).filter(Boolean).sort().slice(-1)[0] : null;
+  const kwWindow = kwFrom && kwTo ? monthName(kwFrom) + " to " + monthName(kwTo) : "window not recorded";
+  const kindPill = (kind) => `<span class="pill ${kind === "non-brand" ? "green" : ""}">${esc(kind === "non-brand" ? "other" : kind)}</span>`;
 
   const brand = `<div class="card"><div class="mini">Company</div><div style="font-size:16px;font-weight:640;margin-top:4px">${esc(c.name)}</div>
     <div class="stat-sub">${esc(c.tagline || "No tagline entered")}</div>
@@ -280,7 +330,10 @@ async function renderView() {
       <div class="sec"><div class="sec-head"><h2>Monthly detail</h2></div>
         <div class="card">${search.length ? table(["Month", "Impressions", "Clicks", "CTR", "Position"], rows, 1) : `<div class="mini">Not connected or no data yet.</div>`}</div></div>
       <div class="sec"><div class="sec-head"><h2>Queries</h2><span class="mini">Last 90 days</span></div>
-        <div class="card">${kwSorted.length ? table(["Query", "Impressions", "Clicks", "Position"], kwSorted.slice(0, 40).map((k) => `<tr><td>${esc(k.query)}</td><td class="num">${n0(k.impressions)}</td><td class="num">${n0(k.clicks)}</td><td class="num">${pos1(k.position)}</td></tr>`), 1) : `<div class="mini">No queries returned yet.</div>`}</div></div>`;
+        <div class="card">${kwSorted.length ? table(["Query", "Type", "Impressions", "Clicks", "Position"], kwSorted.map((k, i) => `<tr><td>${esc(k.query)}</td><td>${kindPill(kwKinds[i])}</td><td class="num">${n0(k.impressions)}</td><td class="num">${n0(k.clicks)}</td><td class="num">${pos1(k.position)}</td></tr>`), 2) : `<div class="mini">No queries returned yet.</div>`}
+          ${kwSorted.length ? `<div class="stat-sub">${n0(brandN)} brand, ${n0(variantN)} misspelling, ${n0(otherN)} other in ${esc(kwWindow)}. ${n0(brandImpr)} of ${n0(brandImpr + otherImpr)} impressions came from the company's own name.</div>` : ""}</div></div>
+      <div class="sec"><div class="sec-head"><h2>Search coverage</h2><span class="mini">Non-brand demand</span></div>
+        <div class="card">${kwSorted.length ? (otherN ? `<div class="mini">${n0(otherN)} queries that are not the company name produced ${n0(otherImpr)} impressions.</div>` : `<div class="empty">Every query in Search Console is the company's own name or a misspelling of it. Search is not sending new demand yet: no page on the site targets what buyers or growers actually type. Queries stay brand-only until pages exist for those terms.</div>`) : `<div class="empty">Nothing recorded yet for this site.</div>`}</div></div>`;
       break;
     }
 
@@ -404,7 +457,8 @@ async function renderView() {
       <div class="sec"><div class="sec-head"><h2>Search performance</h2><span class="mini">${esc(c.domain || "no domain")}</span></div>
         <div class="card">${search.length ? bars(search, (r) => Number(r.impressions), (r) => monthName(r.month)) : `<div class="mini">No Search Console data for this company.</div>`}</div></div>
       <div class="sec"><div class="grid g2">
-        <div class="card"><h3>Top queries</h3>${kwSorted.length ? table(["Query", "Impr.", "Pos."], kwSorted.slice(0, 6).map((k) => `<tr><td>${esc(k.query)}</td><td class="num">${n0(k.impressions)}</td><td class="num">${pos1(k.position)}</td></tr>`), 1) : `<div class="mini">No queries yet.</div>`}</div>
+        <div class="card"><h3>Top queries <span class="mini" style="float:right;text-transform:none;letter-spacing:0">${kwSorted.length ? esc(kwWindow) : ""}</span></h3>${kwSorted.length ? table(["Query", "Type", "Impr.", "Pos."], kwSorted.slice(0, 8).map((k, i) => `<tr><td>${esc(k.query)}</td><td>${kindPill(kwKinds[i])}</td><td class="num">${n0(k.impressions)}</td><td class="num">${pos1(k.position)}</td></tr>`), 2) : `<div class="mini">No queries yet.</div>`}
+          ${kwSorted.length ? `<div class="stat-sub">${n0(keywords.length)} queries. ${n0(brandN + variantN)} are the company name or a misspelling, ${n0(otherN)} are anything else.<br><a href="#/${esc(c.slug)}/search">See all queries</a></div>` : ""}</div>
         <div class="card"><h3>Pipeline</h3>${stageRows.length ? table(["Stage", "Contacts"], stageRows.map(([s, cnt]) => `<tr><td>${esc(s)}</td><td class="num">${n0(cnt)}</td></tr>`), 1) : `<div class="mini">No contacts yet.</div>`}</div>
       </div></div>`;
     }
