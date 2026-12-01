@@ -23,6 +23,7 @@ const MODULES = [
   ] },
   { key: "finance", label: "Finance" },
   { key: "marketing", label: "Marketing", sub: [
+    { key: "social", label: "Social posts" },
     { key: "blog-plan", label: "Blog Plan" },
   ] },
   { key: "technology", label: "Technology" },
@@ -168,12 +169,9 @@ $("companyForm").addEventListener("submit", async (e) => {
 function renderNav() {
   const m = state.module;
   $("moduleNav").innerHTML = MODULES.map((x) => {
-    const kids = x.sub || [];
-    const kidOn = kids.some((k) => k.key === m);
+    const kidOn = (x.sub || []).some((k) => k.key === m);
     const cls = m === x.key ? " on" : kidOn ? " grp" : "";
-    const btn = `<button class="module-item${cls}${kids.length ? " has-sub" : ""}" data-mod="${x.key}">${x.label}</button>`;
-    if (!kids.length) return btn;
-    return `<div class="module-group">${btn}<div class="module-sub">${kids.map((k) => `<button class="module-item${m === k.key ? " on" : ""}" data-mod="${k.key}">${k.label}</button>`).join("")}</div></div>`;
+    return `<button class="module-item${cls}${x.sub ? " has-sub" : ""}" data-mod="${x.key}">${x.label}</button>`;
   }).join("");
   $("moduleNav").querySelectorAll(".module-item").forEach((el) => {
     el.addEventListener("click", () => {
@@ -185,6 +183,25 @@ function renderNav() {
   const parent = MODULES.find((x) => (x.sub || []).some((k) => k.key === state.module));
   $("colTitle").textContent = modLabel === "Overview" ? "Companies" : modLabel;
   $("colSub").textContent = parent ? parent.label + " / " + state.companies.length + (state.companies.length === 1 ? " company" : " companies") : state.companies.length + (state.companies.length === 1 ? " company" : " companies");
+  renderSubNav(parent);
+}
+
+/* Sub-items sit in a horizontal strip above the view, per company, so the
+   rail stays short no matter how many sections a module collects. */
+function renderSubNav(parent) {
+  const el = $("subNav");
+  if (!el) return;
+  const self = MODULES.find((x) => x.key === state.module && x.sub);
+  const owner = parent ? MODULES.find((x) => x.key === parent.key) : self || null;
+  if (!owner) { el.innerHTML = ""; return; }
+  const tabs = [{ key: owner.key, label: owner.label + " overview" }].concat(owner.sub);
+  el.innerHTML = tabs.map((k) => `<button class="subnav-tab${state.module === k.key ? " on" : ""}" data-mod="${k.key}">${k.label}</button>`).join("");
+  el.querySelectorAll(".subnav-tab").forEach((b) => {
+    b.addEventListener("click", () => {
+      const keep = state.slug || (state.companies[0] ? state.companies[0].slug : "");
+      location.hash = b.dataset.mod + "/" + keep;
+    });
+  });
 }
 
 /* ---------------- data ---------------- */
@@ -294,6 +311,8 @@ async function renderView() {
   const tech = await get("tech_stack", { company_id: c.id });
   const plan = await get("content_plan", { company_id: c.id });
   const partners = await get("partners", { company_id: c.id });
+  const channels = await get("social_channels", { company_id: c.id });
+  const socialPosts = await get("social_posts", { company_id: c.id });
   const conns = await get("connections", { company_id: c.id });
   const wsConns = state.workspace ? await get("connections", { workspace_id: state.workspace.id }) : [];
   const allConns = conns.concat((wsConns || []).filter((x) => !x.company_id));
@@ -415,11 +434,13 @@ async function renderView() {
 
     case "marketing":
       view.innerHTML = `<div class="grid g4">
-        ${kpi("Pieces planned", n0(plan.length), "Blog Plan")}
-        ${kpi("In progress", n0(plan.filter((p) => ["Ideated", "Drafting", "In review"].indexOf(p.stage || "") >= 0).length), "Ideated, drafting, in review")}
-        ${kpi("Published", n0(plan.filter((p) => ["Published", "Indexed", "Ranking"].indexOf(p.stage || "") >= 0).length), "Live on the site")}
+        ${kpi("Social followers", n0(channels.reduce((s, ch) => s + Number(ch.followers || 0), 0)), channels.length + (channels.length === 1 ? " channel" : " channels"))}
+        ${kpi("Social posts", n0(socialPosts.length), "Read from the public profiles")}
+        ${kpi("Pieces published", n0(plan.filter((p) => ["Published", "Indexed", "Ranking"].indexOf(p.stage || "") >= 0).length), "Live on the site")}
         ${kpi("Ranking", n0(plan.filter((p) => p.stage === "Ranking").length), "Position 20 or better")}
       </div>
+      <div class="sec"><div class="sec-head"><h2>Social</h2><span class="mini"><a href="#/${esc(c.slug)}/social">Open social posts</a></span></div>
+        <div class="card">${channels.length ? table(["Channel", "Handle", "Followers", "Posts", "Last post"], channels.map((ch) => `<tr><td>${esc(ch.platform === "instagram" ? "Instagram" : ch.platform === "facebook" ? "Facebook" : ch.platform)}</td><td class="mini">${esc(ch.handle || "")}</td><td class="num">${n0(ch.followers)}</td><td class="num">${ch.total_posts ? n0(ch.total_posts) : socialPosts.filter((p) => p.platform === ch.platform).length}</td><td class="mini">${ch.last_post_at ? new Date(ch.last_post_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "not recorded"}</td></tr>`)) : `<div class="empty">No social channels read for this company yet.</div>`}</div></div>
       <div class="sec"><div class="sec-head"><h2>Content</h2><span class="mini"><a href="#/${esc(c.slug)}/blog-plan">Open blog plan</a></span></div>
         <div class="card">${plan.length ? table(["Title", "Target query", "Stage"], plan.slice().sort((a, b) => (CONTENT_STAGES.indexOf(a.stage || "Ideated") - CONTENT_STAGES.indexOf(b.stage || "Ideated")) || String(a.title).localeCompare(String(b.title))).slice(0, 8).map((p) => `<tr><td>${esc(p.title)}</td><td class="mini">${esc(p.target_query || "not set")}</td><td><span class="pill">${esc(p.stage || "")}</span></td></tr>`)) : `<div class="empty">No blog pieces planned for this company yet.</div>`}</div></div>
       <div class="sec"><div class="sec-head"><h2>Search and content</h2></div>
@@ -429,6 +450,30 @@ async function renderView() {
           ${kpi("Sessions, latest month", gaRecent ? n0(gaRecent.sessions) : "not measured", "GA4")}
         </div></div>`;
       break;
+
+    case "social": {
+      const platName = (p) => (p === "instagram" ? "Instagram" : p === "facebook" ? "Facebook" : p === "linkedin" ? "LinkedIn" : p);
+      const fmtDate = (d) => (d ? new Date(d).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "not recorded");
+      const sortedPosts = socialPosts.slice().sort((a, b) => new Date(b.posted_at) - new Date(a.posted_at));
+      const likes = socialPosts.reduce((s, p) => s + Number(p.likes || 0), 0);
+      const comments = socialPosts.reduce((s, p) => s + Number(p.comments || 0), 0);
+      view.innerHTML = `<div class="grid g4">
+        ${kpi("Channels", n0(channels.length), channels.map((ch) => platName(ch.platform)).join(", ") || "none read yet")}
+        ${kpi("Followers", n0(channels.reduce((s, ch) => s + Number(ch.followers || 0), 0)), "Public counts")}
+        ${kpi("Posts on record", n0(socialPosts.length), "Publish dates and captions")}
+        ${kpi("Likes and comments", n0(likes + comments), n0(likes) + " likes, " + n0(comments) + " comments")}
+      </div>
+      <div class="sec"><div class="sec-head"><h2>Channels</h2><span class="mini">Per company</span></div>
+        <div class="grid g3">${channels.length ? channels.map((ch) => `<div class="card"><h3>${esc(platName(ch.platform))} <span class="mini" style="float:right;text-transform:none;letter-spacing:0">${esc(ch.status || "")}</span></h3>
+          <div class="stat">${n0(ch.followers)}</div><div class="stat-sub">followers</div>
+          <div class="mini" style="margin-top:8px">${esc(ch.handle || "")}${ch.url ? ` · <a href="${esc(ch.url)}" target="_blank" rel="noopener">open</a>` : ""}</div>
+          <div class="mini">Posts: ${ch.total_posts ? n0(ch.total_posts) + " on the profile" : n0(socialPosts.filter((p) => p.platform === ch.platform).length) + " read"} · Last post ${fmtDate(ch.last_post_at)}</div>
+          <div class="mini">Views: not public${ch.notes ? " · " + esc(ch.notes) : ""}</div></div>`).join("") : `<div class="card"><div class="empty">No social channel read for this company yet.</div></div>`}</div></div>
+      <div class="sec"><div class="sec-head"><h2>Recent posts</h2><span class="mini">${sortedPosts.length ? n0(sortedPosts.length) + " on record" : "nothing read yet"}</span></div>
+        <div class="card">${sortedPosts.length ? table(["Channel", "Posted", "Type", "Post", "Likes", "Comments", "Views"], sortedPosts.map((p) => `<tr><td class="mini">${esc(platName(p.platform))}</td><td class="mini">${fmtDate(p.posted_at)}</td><td class="mini">${esc(p.content_type || "")}</td><td>${p.url ? `<a href="${esc(p.url)}" target="_blank" rel="noopener">${esc((p.caption || "no text").slice(0, 90))}</a>` : esc((p.caption || "no text").slice(0, 90))}</td><td class="num">${n0(p.likes)}</td><td class="num">${n0(p.comments)}</td><td class="num">${p.views == null ? "not public" : n0(p.views)}</td></tr>`)) : `<div class="empty">No posts read for this company yet.</div>`}</div></div>
+      <div class="sec"><div class="card"><div class="mini">Views, reach and engagement rate are only visible to the account owner. Instagram and Facebook expose them through insights, not through the public profile, so this page shows what anyone can see: followers, post count, publish dates, likes and comments. Scheduled and queued posts come from Buffer, and that connection needs re-authorising before the queue can appear here.</div></div></div>`;
+      break;
+    }
 
     case "pipeline": {
       const stageCounts = {};

@@ -43,6 +43,11 @@
 .module-group { margin-bottom: 2px; }
 .module-item.has-sub { font-weight: 600; color: #dfe7f3; }
 .module-item.grp { background: rgba(255,255,255,0.1); color: #fff; }
+.subnav { display: flex; gap: 4px; margin: 0 0 18px; border-bottom: 1px solid #e5eaf2; overflow-x: auto; }
+.subnav:empty { display: none; }
+.subnav-tab { background: none; border: 0; border-bottom: 2px solid transparent; font-family: inherit; font-size: 13px; color: #5c6b85; padding: 8px 12px; cursor: pointer; white-space: nowrap; }
+.subnav-tab:hover { color: var(--navy); }
+.subnav-tab.on { color: var(--navy); font-weight: 600; border-bottom-color: #e0a44a; }
 
 .rail-foot { margin-top: auto; border-top: 1px solid rgba(255,255,255,0.12); padding-top: 10px; }
 .rail-user { font-size: 11px; color: #8fa2c2; overflow: hidden; text-overflow: ellipsis; }
