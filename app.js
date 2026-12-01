@@ -26,7 +26,10 @@ const MODULES = [
     { key: "social", label: "Social posts" },
     { key: "blog-plan", label: "Blog Plan" },
   ] },
-  { key: "technology", label: "Technology" },
+  { key: "technology", label: "Technology", sub: [
+    { key: "tools", label: "Tools" },
+    { key: "build", label: "Build" },
+  ] },
   { key: "connections", label: "Connected accounts" },
   { key: "team", label: "Team" },
   { key: "profile", label: "Company profile" },
@@ -41,6 +44,15 @@ const NAV_ITEMS = MODULES.concat(SUB_ITEMS);
    so an empty stage still shows up and the count never hides a gap. */
 const LEAD_STAGES = ["Sourced", "Qualified", "Contacted", "Offer Made", "Proposal Review Booked", "Closed Won", "Nurture", "Closed Lost"];
 const CONTENT_STAGES = ["Ideated", "Drafting", "In review", "Published", "Indexed", "Ranking"];
+
+/* Build board columns, in the order work actually travels. */
+const BUILD_STAGES = [
+  { key: "requested", label: "Requested" },
+  { key: "approved", label: "Approved" },
+  { key: "building", label: "Building" },
+  { key: "shipped", label: "Shipped" },
+  { key: "functional", label: "Functional" },
+];
 
 const state = { user: null, workspace: null, myRole: null, companies: [], slug: null, module: "overview", cache: {} };
 
@@ -224,6 +236,19 @@ async function get(table, filter, order) {
 }
 
 /* ---------------- render helpers ---------------- */
+function toast(msg) {
+  let el = document.getElementById("toast");
+  if (!el) {
+    el = document.createElement("div");
+    el.id = "toast";
+    document.body.appendChild(el);
+  }
+  el.textContent = msg;
+  el.classList.add("on");
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => el.classList.remove("on"), 3600);
+}
+
 function kpi(label, value, sub) {
   return `<div class="card"><div class="mini">${esc(label)}</div><div class="stat">${value}</div>${sub ? `<div class="stat-sub">${sub}</div>` : ""}</div>`;
 }
@@ -611,6 +636,120 @@ async function renderView() {
       }));
       break;
     }
+    case "tools": {
+      const all = await get("tech_stack", { workspace_id: state.workspace.id });
+      const companyName = new Map(state.companies.map((x) => [x.id, x.name]));
+      const norm = (v) => String(v || "").toLowerCase();
+      const spend = all.reduce((a, t) => a + Number(t.monthly_cost || 0), 0);
+      const inUse = all.filter((t) => norm(t.status) === "in use").length;
+      const planned = all.filter((t) => norm(t.status) === "planned").length;
+      const uncovered = all.filter((t) => !t.monthly_cost).length;
+      const rows = all.slice().sort((a, b) => String(companyName.get(a.company_id) || "").localeCompare(String(companyName.get(b.company_id) || "")) || String(a.category || "").localeCompare(String(b.category || "")));
+      view.innerHTML = `<div class="grid g4">
+        ${kpi("Tools tracked", n0(all.length), "Across " + n0(state.companies.length) + " companies")}
+        ${kpi("In use", n0(inUse), "Live right now")}
+        ${kpi("Planned", n0(planned), "Chosen, not live yet")}
+        ${kpi("Monthly cost", spend ? money(spend) : "not entered", uncovered ? n0(uncovered) + " tool" + (uncovered === 1 ? "" : "s") + " with no cost entered" : "Every tool has a cost")}
+      </div>
+      <div class="sec"><div class="sec-head"><h2>All tools</h2><span class="mini">Every tool recorded anywhere in ${esc(state.workspace.name)}</span></div>
+        <div class="card">${rows.length ? table(["Company", "Layer", "Tool", "Status", "Monthly cost"], rows.map((t) => `<tr><td>${esc(companyName.get(t.company_id) || "unassigned")}</td><td class="mini">${esc(t.category || "not entered")}</td><td>${esc(t.tool || "")}</td><td><span class="pill ${norm(t.status) === "in use" ? "green" : norm(t.status) === "planned" ? "amber" : ""}">${esc(t.status || "not entered")}</span></td><td class="num">${t.monthly_cost ? money(t.monthly_cost) : "not entered"}</td></tr>`), 4) : `<div class="empty">No tools recorded yet. Technology overview holds the stack per company.</div>`}</div>
+        <div class="stat-sub">Costs are monthly and stay empty until someone enters them, so the total only reflects what is actually known.</div></div>`;
+      break;
+    }
+
+    case "build": {
+      const items = await get("build_items", { company_id: c.id });
+      const canEdit = state.myRole === "owner" || state.myRole === "admin" || state.myRole === "member";
+      const byStage = (k) => items.filter((i) => i.status === k).sort((a, b) => (a.position || 0) - (b.position || 0) || String(a.title).localeCompare(String(b.title)));
+      const shippedOrLater = items.filter((i) => i.status === "shipped" || i.status === "functional").length;
+      const live = items.filter((i) => i.status === "functional").length;
+      const open = items.filter((i) => i.status === "requested" || i.status === "approved" || i.status === "building").length;
+      const card = (i) => {
+        const idx = BUILD_STAGES.findIndex((s) => s.key === i.status);
+        const prev = idx > 0 ? BUILD_STAGES[idx - 1].key : null;
+        const next = idx >= 0 && idx < BUILD_STAGES.length - 1 ? BUILD_STAGES[idx + 1].key : null;
+        return `<div class="kb-card" draggable="true" data-id="${i.id}" data-status="${esc(i.status)}">
+          <div class="kb-title">${esc(i.title)}</div>
+          ${i.note ? `<div class="kb-note">${esc(i.note)}</div>` : ""}
+          <div class="kb-foot">
+            <div class="kb-move">${prev ? `<button type="button" data-move="${esc(prev)}" title="Move back to ${esc(prev)}">&larr;</button>` : ""}${next ? `<button type="button" data-move="${esc(next)}" title="Move on to ${esc(next)}">&rarr;</button>` : ""}</div>
+            <button class="kb-del" type="button" data-del="1">Remove</button>
+          </div>
+        </div>`;
+      };
+      view.innerHTML = `<div class="grid g4">
+        ${kpi("On the board", n0(items.length), "Everything asked for, in one place")}
+        ${kpi("Open", n0(open), "Requested, approved or building")}
+        ${kpi("Shipped", n0(shippedOrLater), "Delivered to the world")}
+        ${kpi("Functional", n0(live), "Working end to end")}
+      </div>
+      <div class="sec"><div class="sec-head"><h2>Build board</h2><span class="mini">Drag a card between columns, or use the arrows. ${canEdit ? "Anything new starts in Requested." : "Only owners and admins can change this board."}</span></div>
+        <div class="kb">${BUILD_STAGES.map((s) => {
+          const cards = byStage(s.key);
+          return `<div class="kb-col" data-col="${s.key}">
+            <div class="kb-head"><span>${esc(s.label)}</span><span class="kb-count">${n0(cards.length)}</span></div>
+            ${cards.length ? cards.map(card).join("") : `<div class="kb-empty">Nothing here yet.</div>`}
+            ${canEdit ? `<button class="kb-add" type="button" data-add="${s.key}">Add</button>` : ""}
+          </div>`;
+        }).join("")}</div></div>
+      <div class="sec"><div class="card"><div class="mini">The board is per company, so ${esc(c.name)} keeps its own requests. Requested is the idea, Approved means agreed and scoped, Building is in progress, Shipped means delivered, Functional means it is live and actually working. Cards are drag and drop, arrows do the same job on a phone.</div></div></div>`;
+
+      const refresh = async () => {
+        Object.keys(state.cache).forEach((k) => { if (k.indexOf("build_items") === 0) delete state.cache[k]; });
+        await renderView();
+      };
+      const setStatus = async (id, status) => {
+        const { error } = await db.from("build_items").update({ status, updated_at: new Date().toISOString() }).eq("id", id);
+        if (error) { toast(error.message); return; }
+        await refresh();
+      };
+      view.querySelectorAll(".kb-card").forEach((el) => {
+        el.addEventListener("dragstart", (e) => { el.classList.add("dragging"); e.dataTransfer.setData("text/plain", el.dataset.id); });
+        el.addEventListener("dragend", () => el.classList.remove("dragging"));
+        const id = el.dataset.id;
+        el.querySelectorAll("[data-move]").forEach((b) => b.addEventListener("click", (e) => { e.stopPropagation(); setStatus(id, b.dataset.move); }));
+        const del = el.querySelector("[data-del]");
+        if (del) del.addEventListener("click", async (e) => {
+          e.stopPropagation();
+          if (!confirm("Remove this card from the board?")) return;
+          const { error } = await db.from("build_items").delete().eq("id", id);
+          if (error) { toast(error.message); return; }
+          await refresh();
+        });
+      });
+      view.querySelectorAll(".kb-col").forEach((col) => {
+        col.addEventListener("dragover", (e) => { e.preventDefault(); col.classList.add("over"); });
+        col.addEventListener("dragleave", () => col.classList.remove("over"));
+        col.addEventListener("drop", async (e) => {
+          e.preventDefault();
+          col.classList.remove("over");
+          const id = e.dataTransfer.getData("text/plain");
+          if (id) await setStatus(id, col.dataset.col);
+        });
+      });
+      view.querySelectorAll("[data-add]").forEach((b) => b.addEventListener("click", () => {
+        const stage = b.dataset.add;
+        const form = document.createElement("div");
+        form.className = "kb-form";
+        form.innerHTML = `<input type="text" placeholder="What needs building?" />
+          <div style="display:flex;gap:6px"><button class="btn btn-primary" type="button" style="padding:5px 12px;font-size:12px">Save</button><button class="btn" type="button" style="padding:5px 12px;font-size:12px">Cancel</button></div>`;
+        b.replaceWith(form);
+        const input = form.querySelector("input");
+        input.focus();
+        const save = async () => {
+          const title = (input.value || "").trim();
+          if (!title) { input.focus(); return; }
+          const { error } = await db.from("build_items").insert({ workspace_id: state.workspace.id, company_id: c.id, title, status: stage, position: byStage(stage).length });
+          if (error) { toast(error.message); return; }
+          await refresh();
+        };
+        form.querySelector(".btn-primary").addEventListener("click", save);
+        form.querySelectorAll(".btn")[1].addEventListener("click", () => refresh());
+        input.addEventListener("keydown", (e) => { if (e.key === "Enter") save(); if (e.key === "Escape") refresh(); });
+      }));
+      break;
+    }
+
 
     case "technology":
       view.innerHTML = `<div class="sec"><div class="sec-head"><h2>Stack</h2><span class="mini">Per company, not per workspace</span></div>
