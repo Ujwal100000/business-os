@@ -40,6 +40,9 @@
 .module-sub { padding-left: 8px; margin: 2px 0 4px 8px; border-left: 1px solid rgba(255,255,255,0.14); }
 .module-sub .module-item { font-size: 12px; color: #a9b8d1; }
 .module-sub .module-item.on { background: rgba(255,255,255,0.16); color: #fff; }
+.module-group { margin-bottom: 2px; }
+.module-item.has-sub { font-weight: 600; color: #dfe7f3; }
+.module-item.grp { background: rgba(255,255,255,0.1); color: #fff; }
 
 .rail-foot { margin-top: auto; border-top: 1px solid rgba(255,255,255,0.12); padding-top: 10px; }
 .rail-user { font-size: 11px; color: #8fa2c2; overflow: hidden; text-overflow: ellipsis; }

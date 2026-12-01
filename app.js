@@ -17,20 +17,23 @@ const MODULES = [
   { key: "search", label: "Search" },
   { key: "analytics", label: "Analytics" },
   { key: "clients", label: "Clients" },
-  { key: "sales", label: "Sales" },
+  { key: "sales", label: "Sales", sub: [
+    { key: "pipeline", label: "Prospect Pipeline" },
+    { key: "partners", label: "Partners" },
+  ] },
   { key: "finance", label: "Finance" },
-  { key: "marketing", label: "Marketing" },
+  { key: "marketing", label: "Marketing", sub: [
+    { key: "blog-plan", label: "Blog Plan" },
+  ] },
   { key: "technology", label: "Technology" },
   { key: "connections", label: "Connected accounts" },
   { key: "profile", label: "Company profile" },
 ];
-const MARKETING_SUB = [
-  { key: "hot-leads", label: "Hot Leads OS" },
-  { key: "inbound-leads", label: "Inbound Leads OS" },
-  { key: "pipeline", label: "Prospect Pipeline" },
-  { key: "blog-plan", label: "Blog Plan" },
-  { key: "partners", label: "Partners" },
-];
+
+/* Each module owns its own sub-items, so a sub-item can never drift into the
+   wrong group. NAV_ITEMS flattens them for routing and titles. */
+const SUB_ITEMS = MODULES.reduce((acc, m) => acc.concat(m.sub || []), []);
+const NAV_ITEMS = MODULES.concat(SUB_ITEMS);
 
 /* One ordered stage list shared by Sales, Prospect Pipeline and Blog Plan,
    so an empty stage still shows up and the count never hides a gap. */
@@ -87,7 +90,7 @@ function route() {
     location.hash = "overview/" + (state.companies[0] ? state.companies[0].slug : "");
     return;
   }
-  const modKeys = MODULES.concat(MARKETING_SUB).map((m) => m.key);
+  const modKeys = NAV_ITEMS.map((m) => m.key);
   if (parts.length === 1 && state.companies.some((c) => c.slug === parts[0])) {
     location.hash = "overview/" + parts[0];
     return;
@@ -164,20 +167,24 @@ $("companyForm").addEventListener("submit", async (e) => {
 
 function renderNav() {
   const m = state.module;
-  $("moduleNav").innerHTML =
-    MODULES.map((x) => `<button class="module-item${m === x.key ? " on" : ""}" data-mod="${x.key}">${x.label}</button>`).join("") +
-    `<div class="module-sub">` +
-    MARKETING_SUB.map((x) => `<button class="module-item${m === x.key ? " on" : ""}" data-mod="${x.key}">${x.label}</button>`).join("") +
-    `</div>`;
+  $("moduleNav").innerHTML = MODULES.map((x) => {
+    const kids = x.sub || [];
+    const kidOn = kids.some((k) => k.key === m);
+    const cls = m === x.key ? " on" : kidOn ? " grp" : "";
+    const btn = `<button class="module-item${cls}${kids.length ? " has-sub" : ""}" data-mod="${x.key}">${x.label}</button>`;
+    if (!kids.length) return btn;
+    return `<div class="module-group">${btn}<div class="module-sub">${kids.map((k) => `<button class="module-item${m === k.key ? " on" : ""}" data-mod="${k.key}">${k.label}</button>`).join("")}</div></div>`;
+  }).join("");
   $("moduleNav").querySelectorAll(".module-item").forEach((el) => {
     el.addEventListener("click", () => {
       const keep = state.slug || (state.companies[0] ? state.companies[0].slug : "");
       location.hash = el.dataset.mod + "/" + keep;
     });
   });
-  const modLabel = (MODULES.concat(MARKETING_SUB).find((m) => m.key === state.module) || {}).label || "Overview";
+  const modLabel = (NAV_ITEMS.find((x) => x.key === state.module) || {}).label || "Overview";
+  const parent = MODULES.find((x) => (x.sub || []).some((k) => k.key === state.module));
   $("colTitle").textContent = modLabel === "Overview" ? "Companies" : modLabel;
-  $("colSub").textContent = state.companies.length + (state.companies.length === 1 ? " company" : " companies");
+  $("colSub").textContent = parent ? parent.label + " / " + state.companies.length + (state.companies.length === 1 ? " company" : " companies") : state.companies.length + (state.companies.length === 1 ? " company" : " companies");
 }
 
 /* ---------------- data ---------------- */
@@ -271,8 +278,9 @@ async function renderView() {
     if (b) b.addEventListener("click", openCompanyModal);
     return;
   }
-  const label = (MODULES.concat(MARKETING_SUB).find((m) => m.key === state.module) || {}).label || "Overview";
-  $("crumb").textContent = state.workspace.name + " / " + label;
+  const label = (NAV_ITEMS.find((m) => m.key === state.module) || {}).label || "Overview";
+  const group = MODULES.find((m) => (m.sub || []).some((k) => k.key === state.module));
+  $("crumb").textContent = state.workspace.name + " / " + (group ? group.label + " / " : "") + label;
   $("pageTitle").textContent = c.name;
   $("headRight").innerHTML = `<span class="pill">${esc(c.industry || "Industry not entered")}</span>`;
   const view = $("view");
@@ -296,8 +304,7 @@ async function renderView() {
   const posAvg = recent.length ? recent.reduce((s, r) => s + Number(r.avg_position || 0), 0) / recent.filter((r) => r.avg_position).length || null : null;
   const gaRecent = ga[ga.length - 1];
   const pipeline = leads.filter((l) => l.source === "pipeline");
-  const hot = leads.filter((l) => l.source === "hot");
-  const inbound = leads.filter((l) => l.source === "inbound");
+  const qualified = pipeline.filter((l) => l.stage === "Qualified").length;
   const mrr = clients.filter((x) => x.status === "active").reduce((s, x) => s + Number(x.mrr || 0), 0);
   const kwSorted = keywords.slice().sort((a, b) => Number(b.impressions) - Number(a.impressions));
   const kwKinds = kwSorted.map((k) => queryKind(k.query, c));
@@ -383,8 +390,8 @@ async function renderView() {
       const max = Math.max(1, ...stageRows.map((s) => s[1]));
       view.innerHTML = `<div class="grid g4">
         ${kpi("Pipeline contacts", n0(pipeline.length), "From the prospect pipeline")}
-        ${kpi("Hot leads", n0(hot.length), "")}
-        ${kpi("Inbound leads", n0(inbound.length), "")}
+        ${kpi("Qualified", n0(counts["Qualified"] || 0), "Business owner named")}
+        ${kpi("Partners", n0(partners.length), "Growers, resellers and referrals")}
         ${kpi("Pipeline value", money(pipeline.reduce((s, l) => s + Number(l.value || 0), 0)), "Unset until values are entered")}
       </div>
       <div class="sec"><div class="sec-head"><h2>Pipeline by stage</h2><span class="mini">Every stage, in order</span></div>
@@ -407,17 +414,14 @@ async function renderView() {
     }
 
     case "marketing":
-      view.innerHTML = `<div class="grid g3">
-        <a class="card" href="#/${esc(c.slug)}/hot-leads" style="text-decoration:none;color:inherit"><h3>Hot Leads OS</h3><div class="stat">${n0(hot.length)}</div><div class="stat-sub">Contacts ready for a call today</div></a>
-        <a class="card" href="#/${esc(c.slug)}/inbound-leads" style="text-decoration:none;color:inherit"><h3>Inbound Leads OS</h3><div class="stat">${n0(inbound.length)}</div><div class="stat-sub">Form, quote and booking requests</div></a>
-        <a class="card" href="#/${esc(c.slug)}/pipeline" style="text-decoration:none;color:inherit"><h3>Prospect Pipeline</h3><div class="stat">${n0(pipeline.length)}</div><div class="stat-sub">Outbound list for this company</div></a>
+      view.innerHTML = `<div class="grid g4">
+        ${kpi("Pieces planned", n0(plan.length), "Blog Plan")}
+        ${kpi("In progress", n0(plan.filter((p) => ["Ideated", "Drafting", "In review"].indexOf(p.stage || "") >= 0).length), "Ideated, drafting, in review")}
+        ${kpi("Published", n0(plan.filter((p) => ["Published", "Indexed", "Ranking"].indexOf(p.stage || "") >= 0).length), "Live on the site")}
+        ${kpi("Ranking", n0(plan.filter((p) => p.stage === "Ranking").length), "Position 20 or better")}
       </div>
-      <div class="sec"><div class="sec-head"><h2>Content and partners</h2></div>
-        <div class="grid g3">
-          <a class="card" href="#/${esc(c.slug)}/blog-plan" style="text-decoration:none;color:inherit"><h3>Blog Plan</h3><div class="stat">${n0(plan.length)}</div><div class="stat-sub">${n0(plan.filter((p) => p.stage === "Published" || p.stage === "Indexed" || p.stage === "Ranking").length)} live, ${n0(plan.filter((p) => ["Ideated", "Drafting", "In review"].indexOf(p.stage || "") >= 0).length)} in progress</div></a>
-          <a class="card" href="#/${esc(c.slug)}/partners" style="text-decoration:none;color:inherit"><h3>Partners</h3><div class="stat">${n0(partners.length)}</div><div class="stat-sub">Growers, resellers and referral partners</div></a>
-          <a class="card" href="#/${esc(c.slug)}/connections" style="text-decoration:none;color:inherit"><h3>Connected accounts</h3><div class="stat">${n0(allConns.length)}</div><div class="stat-sub">Sources feeding this company's numbers</div></a>
-        </div></div>
+      <div class="sec"><div class="sec-head"><h2>Content</h2><span class="mini"><a href="#/${esc(c.slug)}/blog-plan">Open blog plan</a></span></div>
+        <div class="card">${plan.length ? table(["Title", "Target query", "Stage"], plan.slice().sort((a, b) => (CONTENT_STAGES.indexOf(a.stage || "Ideated") - CONTENT_STAGES.indexOf(b.stage || "Ideated")) || String(a.title).localeCompare(String(b.title))).slice(0, 8).map((p) => `<tr><td>${esc(p.title)}</td><td class="mini">${esc(p.target_query || "not set")}</td><td><span class="pill">${esc(p.stage || "")}</span></td></tr>`)) : `<div class="empty">No blog pieces planned for this company yet.</div>`}</div></div>
       <div class="sec"><div class="sec-head"><h2>Search and content</h2></div>
         <div class="grid g3">
           ${kpi("Search impressions, 3 months", n0(imp90), "Google Search only")}
@@ -425,18 +429,6 @@ async function renderView() {
           ${kpi("Sessions, latest month", gaRecent ? n0(gaRecent.sessions) : "not measured", "GA4")}
         </div></div>`;
       break;
-
-    case "hot-leads":
-    case "inbound-leads": {
-      const list = state.module === "hot-leads" ? hot : inbound;
-      const title = state.module === "hot-leads" ? "Hot Leads OS" : "Inbound Leads OS";
-      const blurb = state.module === "hot-leads"
-        ? "Contacts who asked for a call, replied, or were qualified by hand. Nothing is scored automatically yet."
-        : "Requests that arrived through forms, quote pages and booking links. Email, forms and Calendly feed this list once connected.";
-      view.innerHTML = `<div class="card"><h3>${title}</h3><div class="mini">${blurb}</div></div>
-        <div class="sec"><div class="card">${list.length ? table(["Name", "Company", "Stage", "Email"], list.map((l) => `<tr><td>${esc(l.name)}</td><td>${esc(l.company || "")}</td><td><span class="pill">${esc(l.stage || "")}</span></td><td class="mini">${esc(l.email || "")}</td></tr>`)) : `<div class="empty">No contacts in this list yet. It fills as leads are marked by hand or as a channel is connected.</div>`}</div></div>`;
-      break;
-    }
 
     case "pipeline": {
       const stageCounts = {};
@@ -515,7 +507,7 @@ async function renderView() {
         ${kpi("Search impressions, 3 months", n0(imp90), "Google Search only")}
         ${kpi("Clicks, 3 months", n0(clk90), "")}
         ${kpi("Sessions, latest month", gaRecent ? n0(gaRecent.sessions) : "not measured", "GA4")}
-        ${kpi("Pipeline contacts", n0(pipeline.length), hot.length + " hot, " + inbound.length + " inbound")}
+        ${kpi("Pipeline contacts", n0(pipeline.length), n0(qualified) + " qualified")}
       </div>
       <div class="sec"><div class="sec-head"><h2>Search performance</h2><span class="mini">${esc(c.domain || "no domain")}</span></div>
         <div class="card">${search.length ? bars(search, (r) => Number(r.impressions), (r) => monthName(r.month)) : `<div class="mini">No Search Console data for this company.</div>`}</div></div>
