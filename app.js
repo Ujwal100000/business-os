@@ -465,11 +465,10 @@ async function renderView() {
       const sortedPosts = socialPosts.slice().sort((a, b) => new Date(b.posted_at) - new Date(a.posted_at));
       const likes = socialPosts.reduce((s, p) => s + Number(p.likes || 0), 0);
       const comments = socialPosts.reduce((s, p) => s + Number(p.comments || 0), 0);
-      const { data: msRows } = await db.rpc("meta_token_status");
-      const metaRow = Array.isArray(msRows) ? msRows[0] : msRows;
-      const metaOn = !!(metaRow && metaRow.configured);
-      const reachCell = (p) => (p.reach == null ? (metaOn ? "no data" : "not synced") : n0(p.reach));
-      const viewCell = (p) => (p.views == null ? (/video|reel/i.test(p.content_type || "") ? (metaOn ? "no data" : "not synced") : "no view metric") : n0(p.views));
+      const syncTimes = socialPosts.map((p) => p.insights_synced_at).filter(Boolean).sort();
+      const lastSync = syncTimes.length ? syncTimes[syncTimes.length - 1] : null;
+      const reachCell = (p) => (p.reach != null ? n0(p.reach) : p.platform === "facebook" ? "not exposed by Meta" : lastSync ? "not reported" : "not synced yet");
+      const viewCell = (p) => (p.views != null ? n0(p.views) : /video|reel/i.test(p.content_type || "") ? (lastSync ? "not reported" : "not synced yet") : "no view metric");
       view.innerHTML = `<div class="grid g4">
         ${kpi("Channels", n0(channels.length), channels.map((ch) => platName(ch.platform)).join(", ") || "none read yet")}
         ${kpi("Followers", n0(channels.reduce((s, ch) => s + Number(ch.followers || 0), 0)), "Public counts")}
@@ -481,10 +480,10 @@ async function renderView() {
           <div class="stat">${n0(ch.followers)}</div><div class="stat-sub">followers</div>
           <div class="mini" style="margin-top:8px">${esc(ch.handle || "")}${ch.url ? ` · <a href="${esc(ch.url)}" target="_blank" rel="noopener">open</a>` : ""}</div>
           <div class="mini">Posts: ${ch.total_posts ? n0(ch.total_posts) + " on the profile" : n0(socialPosts.filter((p) => p.platform === ch.platform).length) + " read"} · Last post ${fmtDate(ch.last_post_at)}</div>
-          <div class="mini">Insights: ${metaOn ? "authorised, syncs daily" : "not connected"}</div></div>`).join("") : `<div class="card"><div class="empty">No social channel read for this company yet.</div></div>`}</div></div>
+          <div class="mini">Insights: ${lastSync ? "synced " + fmtDate(lastSync) : "not synced yet"}</div></div>`).join("") : `<div class="card"><div class="empty">No social channel read for this company yet.</div></div>`}</div></div>
       <div class="sec"><div class="sec-head"><h2>Recent posts</h2><span class="mini">${sortedPosts.length ? n0(sortedPosts.length) + " on record" : "nothing read yet"}</span></div>
         <div class="card">${sortedPosts.length ? table(["Channel", "Posted", "Type", "Post", "Likes", "Comments", "Reach", "Views"], sortedPosts.map((p) => `<tr><td class="mini">${esc(platName(p.platform))}</td><td class="mini">${fmtDate(p.posted_at)}</td><td class="mini">${esc(p.content_type || "")}</td><td>${p.url ? `<a href="${esc(p.url)}" target="_blank" rel="noopener">${esc((p.caption || "no text").slice(0, 90))}</a>` : esc((p.caption || "no text").slice(0, 90))}</td><td class="num">${n0(p.likes)}</td><td class="num">${n0(p.comments)}</td><td class="num">${reachCell(p)}</td><td class="num">${viewCell(p)}</td></tr>`)) : `<div class="empty">No posts read for this company yet.</div>`}</div></div>
-      <div class="sec"><div class="card"><div class="mini">Reach and views are owner-only numbers: Meta releases them through its insights API, never through the public profile. ${metaOn ? `Meta insights is authorised, so reach and view counts refresh once a day, last saved ${fmtDate(metaRow.updated_at)}.` : `Save the Meta insights token once on <a href="#/connections/universal">Connected accounts</a> and these columns start filling in.`} Images have no view figure in Meta at all, only reach, which is why that column stays empty for image posts. Followers, post count, dates, likes and comments are the public side and always show.</div></div></div>`;
+      <div class="sec"><div class="card"><div class="mini">Reach and views are owner-only numbers, so they come from the account itself, through your own publisher (agiele-social), which asks Meta for them on a schedule. ${lastSync ? `Last pull ${fmtDate(lastSync)}.` : "Nothing pulled yet."} Two limits are Meta's, not ours: Facebook has retired post reach and impression metrics entirely, so Facebook rows can only show likes, comments and clicks, and an image post has no view figure at all, only reach. Followers, post count, dates, likes and comments are public and always show.</div></div></div>`;
       break;
     }
 
@@ -540,47 +539,16 @@ async function renderView() {
 
     case "connections":
       {
-      const { data: msr } = await db.rpc("meta_token_status");
-      const mrow = Array.isArray(msr) ? msr[0] : msr;
-      const metaOn = !!(mrow && mrow.configured);
       const canEdit = state.myRole === "owner" || state.myRole === "admin";
       view.innerHTML = `<div class="grid g4">
         ${kpi("Connected accounts", n0(allConns.length), "For this company")}
-        ${kpi("Connected", n0(allConns.filter((x) => x.status === "connected" || (x.provider === "Meta insights" && metaOn)).length), "")}
-        ${kpi("Needs attention", n0(allConns.filter((x) => !(x.status === "connected" || (x.provider === "Meta insights" && metaOn))).length), "Anything not reporting cleanly")}
+        ${kpi("Connected", n0(allConns.filter((x) => x.status === "connected").length), "")}
+        ${kpi("Needs attention", n0(allConns.filter((x) => x.status !== "connected").length), "Anything not reporting cleanly")}
         ${kpi("Sources", n0(new Set(allConns.map((x) => x.provider)).size), "Distinct providers")}
       </div>
       <div class="sec"><div class="sec-head"><h2>Accounts</h2><span class="mini">What feeds this company's numbers</span></div>
-        <div class="card">${allConns.length ? table(["Provider", "Account", "Status", "Detail", "Checked"], allConns.map((x) => { const isMeta = x.provider === "Meta insights"; const st = isMeta && metaOn ? "connected" : x.status; const good = String(st || "").indexOf("connected") === 0; return `<tr><td>${esc(x.provider)}</td><td class="mini">${esc(x.account || "")}</td><td><span class="pill ${good ? "green" : "amber"}">${esc(st || "")}</span></td><td class="mini">${esc(isMeta && metaOn ? "Reach and views per post, saved " + (mrow.updated_at || "once") : x.detail || "")}</td><td class="mini">${x.last_checked || "not recorded"}</td></tr>`; })) : `<div class="empty">Nothing connected for this company yet.</div>`}</div>
+        <div class="card">${allConns.length ? table(["Provider", "Account", "Status", "Detail", "Checked"], allConns.map((x) => `<tr><td>${esc(x.provider)}</td><td class="mini">${esc(x.account || "")}</td><td><span class="pill ${x.status === "connected" ? "green" : "amber"}">${esc(x.status || "")}</span></td><td class="mini">${esc(x.detail || "")}</td><td class="mini">${x.last_checked || "not recorded"}</td></tr>`)) : `<div class="empty">Nothing connected for this company yet.</div>`}</div>
         <div class="stat-sub">Shared tools used by every business are listed on the Universal company, so nothing hides at workspace level. ${c.slug === "universal" ? "This is that page." : `<a href="#/connections/universal">Open Universal</a>`}</div></div>`;
-      if (c.slug === "universal" && canEdit) {
-        const box = document.createElement("div");
-        box.className = "sec";
-        box.innerHTML = `<div class="sec-head"><h2>Meta insights token</h2><span class="mini">${metaOn ? "Saved " + (mrow.updated_at ? new Date(mrow.updated_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "") : "Not saved yet"}</span></div>
-          <div class="card">
-            <div class="mini" style="margin-bottom:10px">Paste a long-lived Meta access token with read_insights and instagram_manage_insights. It is stored where only the sync job can read it: nobody, including you, can read it back from this screen, and saving a new one replaces it. The Instagram user id and page id are what the sync calls; leave them blank to have the token's own ids used.</div>
-            <textarea class="input" id="metaTok" rows="3" placeholder="EAAG..." style="width:100%;max-width:760px;font-family:monospace"></textarea>
-            <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:10px">
-              <input class="input" id="metaIg" placeholder="Instagram user id (optional)" style="max-width:240px" value="${esc(mrow && mrow.ig_user_id ? mrow.ig_user_id : "")}" />
-              <input class="input" id="metaPg" placeholder="Facebook page id (optional)" style="max-width:240px" value="${esc(mrow && mrow.page_id ? mrow.page_id : "")}" />
-              <button class="btn btn-primary" id="metaSave" type="button">Save token</button>
-            </div>
-            <div id="metaMsg" class="stat-sub" style="margin-top:10px">${metaOn ? "Token saved. The daily sync fills reach and views on the social page." : "Until a token is saved, reach and views stay unmeasured."}</div>
-          </div>`;
-        view.appendChild(box);
-        $("metaSave").addEventListener("click", async () => {
-          const tok = ($("metaTok").value || "").trim();
-          const msg = $("metaMsg");
-          if (tok.length < 20) { msg.textContent = "That does not look like a Meta token."; return; }
-          $("metaSave").disabled = true;
-          const { error } = await db.rpc("set_meta_token", { tok, ig: ($("metaIg").value || "").trim() || null, pg: ($("metaPg").value || "").trim() || null });
-          $("metaSave").disabled = false;
-          if (error) { msg.textContent = error.message; return; }
-          $("metaTok").value = "";
-          msg.textContent = "Token saved. The next sync fills reach and views.";
-          await renderView();
-        });
-      }
       break;
       }
 
