@@ -758,7 +758,7 @@ async function renderView() {
         wrap.innerHTML = `<form class="modal-card" id="brForm" style="max-width:520px">
           <h3>Add a request</h3>
           <p class="muted">It lands in Requested for ${esc(c.name)}. Move it along once it is agreed and built.</p>
-          <div class="field"><label for="brBy">Requested by</label><select id="brBy">${opts(myName) || `<option selected>${esc(myName)}</option>`}</select></div>
+          <div class="field"><label for="brBy">Requested by</label><select id="brBy">${myRow ? opts(myName) : `<option selected>${esc(myName)}</option>` + opts(null)}</select></div>
           <div class="field"><label for="brArea">Area, where you want the change</label><input id="brArea" list="brAreas" placeholder="Finance, Sales, Build..." /><datalist id="brAreas">${areas.map((a) => `<option value="${esc(a)}"></option>`).join("")}</datalist></div>
           <div class="field"><label for="brTitle">Title</label><input id="brTitle" required placeholder="Year end checklist for clients" /></div>
           <div class="field"><label for="brDesc">Description</label><textarea id="brDesc" rows="3" placeholder="What should change, and why"></textarea></div>
