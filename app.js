@@ -571,9 +571,9 @@ async function renderView() {
             <input class="input" id="tmEmail" type="email" placeholder="name@company.com" style="max-width:260px" />
             <input class="input" id="tmName" placeholder="Name (optional)" style="max-width:200px" />
             <select class="input" id="tmRole" style="max-width:150px"><option value="member">Member</option><option value="admin">Admin</option></select>
-            <button class="btn btn-primary" id="tmAdd" type="button">Send invite</button>
+            <button class="btn btn-primary" id="tmAdd" type="button">Add person</button>
           </div>
-          <div id="tmMsg" class="stat-sub" style="margin-top:10px">They sign up at the login page with that email and land in this plan automatically. Until then they sit here as invited.</div>
+          <div id="tmMsg" class="stat-sub" style="margin-top:10px">Adding someone here reserves their seat. They sign up at the login page with that email and land in this plan automatically. Nothing is emailed from this screen yet, so forward the invite note below, or ask Juno to send it.</div>
         </div></div>` : ""}
       <div class="sec"><div class="card"><div class="mini">Membership is per plan, not per company. Everyone here sees all ${n0(state.companies.length)} companies in ${esc(state.workspace.name)}. Roles: owner and admin can add people and change settings, member can work inside every company but not change who has access.</div></div></div>`;
       const msg = $("tmMsg");
@@ -586,9 +586,22 @@ async function renderView() {
         addBtn.disabled = false;
         if (error) { msg.textContent = error.message; return; }
         Object.keys(state.cache).forEach((k) => { if (k.indexOf("team_members") === 0) delete state.cache[k]; });
+        const who = ($("tmName").value || "").trim() || "there";
+        const note = `Hi ${who},\n\nUjwal has added you to the ${state.workspace.name} workspace on Business OS. All ${state.companies.length} companies are shared with you.\n\nTo get in:\n1. Open ${location.origin}/login#signup\n2. Create an account with this same address, ${email}, and pick a password\n3. You land inside ${state.workspace.name} straight away\n\nAgiele Finance\nhttps://finance.agiele.com`;
+        const href = "mailto:" + email + "?subject=" + encodeURIComponent("You have been added to " + state.workspace.name + " on Business OS") + "&body=" + encodeURIComponent(note);
         await renderView();
-        const m2 = $("tmMsg");
-        if (m2) m2.textContent = "Invite added for " + email + ". Share the login link with them: runbusinessos.vercel.app/login";
+        const box = $("tmMsg");
+        if (!box) return;
+        box.innerHTML = `<div style="margin-bottom:8px">Seat reserved for ${esc(email)}. Nothing has been emailed yet. Send the note below, or ask Juno to send it.</div>
+          <textarea class="input" id="tmNote" rows="7" style="width:100%;max-width:640px;font-family:ui-monospace,monospace;font-size:12px">${esc(note)}</textarea>
+          <div style="display:flex;gap:10px;margin-top:8px;flex-wrap:wrap"><a class="btn" href="${esc(href)}">Open in mail app</a><button class="btn" id="tmCopy" type="button">Copy note</button></div>`;
+        const cp = $("tmCopy");
+        if (cp) cp.addEventListener("click", async () => {
+          const ta = $("tmNote");
+          ta.select();
+          try { await navigator.clipboard.writeText(ta.value); cp.textContent = "Copied"; }
+          catch (e) { document.execCommand("copy"); cp.textContent = "Copied"; }
+        });
       });
       view.querySelectorAll("[data-remove]").forEach((b) => b.addEventListener("click", async () => {
         const { error } = await db.rpc("remove_team_member", { member_id: b.dataset.remove });
