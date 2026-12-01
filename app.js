@@ -104,6 +104,50 @@ function renderCompanies() {
   });
 }
 
+/* ---------------- add company ---------------- */
+const slugify = (s) => String(s || "").toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60);
+
+function openCompanyModal() {
+  $("cAlert").classList.remove("show");
+  $("companyForm").reset();
+  $("companyModal").classList.remove("hide");
+  $("cName").focus();
+}
+function closeCompanyModal() { $("companyModal").classList.add("hide"); }
+
+$("addCompanyBtn").addEventListener("click", openCompanyModal);
+$("cCancel").addEventListener("click", closeCompanyModal);
+$("companyModal").addEventListener("click", (e) => { if (e.target.id === "companyModal") closeCompanyModal(); });
+
+$("companyForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const name = $("cName").value.trim();
+  const domain = $("cDomain").value.trim().replace(/^https?:\/\//, "").replace(/\/$/, "");
+  const industry = $("cIndustry").value.trim();
+  const fail = (m) => { $("cAlert").textContent = m; $("cAlert").classList.add("show"); };
+  if (!name) return;
+  if (!state.workspace) return fail("Create your workspace first.");
+  let slug = slugify(name) || "company";
+  let n = 2;
+  while (state.companies.some((c) => c.slug === slug)) { slug = (slugify(name) || "company") + "-" + n; n += 1; }
+  $("cSave").disabled = true;
+  const { data, error } = await db.from("companies").insert({
+    workspace_id: state.workspace.id,
+    slug,
+    name,
+    domain: domain || null,
+    industry: industry || null,
+    sort_order: state.companies.length,
+  }).select().single();
+  $("cSave").disabled = false;
+  if (error) return fail(error.message);
+  state.companies = state.companies.concat([data]);
+  $("wsMeta").textContent = state.companies.length + " companies";
+  closeCompanyModal();
+  location.hash = data.slug + "/overview";
+  renderCompanies();
+}
+
 function renderNav() {
   const m = state.module;
   $("moduleNav").innerHTML =
@@ -150,7 +194,17 @@ function table(headers, rows, numericFrom) {
 /* ---------------- views ---------------- */
 async function renderView() {
   const c = currentCompany();
-  if (!c) { $("view").innerHTML = `<div class="empty">No company selected.</div>`; return; }
+  if (!c) {
+    $("crumb").textContent = state.workspace ? state.workspace.name : "Workspace";
+    $("pageTitle").textContent = "Overview";
+    $("headRight").innerHTML = "";
+    $("view").innerHTML = `<div class="empty"><strong>No companies yet.</strong>
+      <p>Add the brands or businesses you want to run from this workspace.</p>
+      <button class="btn btn-primary" type="button" id="emptyAdd">Add your first company</button></div>`;
+    const b = $("emptyAdd");
+    if (b) b.addEventListener("click", openCompanyModal);
+    return;
+  }
   $("crumb").textContent = state.workspace.name + (c.domain ? " / " + c.domain : "");
   const label = (MODULES.concat(MARKETING_SUB).find((m) => m.key === state.module) || {}).label || "Overview";
   $("pageTitle").textContent = label;

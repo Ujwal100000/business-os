@@ -40,6 +40,7 @@
     <div class="rail-section">
       <div class="rail-label">Companies</div>
       <div id="companyList" class="company-list"></div>
+      <button class="add-company" id="addCompanyBtn" type="button">Add company</button>
     </div>
 
     <div class="rail-section" id="navSection">
@@ -63,6 +64,30 @@
     </header>
     <div id="view" class="view"></div>
   </main>
+</div>
+
+<div id="companyModal" class="modal hide">
+  <form id="companyForm" class="modal-card">
+    <h3>Add a company</h3>
+    <p class="muted">One company per brand or business you track.</p>
+    <div class="field">
+      <label for="cName">Company name</label>
+      <input class="input" id="cName" required placeholder="Northwind Dental" />
+    </div>
+    <div class="field">
+      <label for="cDomain">Website</label>
+      <input class="input" id="cDomain" placeholder="northwinddental.com" />
+    </div>
+    <div class="field">
+      <label for="cIndustry">Industry</label>
+      <input class="input" id="cIndustry" placeholder="Dental clinic" />
+    </div>
+    <div class="modal-actions">
+      <button class="btn btn-primary" type="submit" id="cSave">Add company</button>
+      <button class="link-btn" type="button" id="cCancel">Cancel</button>
+    </div>
+    <div id="cAlert" class="alert"></div>
+  </form>
 </div>
 
 <script src="app.js"></script>
