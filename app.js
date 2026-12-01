@@ -76,11 +76,16 @@ $("setupForm").addEventListener("submit", async (e) => {
 function route() {
   const parts = (location.hash || "").replace(/^#\/?/, "").split("/").filter(Boolean);
   if (parts.length === 0) {
-    location.hash = (state.companies[0] ? state.companies[0].slug : "") + "/overview";
+    location.hash = "overview/" + (state.companies[0] ? state.companies[0].slug : "");
     return;
   }
-  state.slug = parts[0];
-  state.module = parts[1] || "overview";
+  const modKeys = MODULES.concat(MARKETING_SUB).map((m) => m.key);
+  if (parts.length === 1 && state.companies.some((c) => c.slug === parts[0])) {
+    location.hash = "overview/" + parts[0];
+    return;
+  }
+  state.module = modKeys.indexOf(parts[0]) >= 0 ? parts[0] : "overview";
+  state.slug = parts[1] || (state.companies[0] ? state.companies[0].slug : null);
   renderCompanies();
   renderNav();
   renderView();
@@ -101,7 +106,7 @@ function renderCompanies() {
     })
     .join("");
   $("companyList").querySelectorAll(".company-item").forEach((el) => {
-    el.addEventListener("click", () => { location.hash = el.dataset.slug + "/overview"; });
+    el.addEventListener("click", () => { location.hash = state.module + "/" + el.dataset.slug; });
   });
 }
 
@@ -157,8 +162,14 @@ function renderNav() {
     MARKETING_SUB.map((x) => `<button class="module-item${m === x.key ? " on" : ""}" data-mod="${x.key}">${x.label}</button>`).join("") +
     `</div>`;
   $("moduleNav").querySelectorAll(".module-item").forEach((el) => {
-    el.addEventListener("click", () => { location.hash = state.slug + "/" + el.dataset.mod; });
+    el.addEventListener("click", () => {
+      const keep = state.slug || (state.companies[0] ? state.companies[0].slug : "");
+      location.hash = el.dataset.mod + "/" + keep;
+    });
   });
+  const modLabel = (MODULES.concat(MARKETING_SUB).find((m) => m.key === state.module) || {}).label || "Overview";
+  $("colTitle").textContent = modLabel === "Overview" ? "Companies" : modLabel;
+  $("colSub").textContent = state.companies.length + (state.companies.length === 1 ? " company" : " companies");
 }
 
 /* ---------------- data ---------------- */
@@ -181,9 +192,14 @@ function kpi(label, value, sub) {
 function bars(rows, valueFn, labelFn) {
   const values = rows.map(valueFn);
   const max = Math.max(1, ...values);
-  return `<div class="bars">${rows
-    .map((r) => `<div class="b"><i style="height:${Math.max(3, (valueFn(r) / max) * 100)}%"></i><span>${esc(labelFn(r))}</span></div>`)
-    .join("")}</div>`;
+  const cols = rows
+    .map((r) => {
+      const v = Number(valueFn(r) || 0);
+      const h = v === 0 ? 3 : Math.max(6, Math.round((v / max) * 132));
+      return `<div class="b"><span class="v">${n0(v)}</span><i style="height:${h}px"></i><span class="l">${esc(labelFn(r))}</span></div>`;
+    })
+    .join("");
+  return `<div class="chart"><div class="bars">${cols}</div></div>`;
 }
 function table(headers, rows, numericFrom) {
   if (!rows.length) return "";
@@ -206,9 +222,9 @@ async function renderView() {
     if (b) b.addEventListener("click", openCompanyModal);
     return;
   }
-  $("crumb").textContent = state.workspace.name + (c.domain ? " / " + c.domain : "");
   const label = (MODULES.concat(MARKETING_SUB).find((m) => m.key === state.module) || {}).label || "Overview";
-  $("pageTitle").textContent = label;
+  $("crumb").textContent = state.workspace.name + " / " + label;
+  $("pageTitle").textContent = c.name;
   $("headRight").innerHTML = `<span class="pill">${esc(c.industry || "Industry not entered")}</span>`;
   const view = $("view");
   view.innerHTML = `<div class="empty">Loading</div>`;
