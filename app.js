@@ -10,6 +10,7 @@ const pct = (v) => (v == null ? "not measured" : (Number(v) * 100).toFixed(1) + 
 const pos1 = (v) => (v == null || Number(v) === 0 ? "not ranked" : Number(v).toFixed(1));
 const monthName = (d) => new Date(d + "T00:00:00").toLocaleDateString("en-US", { month: "short", year: "2-digit" });
 const money = (v) => "$" + Number(v || 0).toLocaleString("en-US", { maximumFractionDigits: 0 });
+const companiesLabel = (n) => n + (Number(n) === 1 ? " company" : " companies");
 
 const MODULES = [
   { key: "overview", label: "Overview" },
@@ -53,7 +54,7 @@ async function boot() {
 
   const { data: companies } = await db.from("companies").select("*").eq("workspace_id", state.workspace.id).order("sort_order");
   state.companies = companies || [];
-  $("wsMeta").textContent = state.companies.length + " companies";
+  $("wsMeta").textContent = companiesLabel(state.companies.length);
 
   const { data: sites } = await db.from("sites").select("company_id, name, url, index_status, impressions_90d").eq("workspace_id", state.workspace.id);
   state.sites = sites || [];
@@ -142,7 +143,7 @@ $("companyForm").addEventListener("submit", async (e) => {
   $("cSave").disabled = false;
   if (error) return fail(error.message);
   state.companies = state.companies.concat([data]);
-  $("wsMeta").textContent = state.companies.length + " companies";
+  $("wsMeta").textContent = companiesLabel(state.companies.length);
   closeCompanyModal();
   location.hash = data.slug + "/overview";
   renderCompanies();
