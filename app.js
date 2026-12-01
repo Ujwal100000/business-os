@@ -14,8 +14,8 @@ const companiesLabel = (n) => n + (Number(n) === 1 ? " company" : " companies");
 
 const MODULES = [
   { key: "overview", label: "Overview" },
-  { key: "search", label: "Search" },
-  { key: "analytics", label: "Analytics" },
+  { key: "search", label: "Search Console" },
+  { key: "analytics", label: "Google Analytics" },
   { key: "clients", label: "Clients" },
   { key: "sales", label: "Sales", sub: [
     { key: "pipeline", label: "Prospect Pipeline" },
@@ -28,6 +28,7 @@ const MODULES = [
   ] },
   { key: "technology", label: "Technology" },
   { key: "connections", label: "Connected accounts" },
+  { key: "team", label: "Team" },
   { key: "profile", label: "Company profile" },
 ];
 
@@ -41,7 +42,7 @@ const NAV_ITEMS = MODULES.concat(SUB_ITEMS);
 const LEAD_STAGES = ["Sourced", "Qualified", "Contacted", "Offer Made", "Proposal Review Booked", "Closed Won", "Nurture", "Closed Lost"];
 const CONTENT_STAGES = ["Ideated", "Drafting", "In review", "Published", "Indexed", "Ranking"];
 
-const state = { user: null, workspace: null, companies: [], slug: null, module: "overview", cache: {} };
+const state = { user: null, workspace: null, myRole: null, companies: [], slug: null, module: "overview", cache: {} };
 
 async function signOut() {
   await db.auth.signOut();
@@ -57,10 +58,15 @@ async function boot() {
   state.user = session.user;
   $("userEmail").textContent = session.user.email || "";
 
-  const { data: mem } = await db.from("memberships").select("workspace_id, workspaces(id, name, plan)").eq("user_id", state.user.id).limit(1);
+  /* An invited person gets their membership the moment they sign in. */
+  const { error: claimErr } = await db.rpc("claim_invites");
+  if (claimErr) console.warn("claim_invites", claimErr.message);
+
+  const { data: mem } = await db.from("memberships").select("workspace_id, role, workspaces(id, name, plan)").eq("user_id", state.user.id).limit(1);
   $("boot").classList.add("hide");
   if (!mem || !mem.length) { $("setup").classList.remove("hide"); return; }
   state.workspace = mem[0].workspaces;
+  state.myRole = mem[0].role;
   $("shell").classList.remove("hide");
   $("wsNameOut").textContent = state.workspace.name;
 
@@ -313,9 +319,11 @@ async function renderView() {
   const partners = await get("partners", { company_id: c.id });
   const channels = await get("social_channels", { company_id: c.id });
   const socialPosts = await get("social_posts", { company_id: c.id });
+  const team = await get("team_members", { workspace_id: state.workspace.id });
   const conns = await get("connections", { company_id: c.id });
-  const wsConns = state.workspace ? await get("connections", { workspace_id: state.workspace.id }) : [];
-  const allConns = conns.concat((wsConns || []).filter((x) => !x.company_id));
+  /* Connections belong to a company. Anything shared by the whole group sits
+     on the Universal company, so every page answers "what feeds this business". */
+  const allConns = conns;
 
   const recent = search.slice(-3);
   const imp90 = recent.reduce((s, r) => s + Number(r.impressions || 0), 0);
@@ -533,8 +541,56 @@ async function renderView() {
         ${kpi("Sources", n0(new Set(allConns.map((x) => x.provider)).size), "Distinct providers")}
       </div>
       <div class="sec"><div class="sec-head"><h2>Accounts</h2><span class="mini">What feeds this company's numbers</span></div>
-        <div class="card">${allConns.length ? table(["Provider", "Account", "Status", "Detail", "Scope", "Checked"], allConns.map((x) => `<tr><td>${esc(x.provider)}</td><td class="mini">${esc(x.account || "")}</td><td><span class="pill ${String(x.status || "").indexOf("connected") === 0 ? "green" : "amber"}">${esc(x.status || "")}</span></td><td class="mini">${esc(x.detail || "")}</td><td class="mini">${x.company_id ? "this company" : "whole workspace"}</td><td class="mini">${x.last_checked || "not recorded"}</td></tr>`)) : `<div class="empty">Nothing connected for this company yet.</div>`}</div></div>`;
+        <div class="card">${allConns.length ? table(["Provider", "Account", "Status", "Detail", "Checked"], allConns.map((x) => `<tr><td>${esc(x.provider)}</td><td class="mini">${esc(x.account || "")}</td><td><span class="pill ${String(x.status || "").indexOf("connected") === 0 ? "green" : "amber"}">${esc(x.status || "")}</span></td><td class="mini">${esc(x.detail || "")}</td><td class="mini">${x.last_checked || "not recorded"}</td></tr>`)) : `<div class="empty">Nothing connected for this company yet.</div>`}</div>
+        <div class="stat-sub">Shared tools used by every business are listed on the Universal company, so nothing hides at workspace level. ${c.slug === "universal" ? "This is that page." : `<a href="#/connections/universal">Open Universal</a>`}</div></div>`;
       break;
+
+    case "team": {
+      const active = team.filter((t) => t.status === "active");
+      const invited = team.filter((t) => t.status !== "active");
+      const canManage = state.myRole === "owner" || state.myRole === "admin";
+      const fmt = (d) => (d ? new Date(d).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "not yet");
+      view.innerHTML = `<div class="grid g4">
+        ${kpi("Members", n0(active.length), "Can sign in to " + esc(state.workspace.name))}
+        ${kpi("Invited", n0(invited.length), "Have not joined yet")}
+        ${kpi("Owners and admins", n0(team.filter((t) => t.role === "owner" || t.role === "admin").length), "Can change settings and people")}
+        ${kpi("Companies shared", n0(state.companies.length), "Every member sees all of them")}
+      </div>
+      <div class="sec"><div class="sec-head"><h2>People</h2><span class="mini">${canManage ? "Add or remove anyone below" : "Only owners and admins can change this list"}</span></div>
+        <div class="card">${team.length ? table(["Name", "Email", "Role", "Status", "Joined", ""], team.slice().sort((a, b) => (a.status === b.status ? String(a.email).localeCompare(String(b.email)) : a.status === "active" ? -1 : 1)).map((t) => `<tr><td>${esc(t.name || "not entered")}</td><td class="mini">${esc(t.email)}</td><td><span class="pill">${esc(t.role)}</span></td><td><span class="pill ${t.status === "active" ? "green" : "amber"}">${esc(t.status)}</span></td><td class="mini">${fmt(t.joined_at)}</td><td class="mini">${canManage && t.role !== "owner" ? `<button class="link-btn" data-remove="${t.id}" type="button">Remove</button>` : ""}</td></tr>`)) : `<div class="empty">No one on this plan yet.</div>`}</div></div>
+      ${canManage ? `<div class="sec"><div class="sec-head"><h2>Add someone</h2><span class="mini">They join with the email you enter</span></div>
+        <div class="card">
+          <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+            <input class="input" id="tmEmail" type="email" placeholder="name@company.com" style="max-width:260px" />
+            <input class="input" id="tmName" placeholder="Name (optional)" style="max-width:200px" />
+            <select class="input" id="tmRole" style="max-width:150px"><option value="member">Member</option><option value="admin">Admin</option></select>
+            <button class="btn btn-primary" id="tmAdd" type="button">Send invite</button>
+          </div>
+          <div id="tmMsg" class="stat-sub" style="margin-top:10px">They sign up at the login page with that email and land in this plan automatically. Until then they sit here as invited.</div>
+        </div></div>` : ""}
+      <div class="sec"><div class="card"><div class="mini">Membership is per plan, not per company. Everyone here sees all ${n0(state.companies.length)} companies in ${esc(state.workspace.name)}. Roles: owner and admin can add people and change settings, member can work inside every company but not change who has access.</div></div></div>`;
+      const msg = $("tmMsg");
+      const addBtn = $("tmAdd");
+      if (addBtn) addBtn.addEventListener("click", async () => {
+        const email = ($("tmEmail").value || "").trim().toLowerCase();
+        if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { msg.textContent = "That does not look like an email address."; return; }
+        addBtn.disabled = true;
+        const { error } = await db.from("team_members").insert({ workspace_id: state.workspace.id, email, name: ($("tmName").value || "").trim() || null, role: $("tmRole").value, status: "invited", invited_by: state.user.id });
+        addBtn.disabled = false;
+        if (error) { msg.textContent = error.message; return; }
+        Object.keys(state.cache).forEach((k) => { if (k.indexOf("team_members") === 0) delete state.cache[k]; });
+        await renderView();
+        const m2 = $("tmMsg");
+        if (m2) m2.textContent = "Invite added for " + email + ". Share the login link with them: runbusinessos.vercel.app/login";
+      });
+      view.querySelectorAll("[data-remove]").forEach((b) => b.addEventListener("click", async () => {
+        const { error } = await db.rpc("remove_team_member", { member_id: b.dataset.remove });
+        if (error) { msg.textContent = error.message; return; }
+        Object.keys(state.cache).forEach((k) => { if (k.indexOf("team_members") === 0) delete state.cache[k]; });
+        await renderView();
+      }));
+      break;
+    }
 
     case "technology":
       view.innerHTML = `<div class="sec"><div class="sec-head"><h2>Stack</h2><span class="mini">Per company, not per workspace</span></div>
