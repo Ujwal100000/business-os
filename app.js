@@ -461,14 +461,14 @@ async function renderView() {
         ${kpi("Channels", n0(channels.length), channels.map((ch) => platName(ch.platform)).join(", ") || "none read yet")}
         ${kpi("Followers", n0(channels.reduce((s, ch) => s + Number(ch.followers || 0), 0)), "Public counts")}
         ${kpi("Posts on record", n0(socialPosts.length), "Publish dates and captions")}
-        ${kpi("Likes and comments", n0(likes + comments), n0(likes) + " likes, " + n0(comments) + " comments")}
+        ${kpi("Likes and comments", n0(likes + comments), n0(likes) + (likes === 1 ? " like, " : " likes, ") + n0(comments) + (comments === 1 ? " comment" : " comments"))}
       </div>
       <div class="sec"><div class="sec-head"><h2>Channels</h2><span class="mini">Per company</span></div>
-        <div class="grid g3">${channels.length ? channels.map((ch) => `<div class="card"><h3>${esc(platName(ch.platform))} <span class="mini" style="float:right;text-transform:none;letter-spacing:0">${esc(ch.status || "")}</span></h3>
+        <div class="grid g3">${channels.length ? channels.map((ch) => `<div class="card"><div class="sec-head" style="margin:0 0 8px"><h3 style="margin:0">${esc(platName(ch.platform))}</h3><span class="pill ${ch.status === "live" ? "green" : ""}">${esc(ch.status || "unknown")}</span></div>
           <div class="stat">${n0(ch.followers)}</div><div class="stat-sub">followers</div>
           <div class="mini" style="margin-top:8px">${esc(ch.handle || "")}${ch.url ? ` · <a href="${esc(ch.url)}" target="_blank" rel="noopener">open</a>` : ""}</div>
           <div class="mini">Posts: ${ch.total_posts ? n0(ch.total_posts) + " on the profile" : n0(socialPosts.filter((p) => p.platform === ch.platform).length) + " read"} · Last post ${fmtDate(ch.last_post_at)}</div>
-          <div class="mini">Views: not public${ch.notes ? " · " + esc(ch.notes) : ""}</div></div>`).join("") : `<div class="card"><div class="empty">No social channel read for this company yet.</div></div>`}</div></div>
+          <div class="mini">Views: not public</div></div>`).join("") : `<div class="card"><div class="empty">No social channel read for this company yet.</div></div>`}</div></div>
       <div class="sec"><div class="sec-head"><h2>Recent posts</h2><span class="mini">${sortedPosts.length ? n0(sortedPosts.length) + " on record" : "nothing read yet"}</span></div>
         <div class="card">${sortedPosts.length ? table(["Channel", "Posted", "Type", "Post", "Likes", "Comments", "Views"], sortedPosts.map((p) => `<tr><td class="mini">${esc(platName(p.platform))}</td><td class="mini">${fmtDate(p.posted_at)}</td><td class="mini">${esc(p.content_type || "")}</td><td>${p.url ? `<a href="${esc(p.url)}" target="_blank" rel="noopener">${esc((p.caption || "no text").slice(0, 90))}</a>` : esc((p.caption || "no text").slice(0, 90))}</td><td class="num">${n0(p.likes)}</td><td class="num">${n0(p.comments)}</td><td class="num">${p.views == null ? "not public" : n0(p.views)}</td></tr>`)) : `<div class="empty">No posts read for this company yet.</div>`}</div></div>
       <div class="sec"><div class="card"><div class="mini">Views, reach and engagement rate are only visible to the account owner. Instagram and Facebook expose them through insights, not through the public profile, so this page shows what anyone can see: followers, post count, publish dates, likes and comments. Scheduled and queued posts come from Buffer, and that connection needs re-authorising before the queue can appear here.</div></div></div>`;
