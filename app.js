@@ -296,7 +296,7 @@ async function renderView() {
   const kwFrom = keywords.length ? keywords.map((k) => k.window_start).filter(Boolean).sort()[0] : null;
   const kwTo = keywords.length ? keywords.map((k) => k.window_end).filter(Boolean).sort().slice(-1)[0] : null;
   const kwWindow = kwFrom && kwTo ? monthName(kwFrom) + " to " + monthName(kwTo) : "window not recorded";
-  const kindPill = (kind) => `<span class="pill ${kind === "non-brand" ? "green" : ""}">${esc(kind === "non-brand" ? "other" : kind)}</span>`;
+  const kindPill = (kind) => `<span class="pill ${kind === "non-brand" ? "green" : ""}">${esc(kind === "non-brand" ? "other" : kind === "brand variant" ? "near brand" : kind)}</span>`;
 
   const brand = `<div class="card"><div class="mini">Company</div><div style="font-size:16px;font-weight:640;margin-top:4px">${esc(c.name)}</div>
     <div class="stat-sub">${esc(c.tagline || "No tagline entered")}</div>
@@ -329,9 +329,9 @@ async function renderView() {
         <div class="card">${search.length ? bars(search, (r) => Number(r.impressions), (r) => monthName(r.month)) : `<div class="mini">Nothing recorded for this site yet.</div>`}</div></div>
       <div class="sec"><div class="sec-head"><h2>Monthly detail</h2></div>
         <div class="card">${search.length ? table(["Month", "Impressions", "Clicks", "CTR", "Position"], rows, 1) : `<div class="mini">Not connected or no data yet.</div>`}</div></div>
-      <div class="sec"><div class="sec-head"><h2>Queries</h2><span class="mini">Last 90 days</span></div>
+      <div class="sec"><div class="sec-head"><h2>Queries</h2><span class="mini">${kwSorted.length ? esc(kwWindow) : "Search Console"}</span></div>
         <div class="card">${kwSorted.length ? table(["Query", "Type", "Impressions", "Clicks", "Position"], kwSorted.map((k, i) => `<tr><td>${esc(k.query)}</td><td>${kindPill(kwKinds[i])}</td><td class="num">${n0(k.impressions)}</td><td class="num">${n0(k.clicks)}</td><td class="num">${pos1(k.position)}</td></tr>`), 2) : `<div class="mini">No queries returned yet.</div>`}
-          ${kwSorted.length ? `<div class="stat-sub">${n0(brandN)} brand, ${n0(variantN)} misspelling, ${n0(otherN)} other in ${esc(kwWindow)}. ${n0(brandImpr)} of ${n0(brandImpr + otherImpr)} impressions came from the company's own name.</div>` : ""}</div></div>
+          ${kwSorted.length ? `<div class="stat-sub">${n0(brandN)} brand, ${n0(variantN)} near brand spelling, ${n0(otherN)} other. ${n0(brandImpr)} of ${n0(brandImpr + otherImpr)} impressions came from the company's own name.</div>` : ""}</div></div>
       <div class="sec"><div class="sec-head"><h2>Search coverage</h2><span class="mini">Non-brand demand</span></div>
         <div class="card">${kwSorted.length ? (otherN ? `<div class="mini">${n0(otherN)} queries that are not the company name produced ${n0(otherImpr)} impressions.</div>` : `<div class="empty">Every query in Search Console is the company's own name or a misspelling of it. Search is not sending new demand yet: no page on the site targets what buyers or growers actually type. Queries stay brand-only until pages exist for those terms.</div>`) : `<div class="empty">Nothing recorded yet for this site.</div>`}</div></div>`;
       break;
