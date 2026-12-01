@@ -1,39 +1,66 @@
 const { createClient } = supabase;
 const db = createClient(window.BOS_CONFIG.supabaseUrl, window.BOS_CONFIG.anonKey, {
-  auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
+  auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
 });
 
 const $ = (id) => document.getElementById(id);
-const money = (n, cur) => {
-  const v = Number(n || 0);
-  return v.toLocaleString(undefined, { style: "currency", currency: cur || "USD", maximumFractionDigits: 0 });
-};
-const plain = (n) => Number(n || 0).toLocaleString();
-const monthLabel = (d) => new Date(d + "T00:00:00").toLocaleDateString(undefined, { month: "short", year: "numeric" });
+const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const n0 = (v) => Number(v || 0).toLocaleString();
+const pct = (v) => (v == null ? "not measured" : (Number(v) * 100).toFixed(1) + "%");
+const pos1 = (v) => (v == null || Number(v) === 0 ? "not ranked" : Number(v).toFixed(1));
+const monthName = (d) => new Date(d + "T00:00:00").toLocaleDateString("en-US", { month: "short", year: "2-digit" });
+const money = (v) => "$" + Number(v || 0).toLocaleString("en-US", { maximumFractionDigits: 0 });
 
-const state = { user: null, workspace: null, metrics: [], sites: [], tasks: [], view: "overview", currency: "USD" };
+const MODULES = [
+  { key: "overview", label: "Overview" },
+  { key: "search", label: "Search" },
+  { key: "analytics", label: "Analytics" },
+  { key: "clients", label: "Clients" },
+  { key: "sales", label: "Sales" },
+  { key: "finance", label: "Finance" },
+  { key: "marketing", label: "Marketing" },
+  { key: "technology", label: "Technology" },
+  { key: "profile", label: "Company profile" },
+];
+const MARKETING_SUB = [
+  { key: "hot-leads", label: "Hot Leads OS" },
+  { key: "inbound-leads", label: "Inbound Leads OS" },
+  { key: "pipeline", label: "Prospect Pipeline" },
+];
 
-async function logout() {
+const state = { user: null, workspace: null, companies: [], slug: null, module: "overview", cache: {} };
+
+async function signOut() {
   await db.auth.signOut();
   location.replace("login.html");
 }
+$("signOut").addEventListener("click", signOut);
+$("signOutSetup").addEventListener("click", signOut);
 
-function showLayout(which) {
+/* ---------------- boot ---------------- */
+async function boot() {
+  const { data: { session } } = await db.auth.getSession();
+  if (!session) { location.replace("login.html"); return; }
+  state.user = session.user;
+  $("userEmail").textContent = session.user.email || "";
+
+  const { data: mem } = await db.from("memberships").select("workspace_id, workspaces(id, name, plan)").eq("user_id", state.user.id).limit(1);
   $("boot").classList.add("hide");
-  $("setup").classList.toggle("hide", which !== "setup");
-  $("shell").classList.toggle("hide", which !== "shell");
-}
+  if (!mem || !mem.length) { $("setup").classList.remove("hide"); return; }
+  state.workspace = mem[0].workspaces;
+  $("shell").classList.remove("hide");
+  $("wsNameOut").textContent = state.workspace.name;
 
-/* ---------- workspace ---------- */
-async function loadWorkspace() {
-  const { data, error } = await db
-    .from("memberships")
-    .select("workspace_id, role, workspaces(id, name, plan, currency)")
-    .eq("user_id", state.user.id)
-    .limit(1);
-  if (error) throw error;
-  if (!data || data.length === 0) return null;
-  return data[0].workspaces;
+  const { data: companies } = await db.from("companies").select("*").eq("workspace_id", state.workspace.id).order("sort_order");
+  state.companies = companies || [];
+  $("wsMeta").textContent = state.companies.length + " companies";
+
+  const { data: sites } = await db.from("sites").select("company_id, name, url, index_status, impressions_90d").eq("workspace_id", state.workspace.id);
+  state.sites = sites || [];
+
+  renderCompanies();
+  route();
+  window.addEventListener("hashchange", route);
 }
 
 $("setupForm").addEventListener("submit", async (e) => {
@@ -41,320 +68,275 @@ $("setupForm").addEventListener("submit", async (e) => {
   const name = $("wsName").value.trim();
   if (!name) return;
   const { error } = await db.rpc("create_workspace", { ws_name: name });
-  if (error) {
-    $("setupAlert").textContent = error.message;
-    $("setupAlert").classList.add("show");
+  if (error) { $("setupAlert").textContent = error.message; $("setupAlert").classList.add("show"); return; }
+  location.reload();
+});
+
+function route() {
+  const parts = (location.hash || "").replace(/^#\/?/, "").split("/").filter(Boolean);
+  if (parts.length === 0) {
+    location.hash = (state.companies[0] ? state.companies[0].slug : "") + "/overview";
     return;
   }
-  const ws = await loadWorkspace();
-  if (ws) {
-    state.workspace = ws;
-    if ($("wsCurrency").value !== "USD") {
-      await db.from("workspaces").update({ currency: $("wsCurrency").value }).eq("id", ws.id);
-      ws.currency = $("wsCurrency").value;
+  state.slug = parts[0];
+  state.module = parts[1] || "overview";
+  renderCompanies();
+  renderNav();
+  renderView();
+}
+
+function currentCompany() {
+  return state.companies.find((c) => c.slug === state.slug) || state.companies[0];
+}
+
+function renderCompanies() {
+  $("companyList").innerHTML = state.companies
+    .map((c) => {
+      const on = c.slug === state.slug ? " on" : "";
+      const site = (state.sites || []).find((s) => s.company_id === c.id);
+      const dot = site ? (Number(site.impressions_90d) > 0 ? "live" : "quiet") : "";
+      return `<button class="company-item${on}" data-slug="${esc(c.slug)}">
+        <span class="cd ${dot}"></span><span class="nm">${esc(c.name)}</span></button>`;
+    })
+    .join("");
+  $("companyList").querySelectorAll(".company-item").forEach((el) => {
+    el.addEventListener("click", () => { location.hash = el.dataset.slug + "/overview"; });
+  });
+}
+
+function renderNav() {
+  const m = state.module;
+  $("moduleNav").innerHTML =
+    MODULES.map((x) => `<button class="module-item${m === x.key ? " on" : ""}" data-mod="${x.key}">${x.label}</button>`).join("") +
+    `<div class="module-sub">` +
+    MARKETING_SUB.map((x) => `<button class="module-item${m === x.key ? " on" : ""}" data-mod="${x.key}">${x.label}</button>`).join("") +
+    `</div>`;
+  $("moduleNav").querySelectorAll(".module-item").forEach((el) => {
+    el.addEventListener("click", () => { location.hash = state.slug + "/" + el.dataset.mod; });
+  });
+}
+
+/* ---------------- data ---------------- */
+async function get(table, filter, order) {
+  const key = table + JSON.stringify(filter);
+  if (state.cache[key]) return state.cache[key];
+  let q = db.from(table).select("*");
+  Object.entries(filter).forEach(([k, v]) => { q = q.eq(k, v); });
+  if (order) q = q.order(order.column, { ascending: order.asc !== false });
+  const { data, error } = await q;
+  if (error) { console.warn(table, error.message); return []; }
+  state.cache[key] = data || [];
+  return data || [];
+}
+
+/* ---------------- render helpers ---------------- */
+function kpi(label, value, sub) {
+  return `<div class="card"><div class="mini">${esc(label)}</div><div class="stat">${value}</div>${sub ? `<div class="stat-sub">${sub}</div>` : ""}</div>`;
+}
+function bars(rows, valueFn, labelFn) {
+  const values = rows.map(valueFn);
+  const max = Math.max(1, ...values);
+  return `<div class="bars">${rows
+    .map((r) => `<div class="b"><i style="height:${Math.max(3, (valueFn(r) / max) * 100)}%"></i><span>${esc(labelFn(r))}</span></div>`)
+    .join("")}</div>`;
+}
+function table(headers, rows, numericFrom) {
+  if (!rows.length) return "";
+  return `<table class="tbl"><thead><tr>${headers
+    .map((h, i) => `<th class="${i >= (numericFrom ?? 99) ? "num" : ""}">${esc(h)}</th>`)
+    .join("")}</tr></thead><tbody>${rows.join("")}</tbody></table>`;
+}
+
+/* ---------------- views ---------------- */
+async function renderView() {
+  const c = currentCompany();
+  if (!c) { $("view").innerHTML = `<div class="empty">No company selected.</div>`; return; }
+  $("crumb").textContent = state.workspace.name + (c.domain ? " / " + c.domain : "");
+  const label = (MODULES.concat(MARKETING_SUB).find((m) => m.key === state.module) || {}).label || "Overview";
+  $("pageTitle").textContent = label;
+  $("headRight").innerHTML = `<span class="pill">${esc(c.industry || "Industry not entered")}</span>`;
+  const view = $("view");
+  view.innerHTML = `<div class="empty">Loading</div>`;
+
+  const search = await get("search_metrics", { company_id: c.id }, { column: "month", asc: true });
+  const ga = await get("ga_metrics", { company_id: c.id }, { column: "month", asc: true });
+  const keywords = await get("keywords", { company_id: c.id });
+  const clients = await get("clients", { company_id: c.id });
+  const leads = await get("leads", { company_id: c.id });
+  const tech = await get("tech_stack", { company_id: c.id });
+
+  const recent = search.slice(-3);
+  const imp90 = recent.reduce((s, r) => s + Number(r.impressions || 0), 0);
+  const clk90 = recent.reduce((s, r) => s + Number(r.clicks || 0), 0);
+  const posAvg = recent.length ? recent.reduce((s, r) => s + Number(r.avg_position || 0), 0) / recent.filter((r) => r.avg_position).length || null : null;
+  const gaRecent = ga[ga.length - 1];
+  const pipeline = leads.filter((l) => l.source === "pipeline");
+  const hot = leads.filter((l) => l.source === "hot");
+  const inbound = leads.filter((l) => l.source === "inbound");
+  const mrr = clients.filter((x) => x.status === "active").reduce((s, x) => s + Number(x.mrr || 0), 0);
+  const kwSorted = keywords.slice().sort((a, b) => Number(b.impressions) - Number(a.impressions));
+
+  const brand = `<div class="card"><div class="mini">Company</div><div style="font-size:16px;font-weight:640;margin-top:4px">${esc(c.name)}</div>
+    <div class="stat-sub">${esc(c.tagline || "No tagline entered")}</div>
+    <div class="stat-sub">${c.domain ? `<a href="https://${esc(c.domain)}" target="_blank" rel="noopener">${esc(c.domain)}</a>` : "Domain not entered"}</div></div>`;
+
+  switch (state.module) {
+    case "profile":
+      view.innerHTML = `<div class="grid g2">
+        ${brand}
+        <div class="card"><h3>Positioning</h3><div class="mini">${esc(c.description || "No description entered")}</div>
+          <div class="stat-sub">Owner ${esc(c.owner || "not entered")} · Status ${esc(c.status || "not entered")}</div></div>
+      </div>
+      <div class="sec"><div class="sec-head"><h2>Identity</h2></div>
+      ${table(["Field", "Value"], [
+        ["Legal name", esc(c.name)], ["Domain", c.domain ? esc(c.domain) : "not entered"],
+        ["Industry", esc(c.industry || "not entered")], ["Owner", esc(c.owner || "not entered")],
+        ["Status", esc(c.status || "not entered")], ["Workspace", esc(state.workspace.name)],
+      ].map((r) => `<tr><td class="mini">${r[0]}</td><td>${r[1]}</td></tr>`), 99)}</div>`;
+      break;
+
+    case "search": {
+      const rows = search.map((r) => `<tr><td>${monthName(r.month)}</td><td class="num">${n0(r.impressions)}</td><td class="num">${n0(r.clicks)}</td><td class="num">${pct(r.ctr)}</td><td class="num">${pos1(r.avg_position)}</td></tr>`);
+      view.innerHTML = `<div class="grid g4">
+        ${kpi("Impressions, last 3 months", n0(imp90), "Google Search only")}
+        ${kpi("Clicks, last 3 months", n0(clk90), "")}
+        ${kpi("Average position", posAvg ? posAvg.toFixed(1) : "not ranked", "")}
+        ${kpi("Keywords tracked", n0(keywords.length), "Search Console queries")}
+      </div>
+      <div class="sec"><div class="sec-head"><h2>Impressions by month</h2><span class="mini">Search Console</span></div>
+        <div class="card">${search.length ? bars(search, (r) => Number(r.impressions), (r) => monthName(r.month)) : `<div class="mini">Nothing recorded for this site yet.</div>`}</div></div>
+      <div class="sec"><div class="sec-head"><h2>Monthly detail</h2></div>
+        <div class="card">${search.length ? table(["Month", "Impressions", "Clicks", "CTR", "Position"], rows, 1) : `<div class="mini">Not connected or no data yet.</div>`}</div></div>
+      <div class="sec"><div class="sec-head"><h2>Queries</h2><span class="mini">Last 90 days</span></div>
+        <div class="card">${kwSorted.length ? table(["Query", "Impressions", "Clicks", "Position"], kwSorted.slice(0, 40).map((k) => `<tr><td>${esc(k.query)}</td><td class="num">${n0(k.impressions)}</td><td class="num">${n0(k.clicks)}</td><td class="num">${pos1(k.position)}</td></tr>`), 1) : `<div class="mini">No queries returned yet.</div>`}</div></div>`;
+      break;
     }
-    await bootShell();
-  }
-});
-$("signOutSetup").addEventListener("click", logout);
 
-/* ---------- data ---------- */
-async function loadData() {
-  const id = state.workspace.id;
-  state.currency = state.workspace.currency || "USD";
-  const [m, s, t] = await Promise.all([
-    db.from("metrics").select("*").eq("workspace_id", id).order("month", { ascending: true }),
-    db.from("sites").select("*").eq("workspace_id", id).order("created_at", { ascending: true }),
-    db.from("tasks").select("*").eq("workspace_id", id).order("created_at", { ascending: false })
-  ]);
-  state.metrics = m.data || [];
-  state.sites = s.data || [];
-  state.tasks = t.data || [];
+    case "analytics": {
+      const rows = ga.map((r) => `<tr><td>${monthName(r.month)}</td><td class="num">${n0(r.sessions)}</td><td class="num">${n0(r.users)}</td><td class="num">${n0(r.pageviews)}</td></tr>`);
+      view.innerHTML = `<div class="grid g4">
+        ${kpi("Sessions, latest month", gaRecent ? n0(gaRecent.sessions) : "not measured", gaRecent ? monthName(gaRecent.month) : "GA4 has no data yet")}
+        ${kpi("Users, latest month", gaRecent ? n0(gaRecent.users) : "not measured", "")}
+        ${kpi("Pageviews, latest month", gaRecent ? n0(gaRecent.pageviews) : "not measured", "")}
+        ${kpi("Months of history", n0(ga.length), "")}
+      </div>
+      <div class="sec"><div class="sec-head"><h2>Sessions by month</h2><span class="mini">Google Analytics 4</span></div>
+        <div class="card">${ga.length ? bars(ga, (r) => Number(r.sessions), (r) => monthName(r.month)) : `<div class="empty">GA4 property exists but has recorded no sessions yet, or the tag is not installed on the site.</div>`}</div></div>
+      <div class="sec"><div class="sec-head"><h2>Monthly detail</h2></div>
+        <div class="card">${ga.length ? table(["Month", "Sessions", "Users", "Pageviews"], rows, 1) : `<div class="mini">Nothing to show yet.</div>`}</div></div>`;
+      break;
+    }
+
+    case "clients":
+      view.innerHTML = `<div class="grid g4">
+        ${kpi("Clients on record", n0(clients.length), "")}
+        ${kpi("Active", n0(clients.filter((x) => x.status === "active").length), "")}
+        ${kpi("Monthly recurring", money(mrr), "")}
+        ${kpi("Average MRR", clients.length ? money(mrr / Math.max(1, clients.filter((x) => x.status === "active").length)) : "not entered", "")}
+      </div>
+      <div class="sec"><div class="sec-head"><h2>Client list</h2></div>
+        <div class="card">${clients.length ? table(["Client", "Contact", "Plan", "MRR", "Status"], clients.map((x) => `<tr><td>${esc(x.name)}</td><td>${esc(x.contact_name || x.email || "")}</td><td>${esc(x.plan || "")}</td><td class="num">${money(x.mrr)}</td><td><span class="pill ${x.status === "active" ? "green" : ""}">${esc(x.status || "")}</span></td></tr>`), 3) : `<div class="empty">No clients entered for this company yet. Add them from Settings or import from your accounting system once it is connected.</div>`}</div></div>`;
+      break;
+
+    case "sales": {
+      const stages = {};
+      pipeline.forEach((l) => { stages[l.stage || "New"] = (stages[l.stage || "New"] || 0) + 1; });
+      const stageRows = Object.entries(stages).sort((a, b) => b[1] - a[1]);
+      const max = Math.max(1, ...stageRows.map((s) => s[1]));
+      view.innerHTML = `<div class="grid g4">
+        ${kpi("Pipeline contacts", n0(pipeline.length), "From the prospect pipeline")}
+        ${kpi("Hot leads", n0(hot.length), "")}
+        ${kpi("Inbound leads", n0(inbound.length), "")}
+        ${kpi("Pipeline value", money(pipeline.reduce((s, l) => s + Number(l.value || 0), 0)), "Unset until values are entered")}
+      </div>
+      <div class="sec"><div class="sec-head"><h2>Pipeline by stage</h2></div>
+        <div class="card">${stageRows.length ? stageRows.map(([stage, count]) => `<div style="display:flex;align-items:center;gap:12px;margin-bottom:8px"><div style="width:150px;font-size:13px">${esc(stage)}</div><div style="flex:1;height:8px;border-radius:99px;background:#eef2f7;overflow:hidden"><div style="height:100%;width:${(count / max) * 100}%;background:#16294a"></div></div><div class="mini" style="width:44px;text-align:right">${n0(count)}</div></div>`).join("") : `<div class="mini">No pipeline contacts yet.</div>`}</div></div>
+      <div class="sec"><div class="sec-head"><h2>Latest contacts</h2><span class="mini"><a href="#/${esc(c.slug)}/pipeline">Open prospect pipeline</a></span></div>
+        <div class="card">${pipeline.length ? table(["Contact", "Company", "Stage", "Email"], pipeline.slice(0, 10).map((l) => `<tr><td>${esc(l.name)}</td><td>${esc(l.company || "")}</td><td><span class="pill">${esc(l.stage || "")}</span></td><td class="mini">${esc(l.email || "")}</td></tr>`)) : `<div class="empty">No contacts yet.</div>`}</div></div>`;
+      break;
+    }
+
+    case "finance": {
+      view.innerHTML = `<div class="grid g4">
+        ${kpi("Monthly recurring", money(mrr), "From active clients")}
+        ${kpi("Active clients", n0(clients.filter((x) => x.status === "active").length), "")}
+        ${kpi("Annual run rate", money(mrr * 12), "")}
+        ${kpi("Books connected", "not connected", "Stripe and Zoho come later")}
+      </div>
+      <div class="sec"><div class="sec-head"><h2>Revenue and cash</h2></div>
+        <div class="empty">No financial entries for this company yet. Revenue, expenses and cash land here once the billing and accounting systems are connected. Nothing is estimated in the meantime.</div></div>`;
+      break;
+    }
+
+    case "marketing":
+      view.innerHTML = `<div class="grid g3">
+        <a class="card" href="#/${esc(c.slug)}/hot-leads" style="text-decoration:none;color:inherit"><h3>Hot Leads OS</h3><div class="stat">${n0(hot.length)}</div><div class="stat-sub">Contacts ready for a call today</div></a>
+        <a class="card" href="#/${esc(c.slug)}/inbound-leads" style="text-decoration:none;color:inherit"><h3>Inbound Leads OS</h3><div class="stat">${n0(inbound.length)}</div><div class="stat-sub">Form, quote and booking requests</div></a>
+        <a class="card" href="#/${esc(c.slug)}/pipeline" style="text-decoration:none;color:inherit"><h3>Prospect Pipeline</h3><div class="stat">${n0(pipeline.length)}</div><div class="stat-sub">Outbound list for this company</div></a>
+      </div>
+      <div class="sec"><div class="sec-head"><h2>Search and content</h2></div>
+        <div class="grid g3">
+          ${kpi("Search impressions, 3 months", n0(imp90), "Google Search only")}
+          ${kpi("Queries ranking", n0(keywords.filter((k) => Number(k.position) > 0 && Number(k.position) <= 20).length), "Position 20 or better")}
+          ${kpi("Sessions, latest month", gaRecent ? n0(gaRecent.sessions) : "not measured", "GA4")}
+        </div></div>`;
+      break;
+
+    case "hot-leads":
+    case "inbound-leads": {
+      const list = state.module === "hot-leads" ? hot : inbound;
+      const title = state.module === "hot-leads" ? "Hot Leads OS" : "Inbound Leads OS";
+      const blurb = state.module === "hot-leads"
+        ? "Contacts who asked for a call, replied, or were qualified by hand. Nothing is scored automatically yet."
+        : "Requests that arrived through forms, quote pages and booking links. Email, forms and Calendly feed this list once connected.";
+      view.innerHTML = `<div class="card"><h3>${title}</h3><div class="mini">${blurb}</div></div>
+        <div class="sec"><div class="card">${list.length ? table(["Name", "Company", "Stage", "Email"], list.map((l) => `<tr><td>${esc(l.name)}</td><td>${esc(l.company || "")}</td><td><span class="pill">${esc(l.stage || "")}</span></td><td class="mini">${esc(l.email || "")}</td></tr>`)) : `<div class="empty">No contacts in this list yet. It fills as leads are marked by hand or as a channel is connected.</div>`}</div></div>`;
+      break;
+    }
+
+    case "pipeline": {
+      const stages = Array.from(new Set(pipeline.map((l) => l.stage || "New")));
+      const active = state.pipelineStage || "All";
+      const list = active === "All" ? pipeline : pipeline.filter((l) => (l.stage || "New") === active);
+      view.innerHTML = `<div class="grid g4">
+        ${kpi("Contacts", n0(pipeline.length), "Outbound list for " + c.name)}
+        ${kpi("Stages", n0(stages.length), "")}
+        ${kpi("With email", n0(pipeline.filter((l) => l.email).length), "")}
+        ${kpi("With phone", n0(pipeline.filter((l) => l.phone).length), "")}
+      </div>
+      <div class="sec"><div class="tabs">${["All"].concat(stages).map((s) => `<button class="tab${s === active ? " on" : ""}" data-stage="${esc(s)}">${esc(s)}</button>`).join("")}</div>
+        <div class="card">${list.length ? table(["Company", "Domain", "Contact", "Email", "Stage"], list.slice(0, 200).map((l) => `<tr><td>${esc(l.name)}</td><td class="mini">${esc(l.company || "")}</td><td>${esc(l.next_action || "")}</td><td class="mini">${esc(l.email || "")}</td><td><span class="pill">${esc(l.stage || "")}</span></td></tr>`)) : `<div class="empty">Nothing in this stage.</div>`}
+        ${list.length > 200 ? `<div class="mini" style="margin-top:10px">Showing the first 200 of ${n0(list.length)}.</div>` : ""}</div></div>`;
+      view.querySelectorAll(".tab").forEach((el) => el.addEventListener("click", () => { state.pipelineStage = el.dataset.stage; renderView(); }));
+      break;
+    }
+
+    case "technology":
+      view.innerHTML = `<div class="sec"><div class="sec-head"><h2>Stack</h2><span class="mini">Per company, not per workspace</span></div>
+        <div class="card">${tech.length ? table(["Layer", "Tool", "Status", "Cost"], tech.map((t) => `<tr><td>${esc(t.category)}</td><td>${esc(t.tool)}</td><td><span class="pill">${esc(t.status)}</span></td><td class="num">${t.monthly_cost ? money(t.monthly_cost) : "not entered"}</td></tr>`), 3) : `<div class="empty">No stack recorded for this company yet.</div>`}</div></div>
+        <div class="sec"><div class="sec-head"><h2>Site health</h2></div>
+        <div class="card">${(() => {
+          const s = (state.sites || []).find((x) => x.company_id === c.id);
+          return s ? table(["Site", "Status", "Impressions, 90 days"], [`<tr><td>${esc(s.name)}</td><td><span class="pill ${String(s.index_status || "").includes("indexed") ? "green" : "amber"}">${esc(s.index_status || "unknown")}</span></td><td class="num">${n0(s.impressions_90d)}</td></tr>`], 2) : `<div class="mini">No site tracked for this company.</div>`;
+        })()}</div></div>`;
+      break;
+
+    default: {
+      const stageRows = Object.entries(pipeline.reduce((acc, l) => { acc[l.stage || "New"] = (acc[l.stage || "New"] || 0) + 1; return acc; }, {})).sort((a, b) => b[1] - a[1]).slice(0, 4);
+      view.innerHTML = `<div class="grid g4">
+        ${kpi("Search impressions, 3 months", n0(imp90), "Google Search only")}
+        ${kpi("Clicks, 3 months", n0(clk90), "")}
+        ${kpi("Sessions, latest month", gaRecent ? n0(gaRecent.sessions) : "not measured", "GA4")}
+        ${kpi("Pipeline contacts", n0(pipeline.length), hot.length + " hot, " + inbound.length + " inbound")}
+      </div>
+      <div class="sec"><div class="sec-head"><h2>Search performance</h2><span class="mini">${esc(c.domain || "no domain")}</span></div>
+        <div class="card">${search.length ? bars(search, (r) => Number(r.impressions), (r) => monthName(r.month)) : `<div class="mini">No Search Console data for this company.</div>`}</div></div>
+      <div class="sec"><div class="grid g2">
+        <div class="card"><h3>Top queries</h3>${kwSorted.length ? table(["Query", "Impr.", "Pos."], kwSorted.slice(0, 6).map((k) => `<tr><td>${esc(k.query)}</td><td class="num">${n0(k.impressions)}</td><td class="num">${pos1(k.position)}</td></tr>`), 1) : `<div class="mini">No queries yet.</div>`}</div>
+        <div class="card"><h3>Pipeline</h3>${stageRows.length ? table(["Stage", "Contacts"], stageRows.map(([s, cnt]) => `<tr><td>${esc(s)}</td><td class="num">${n0(cnt)}</td></tr>`), 1) : `<div class="mini">No contacts yet.</div>`}</div>
+      </div></div>`;
+    }
+  }
 }
 
-/* ---------- render ---------- */
-function renderShell() {
-  $("wsNameLabel").textContent = state.workspace.name;
-  $("wsPlanLabel").textContent = (state.workspace.plan || "starter").replace(/^./, (c) => c.toUpperCase()) + " plan";
-  $("whoami").textContent = state.user.email;
-  $("setEmail").textContent = state.user.email;
-  $("curLabel").textContent = state.currency;
-  $("setName").value = state.workspace.name;
-  $("setCurrency").value = state.currency;
-}
-
-function renderStats() {
-  const latest = state.metrics[state.metrics.length - 1];
-  const prev = state.metrics[state.metrics.length - 2];
-  const impTotal = state.sites.reduce((a, s) => a + Number(s.impressions_90d || 0), 0);
-  const openTasks = state.tasks.filter((t) => t.status !== "done").length;
-  const cur = state.currency;
-  const cells = [
-    { lbl: "Revenue, " + (latest ? monthLabel(latest.month) : "no month yet"), val: latest ? money(latest.revenue, cur) : "not entered",
-      delta: latest && prev ? deltaText(latest.revenue, prev.revenue) : "" },
-    { lbl: "Cash on hand", val: latest && latest.cash !== null ? money(latest.cash, cur) : "not entered", delta: "" },
-    { lbl: "Search impressions, 90 days", val: impTotal ? plain(impTotal) : "not connected", delta: state.sites.length + " site" + (state.sites.length === 1 ? "" : "s") },
-    { lbl: "Open tasks", val: plain(openTasks), delta: state.tasks.length + " on record" }
-  ];
-  $("stats").innerHTML = cells.map((c) => `
-    <div class="stat">
-      <div class="lbl">${c.lbl}</div>
-      <div class="val">${c.val}</div>
-      ${c.delta ? `<div class="delta">${c.delta}</div>` : ""}
-    </div>`).join("");
-}
-function deltaText(now, before) {
-  const a = Number(now || 0), b = Number(before || 0);
-  if (!b) return "";
-  const pct = ((a - b) / b) * 100;
-  const cls = pct >= 0 ? "up" : "down";
-  const sign = pct >= 0 ? "up" : "down";
-  return `<span class="delta ${cls}">${Math.abs(pct).toFixed(1)} percent ${sign} on last month</span>`;
-}
-
-function renderBars() {
-  const rows = state.metrics.slice(-12);
-  if (!rows.length) {
-    $("revBars").innerHTML = '<div class="empty">No months on record yet. Add your first month in Metrics.</div>';
-    return;
-  }
-  const max = Math.max(...rows.map((r) => Number(r.revenue || 0)), 1);
-  $("revBars").innerHTML = rows.map((r) => {
-    const h = Math.max(3, Math.round((Number(r.revenue || 0) / max) * 100));
-    return `<span title="${monthLabel(r.month)}: ${money(r.revenue, state.currency)}" style="height:${h}%"></span>`;
-  }).join("");
-}
-
-function renderAttention() {
-  const open = state.tasks.filter((t) => t.status !== "done").slice(0, 5);
-  const unindexed = state.sites.filter((s) => String(s.index_status) !== "indexed");
-  const bits = [];
-  if (open.length) {
-    bits.push(`<div style="font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:#64748b; margin-bottom:6px">Open tasks</div>`);
-    bits.push(open.map((t) => `<div style="font-size:13px; padding:7px 0; border-bottom:1px solid #f1f5f9">${t.title}${t.owner ? ` <span class="pill">${t.owner}</span>` : ""}</div>`).join(""));
-  }
-  if (unindexed.length) {
-    bits.push(`<div style="font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:#64748b; margin:14px 0 6px">Sites not indexed</div>`);
-    bits.push(unindexed.map((s) => `<div style="font-size:13px; padding:7px 0; border-bottom:1px solid #f1f5f9">${s.name} <span class="pill amber">${s.index_status}</span></div>`).join(""));
-  }
-  $("attention").innerHTML = bits.length ? bits.join("") : '<div class="empty">Nothing needs attention. Either you are ahead, or nothing is connected yet.</div>';
-}
-
-function renderLatest() {
-  const r = state.metrics[state.metrics.length - 1];
-  if (!r) {
-    $("latestMonth").innerHTML = '<div class="empty">No months on record yet.</div>';
-    return;
-  }
-  const rows = [
-    ["Month", monthLabel(r.month)],
-    ["Revenue", money(r.revenue, state.currency)],
-    ["Expenses", money(r.expenses, state.currency)],
-    ["Profit", money(Number(r.revenue || 0) - Number(r.expenses || 0), state.currency)],
-    ["Cash", r.cash === null ? "not entered" : money(r.cash, state.currency)],
-    ["Leads", plain(r.leads)],
-    ["Sessions", plain(r.sessions)],
-    ["Impressions", plain(r.impressions)]
-  ];
-  $("latestMonth").innerHTML = `<table><tbody>${rows.map(([k, v]) => `<tr><td style="color:#64748b; width:180px">${k}</td><td class="num" style="text-align:left; font-weight:550">${v}</td></tr>`).join("")}</tbody></table>`;
-}
-
-function renderMetrics() {
-  const rows = [...state.metrics].reverse();
-  if (!rows.length) {
-    $("metricsTable").innerHTML = '<div class="empty">No months yet. Add one above.</div>';
-    return;
-  }
-  $("metricsTable").innerHTML = `<table>
-    <thead><tr><th>Month</th><th class="num">Revenue</th><th class="num">Expenses</th><th class="num">Profit</th><th class="num">Cash</th><th class="num">Leads</th><th class="num">Sessions</th><th class="num">Impressions</th><th></th></tr></thead>
-    <tbody>${rows.map((r) => `
-      <tr>
-        <td>${monthLabel(r.month)}</td>
-        <td class="num">${money(r.revenue, state.currency)}</td>
-        <td class="num">${money(r.expenses, state.currency)}</td>
-        <td class="num">${money(Number(r.revenue || 0) - Number(r.expenses || 0), state.currency)}</td>
-        <td class="num">${r.cash === null ? "not entered" : money(r.cash, state.currency)}</td>
-        <td class="num">${plain(r.leads)}</td>
-        <td class="num">${plain(r.sessions)}</td>
-        <td class="num">${plain(r.impressions)}</td>
-        <td class="num"><button class="btn btn-ghost btn-sm" data-del-metric="${r.id}">Remove</button></td>
-      </tr>`).join("")}</tbody></table>`;
-}
-
-function renderSites() {
-  if (!state.sites.length) {
-    $("sitesTable").innerHTML = '<div class="empty">No sites yet. Add the first one above.</div>';
-    return;
-  }
-  $("sitesTable").innerHTML = `<table>
-    <thead><tr><th>Site</th><th>URL</th><th>Index status</th><th class="num">Impressions, 90 days</th><th>Measurement</th><th></th></tr></thead>
-    <tbody>${state.sites.map((s) => `
-      <tr>
-        <td>${s.name}</td>
-        <td style="color:#64748b">${s.url ? `<a href="${s.url}" target="_blank" rel="noopener">${s.url.replace(/^https?:\/\//, "")}</a>` : "not set"}</td>
-        <td><span class="pill ${s.index_status === "indexed" ? "green" : "amber"}">${s.index_status}</span></td>
-        <td class="num">${plain(s.impressions_90d)}</td>
-        <td style="color:#64748b">${s.measurement_id || "not set"}</td>
-        <td class="num"><button class="btn btn-ghost btn-sm" data-del-site="${s.id}">Remove</button></td>
-      </tr>`).join("")}</tbody></table>`;
-}
-
-function renderTasks() {
-  if (!state.tasks.length) {
-    $("tasksTable").innerHTML = '<div class="empty">No tasks yet.</div>';
-    return;
-  }
-  $("tasksTable").innerHTML = `<table>
-    <thead><tr><th>Task</th><th>Owner</th><th>Due</th><th>Status</th><th></th></tr></thead>
-    <tbody>${state.tasks.map((t) => `
-      <tr>
-        <td style="${t.status === "done" ? "text-decoration:line-through; color:#94a3b8" : ""}">${t.title}</td>
-        <td style="color:#64748b">${t.owner || ""}</td>
-        <td style="color:#64748b">${t.due_date || ""}</td>
-        <td><span class="pill ${t.status === "done" ? "green" : ""}">${t.status}</span></td>
-        <td class="num"><button class="btn btn-ghost btn-sm" data-toggle-task="${t.id}" data-status="${t.status}">${t.status === "done" ? "Reopen" : "Done"}</button></td>
-      </tr>`).join("")}</tbody></table>`;
-}
-
-function renderAll() {
-  renderShell();
-  renderStats();
-  renderBars();
-  renderAttention();
-  renderLatest();
-  renderMetrics();
-  renderSites();
-  renderTasks();
-}
-
-/* ---------- views ---------- */
-const titles = {
-  overview: ["Overview", "Where the business stands right now"],
-  metrics: ["Metrics", "Monthly revenue, expenses, cash and demand"],
-  sites: ["Sites", "Search visibility per website"],
-  tasks: ["Tasks", "Work in flight with an owner"],
-  settings: ["Settings", "Workspace and account"]
-};
-function setView(v) {
-  state.view = v;
-  document.querySelectorAll("#nav button").forEach((b) => b.classList.toggle("on", b.dataset.view === v));
-  ["overview", "metrics", "sites", "tasks", "settings"].forEach((k) => $("view-" + k).classList.toggle("hide", k !== v));
-  $("viewTitle").textContent = titles[v][0];
-  $("viewSub").textContent = titles[v][1];
-}
-$("nav").addEventListener("click", (e) => {
-  const b = e.target.closest("button[data-view]");
-  if (b) setView(b.dataset.view);
-});
-
-/* ---------- mutations ---------- */
-$("metricForm").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const month = $("mMonth").value;
-  if (!month) return;
-  const row = {
-    workspace_id: state.workspace.id,
-    month: month + "-01",
-    revenue: Number($("mRevenue").value || 0),
-    expenses: Number($("mExpenses").value || 0),
-    cash: $("mCash").value === "" ? null : Number($("mCash").value)
-  };
-  const { error } = await db.from("metrics").upsert(row, { onConflict: "workspace_id,month" });
-  if (error) return alert(error.message);
-  $("metricForm").reset();
-  await loadData();
-  renderAll();
-});
-
-$("siteForm").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const row = {
-    workspace_id: state.workspace.id,
-    name: $("sName").value.trim(),
-    url: $("sUrl").value.trim() || null,
-    impressions_90d: Number($("sImp").value || 0),
-    measurement_id: $("sGa").value.trim() || null
-  };
-  if (!row.name) return;
-  const { error } = await db.from("sites").insert(row);
-  if (error) return alert(error.message);
-  $("siteForm").reset();
-  await loadData();
-  renderAll();
-});
-
-$("taskForm").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const row = {
-    workspace_id: state.workspace.id,
-    title: $("tTitle").value.trim(),
-    owner: $("tOwner").value.trim() || null,
-    due_date: $("tDue").value || null
-  };
-  if (!row.title) return;
-  const { error } = await db.from("tasks").insert(row);
-  if (error) return alert(error.message);
-  $("taskForm").reset();
-  await loadData();
-  renderAll();
-});
-
-document.addEventListener("click", async (e) => {
-  const delM = e.target.closest("[data-del-metric]");
-  if (delM) {
-    await db.from("metrics").delete().eq("id", delM.dataset.delMetric);
-    await loadData(); renderAll(); return;
-  }
-  const delS = e.target.closest("[data-del-site]");
-  if (delS) {
-    await db.from("sites").delete().eq("id", delS.dataset.delSite);
-    await loadData(); renderAll(); return;
-  }
-  const tg = e.target.closest("[data-toggle-task]");
-  if (tg) {
-    const next = tg.dataset.status === "done" ? "open" : "done";
-    await db.from("tasks").update({ status: next }).eq("id", tg.dataset.toggleTask);
-    await loadData(); renderAll(); return;
-  }
-});
-
-$("settingsForm").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const { error } = await db.from("workspaces")
-    .update({ name: $("setName").value.trim(), currency: $("setCurrency").value })
-    .eq("id", state.workspace.id);
-  if (error) return alert(error.message);
-  state.workspace.name = $("setName").value.trim();
-  state.workspace.currency = $("setCurrency").value;
-  $("saveNote").textContent = "Saved";
-  setTimeout(() => { $("saveNote").textContent = ""; }, 2200);
-  await loadData();
-  renderAll();
-});
-
-$("signOut").addEventListener("click", logout);
-$("signOut2").addEventListener("click", logout);
-
-/* ---------- boot ---------- */
-async function bootShell() {
-  showLayout("shell");
-  await loadData();
-  renderAll();
-  setView(state.view);
-}
-
-(async function start() {
-  const { data } = await db.auth.getSession();
-  if (!data.session) {
-    location.replace("login.html");
-    return;
-  }
-  state.user = data.session.user;
-  const ws = await loadWorkspace();
-  if (!ws) {
-    showLayout("setup");
-    return;
-  }
-  state.workspace = ws;
-  await bootShell();
-})();
+boot();
