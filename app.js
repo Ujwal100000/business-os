@@ -146,7 +146,7 @@ $("companyForm").addEventListener("submit", async (e) => {
   closeCompanyModal();
   location.hash = data.slug + "/overview";
   renderCompanies();
-}
+});
 
 function renderNav() {
   const m = state.module;
