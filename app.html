@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Dashboard | Business OS</title>
+<meta name="robots" content="noindex" />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+
+<div id="boot" class="main" style="display:grid; place-items:center; min-height:100vh">
+  <div style="text-align:center">
+    <div class="mark" style="margin:0 auto 12px">B</div>
+    <p style="color:#64748b; font-size:14px">Loading your workspace</p>
+  </div>
+</div>
+
+<div id="setup" class="auth-main hide" style="min-height:100vh">
+  <div class="auth-card">
+    <h1>Create your workspace</h1>
+    <p class="sub">A workspace holds one business and its numbers. You can add more later.</p>
+    <div class="alert alert-error" id="setupAlert"></div>
+    <form id="setupForm">
+      <div class="field">
+        <label for="wsName">Business name</label>
+        <input class="input" id="wsName" placeholder="Northwind Ltd" required />
+      </div>
+      <div class="field">
+        <label for="wsCurrency">Currency</label>
+        <select class="input" id="wsCurrency">
+          <option value="USD">US dollar (USD)</option>
+          <option value="CAD">Canadian dollar (CAD)</option>
+          <option value="GBP">Pound sterling (GBP)</option>
+          <option value="EUR">Euro (EUR)</option>
+        </select>
+      </div>
+      <button class="btn btn-primary btn-block" type="submit">Create workspace</button>
+    </form>
+    <div class="switcher"><button id="signOutSetup" type="button">Sign out</button></div>
+  </div>
+</div>
+
+<div id="shell" class="app-shell hide">
+  <aside class="rail">
+    <a class="brand" href="index.html" style="color:#fff; font-size:14px"><span class="mark" style="background:#e0a44a; color:#1c1305">B</span> Business OS</a>
+    <div class="ws">
+      <div class="ws-label">Workspace</div>
+      <div class="ws-name" id="wsNameLabel">Workspace</div>
+      <div class="ws-label" id="wsPlanLabel" style="margin-top:4px">Plan</div>
+    </div>
+    <nav id="nav">
+      <button data-view="overview" class="on">Overview</button>
+      <button data-view="metrics">Metrics</button>
+      <button data-view="sites">Sites</button>
+      <button data-view="tasks">Tasks</button>
+      <button data-view="settings">Settings</button>
+    </nav>
+    <div class="rail-foot">
+      <div id="whoami"></div>
+      <button id="signOut">Sign out</button>
+    </div>
+  </aside>
+
+  <main class="main">
+    <div class="main-head">
+      <h1 id="viewTitle">Overview</h1>
+      <div class="who" id="viewSub"></div>
+    </div>
+
+    <section id="view-overview">
+      <div class="stat-grid" id="stats"></div>
+      <div class="two-col">
+        <div class="panel">
+          <h2>Revenue by month</h2>
+          <p class="hint">Entered in Metrics. Nothing is estimated.</p>
+          <div class="bars" id="revBars" style="height:170px"></div>
+        </div>
+        <div class="panel">
+          <h2>Needs attention</h2>
+          <p class="hint">Open tasks and sites not indexed.</p>
+          <div id="attention"></div>
+        </div>
+      </div>
+      <div class="panel" style="margin-top:16px">
+        <h2>Latest month</h2>
+        <p class="hint">Most recent month on record.</p>
+        <div id="latestMonth"></div>
+      </div>
+    </section>
+
+    <section id="view-metrics" class="hide">
+      <div class="panel">
+        <h2>Monthly numbers</h2>
+        <p class="hint">One row per month. Revenue, expenses and cash in <span id="curLabel">USD</span>.</p>
+        <form class="row-form" id="metricForm">
+          <div class="field" style="margin:0"><label>Month</label><input class="input" id="mMonth" type="month" required /></div>
+          <div class="field" style="margin:0"><label>Revenue</label><input class="input" id="mRevenue" type="number" step="0.01" placeholder="0" /></div>
+          <div class="field" style="margin:0"><label>Expenses</label><input class="input" id="mExpenses" type="number" step="0.01" placeholder="0" /></div>
+          <div class="field" style="margin:0"><label>Cash</label><input class="input" id="mCash" type="number" step="0.01" placeholder="0" /></div>
+          <button class="btn btn-primary" type="submit">Add</button>
+        </form>
+        <div id="metricsTable"></div>
+      </div>
+    </section>
+
+    <section id="view-sites" class="hide">
+      <div class="panel">
+        <h2>Websites</h2>
+        <p class="hint">Add each site you want tracked. Search impressions are the 90 day figure from Search Console.</p>
+        <form class="row-form" id="siteForm">
+          <div class="field" style="margin:0"><label>Site name</label><input class="input" id="sName" placeholder="Main site" required /></div>
+          <div class="field" style="margin:0"><label>URL</label><input class="input" id="sUrl" placeholder="https://example.com" /></div>
+          <div class="field" style="margin:0"><label>Impressions, 90 days</label><input class="input" id="sImp" type="number" placeholder="0" /></div>
+          <div class="field" style="margin:0"><label>Measurement ID</label><input class="input" id="sGa" placeholder="G-XXXXXXX" /></div>
+          <button class="btn btn-primary" type="submit">Add</button>
+        </form>
+        <div id="sitesTable"></div>
+      </div>
+    </section>
+
+    <section id="view-tasks" class="hide">
+      <div class="panel">
+        <h2>Tasks</h2>
+        <p class="hint">The follow ups that would otherwise live in someone's head.</p>
+        <form class="row-form" id="taskForm" style="grid-template-columns: 2fr 1fr 1fr auto">
+          <div class="field" style="margin:0"><label>Task</label><input class="input" id="tTitle" placeholder="Chase the March invoices" required /></div>
+          <div class="field" style="margin:0"><label>Owner</label><input class="input" id="tOwner" placeholder="Name" /></div>
+          <div class="field" style="margin:0"><label>Due</label><input class="input" id="tDue" type="date" /></div>
+          <button class="btn btn-primary" type="submit">Add</button>
+        </form>
+        <div id="tasksTable"></div>
+      </div>
+    </section>
+
+    <section id="view-settings" class="hide">
+      <div class="panel">
+        <h2>Workspace</h2>
+        <p class="hint">Name and currency used across the dashboard.</p>
+        <form id="settingsForm" style="max-width:420px">
+          <div class="field"><label for="setName">Business name</label><input class="input" id="setName" /></div>
+          <div class="field"><label for="setCurrency">Currency</label>
+            <select class="input" id="setCurrency">
+              <option value="USD">USD</option><option value="CAD">CAD</option><option value="GBP">GBP</option><option value="EUR">EUR</option>
+            </select>
+          </div>
+          <button class="btn btn-primary" type="submit">Save changes</button>
+          <span id="saveNote" style="font-size:13px; color:#0f9d6b; margin-left:10px"></span>
+        </form>
+      </div>
+      <div class="panel" style="margin-top:16px">
+        <h2>Your account</h2>
+        <p class="hint">Signed in as <span id="setEmail"></span></p>
+        <button class="btn btn-ghost" id="signOut2" type="button">Sign out</button>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
