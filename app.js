@@ -698,7 +698,7 @@ async function renderView() {
             <div class="kb-move">${prev ? `<button type="button" data-move="${esc(prev)}" title="Move back to ${esc(prev)}">&larr;</button>` : ""}${next ? `<button type="button" data-move="${esc(next)}" title="Move on to ${esc(next)}">&rarr;</button>` : ""}</div>
             <button class="kb-del" type="button" data-del="1">Remove</button>
           </div>
-          <div class="kb-tools"><button type="button" data-dup="1">Duplicate</button><button type="button" data-moveco="1">Move to another company</button></div>` : ""}
+          <div class="kb-tools"><button type="button" data-dup="1">Duplicate</button><button type="button" data-moveco="1">Move to company</button></div>` : ""}
         </div>`;
       };
       view.innerHTML = `<div class="grid g4">
