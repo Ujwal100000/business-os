@@ -697,7 +697,8 @@ async function renderView() {
           ${canEdit ? `<div class="kb-foot">
             <div class="kb-move">${prev ? `<button type="button" data-move="${esc(prev)}" title="Move back to ${esc(prev)}">&larr;</button>` : ""}${next ? `<button type="button" data-move="${esc(next)}" title="Move on to ${esc(next)}">&rarr;</button>` : ""}</div>
             <button class="kb-del" type="button" data-del="1">Remove</button>
-          </div>` : ""}
+          </div>
+          <div class="kb-tools"><button type="button" data-dup="1">Duplicate</button><button type="button" data-moveco="1">Move to another company</button></div>` : ""}
         </div>`;
       };
       view.innerHTML = `<div class="grid g4">
@@ -741,6 +742,29 @@ async function renderView() {
           if (error) { toast(error.message); return; }
           await refresh();
         });
+        const item = items.find((x) => x.id === id);
+        const dup = el.querySelector("[data-dup]");
+        if (dup && item) dup.addEventListener("click", async (e) => {
+          e.stopPropagation();
+          const { error } = await db.from("build_items").insert({
+            workspace_id: item.workspace_id,
+            company_id: item.company_id,
+            title: item.title + " (copy)",
+            status: "requested",
+            position: byStage("requested").length,
+            requested_by: item.requested_by || myName,
+            area: item.area || null,
+            description: item.description || null,
+            due_date: item.due_date || null,
+            assignee: item.assignee || null,
+            image_url: item.image_url || null,
+          });
+          if (error) { toast(error.message); return; }
+          toast("Duplicated into Requested");
+          await refresh();
+        });
+        const moveCo = el.querySelector("[data-moveco]");
+        if (moveCo && item) moveCo.addEventListener("click", (e) => { e.stopPropagation(); openMoveCompany(item); });
       });
       view.querySelectorAll(".kb-col").forEach((col) => {
         col.addEventListener("dragover", (e) => { if (!canEdit) return; e.preventDefault(); col.classList.add("over"); });
@@ -753,6 +777,36 @@ async function renderView() {
           if (id) await setStatus(id, col.dataset.col);
         });
       });
+
+      const openMoveCompany = (src) => {
+        const others = state.companies.filter((x) => x.id !== src.company_id);
+        if (!others.length) { toast("There is no other company to move this to yet."); return; }
+        const wrap = document.createElement("div");
+        wrap.className = "modal";
+        wrap.innerHTML = `<form class="modal-card" id="mvForm" style="max-width:440px">
+          <h3>Move to another company</h3>
+          <p class="muted">${esc(src.title)} leaves ${esc(c.name)} and reappears in Requested for the company you pick.</p>
+          <div class="field"><label for="mvCo">Company</label><select id="mvCo">${others.map((x) => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join("")}</select></div>
+          <div class="modal-actions"><button class="btn btn-primary" type="submit">Move it</button><button class="link-btn" type="button" data-cancel>Cancel</button></div>
+          <div id="mvAlert" class="alert alert-error"></div>
+        </form>`;
+        document.body.appendChild(wrap);
+        const form = wrap.querySelector("#mvForm");
+        const alertBox = wrap.querySelector("#mvAlert");
+        const close = () => wrap.remove();
+        wrap.addEventListener("click", (e) => { if (e.target === wrap) close(); });
+        wrap.querySelector("[data-cancel]").addEventListener("click", close);
+        form.addEventListener("submit", async (e) => {
+          e.preventDefault();
+          const target = form.querySelector("#mvCo").value;
+          const { error } = await db.from("build_items").update({ company_id: target, status: "requested", position: Math.floor(Date.now() / 1000), updated_at: new Date().toISOString() }).eq("id", src.id);
+          if (error) { alertBox.textContent = error.message; alertBox.classList.add("show"); return; }
+          const name = (state.companies.find((x) => x.id === target) || {}).name || "the other company";
+          close();
+          toast("Moved to " + name);
+          await refresh();
+        });
+      };
 
       const openRequestForm = () => {
         const areas = MODULES.map((m) => m.label).concat(["Company profile", "Something new"]);
