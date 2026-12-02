@@ -687,6 +687,7 @@ async function renderView() {
         return `<div class="kb-card" ${canEdit ? 'draggable="true"' : ""} data-id="${i.id}">
           <div class="kb-title">${esc(i.title)}</div>
           ${i.description ? `<div class="kb-note">${esc(i.description)}</div>` : ""}
+          ${i.image_url ? `<a class="kb-thumb" href="${esc(i.image_url)}" target="_blank" rel="noopener" draggable="false"><img src="${esc(i.image_url)}" alt="Image attached to ${esc(i.title)}" loading="lazy" /></a>` : ""}
           <div class="kb-meta">
             ${i.area ? `<span class="pill">${esc(i.area)}</span>` : ""}
             <span class="pill ${i.assignee ? "" : "amber"}">${i.assignee ? esc(i.assignee) : "Unassigned"}</span>
@@ -765,6 +766,13 @@ async function renderView() {
           <div class="field"><label for="brArea">Area, where you want the change</label><input id="brArea" list="brAreas" placeholder="Finance, Sales, Build..." /><datalist id="brAreas">${areas.map((a) => `<option value="${esc(a)}"></option>`).join("")}</datalist></div>
           <div class="field"><label for="brTitle">Title</label><input id="brTitle" required placeholder="Year end checklist for clients" /></div>
           <div class="field"><label for="brDesc">Description</label><textarea id="brDesc" rows="3" placeholder="What should change, and why"></textarea></div>
+          <div class="field"><label for="brFile">Image, optional</label>
+            <div class="br-drop" id="brDrop" tabindex="0">
+              <input type="file" id="brFile" accept="image/*" hidden />
+              <div class="br-drop-inner" id="brDropInner">Click to choose an image, or paste one with Ctrl V or Cmd V</div>
+              <div class="br-prev" id="brPrev" hidden><img id="brImg" alt="Image to attach" /><button type="button" class="link-btn" id="brClear">Remove image</button></div>
+            </div>
+          </div>
           <div class="br-two">
             <div class="field"><label for="brDue">Due date</label><input id="brDue" type="date" /></div>
             <div class="field"><label for="brAssignee">Assignee</label><select id="brAssignee"><option value="">Unassigned</option>${opts(null)}</select></div>
@@ -775,7 +783,53 @@ async function renderView() {
         document.body.appendChild(wrap);
         const form = wrap.querySelector("#brForm");
         const alertBox = wrap.querySelector("#brAlert");
-        const close = () => wrap.remove();
+        const close = () => { document.removeEventListener("paste", onPaste); wrap.remove(); };
+        let imageFile = null;
+        let imageUrl = null;
+        const showAlert = (msg) => { alertBox.textContent = msg; alertBox.classList.add("show"); };
+        const clearImage = () => {
+          imageFile = null;
+          wrap.querySelector("#brFile").value = "";
+          wrap.querySelector("#brImg").removeAttribute("src");
+          wrap.querySelector("#brPrev").hidden = true;
+          wrap.querySelector("#brDropInner").hidden = false;
+        };
+        const useImage = (file) => {
+          if (!file) return;
+          if (!file.type || file.type.indexOf("image/") !== 0) { showAlert("That file is not an image."); return; }
+          if (file.size > 8 * 1024 * 1024) { showAlert("Images need to be under 8 MB."); return; }
+          imageFile = file;
+          alertBox.classList.remove("show");
+          wrap.querySelector("#brImg").src = URL.createObjectURL(file);
+          wrap.querySelector("#brPrev").hidden = false;
+          wrap.querySelector("#brDropInner").hidden = true;
+        };
+        const onPaste = (e) => {
+          const data = e.clipboardData;
+          if (!data) return;
+          const items = data.items || [];
+          for (let i = 0; i < items.length; i += 1) {
+            const it = items[i];
+            if (it.kind === "file" && it.type && it.type.indexOf("image/") === 0) {
+              const f = it.getAsFile();
+              if (f) { e.preventDefault(); useImage(f); return; }
+            }
+          }
+          const files = data.files || [];
+          if (files.length && String(files[0].type || "").indexOf("image/") === 0) { e.preventDefault(); useImage(files[0]); }
+        };
+        document.addEventListener("paste", onPaste);
+        wrap.querySelector("#brFile").addEventListener("change", (e) => useImage(e.target.files && e.target.files[0]));
+        wrap.querySelector("#brDrop").addEventListener("click", (e) => { if (e.target.closest("#brClear")) return; wrap.querySelector("#brFile").click(); });
+        wrap.querySelector("#brClear").addEventListener("click", (e) => { e.stopPropagation(); clearImage(); });
+        wrap.querySelector("#brDrop").addEventListener("dragover", (e) => { e.preventDefault(); wrap.querySelector("#brDrop").classList.add("over"); });
+        wrap.querySelector("#brDrop").addEventListener("dragleave", () => wrap.querySelector("#brDrop").classList.remove("over"));
+        wrap.querySelector("#brDrop").addEventListener("drop", (e) => {
+          e.preventDefault();
+          wrap.querySelector("#brDrop").classList.remove("over");
+          const dt = e.dataTransfer;
+          if (dt && dt.files && dt.files.length) useImage(dt.files[0]);
+        });
         wrap.addEventListener("click", (e) => { if (e.target === wrap) close(); });
         wrap.querySelector("[data-cancel]").addEventListener("click", close);
         form.querySelector("#brTitle").focus();
@@ -783,6 +837,18 @@ async function renderView() {
           e.preventDefault();
           const title = (form.querySelector("#brTitle").value || "").trim();
           if (!title) { alertBox.textContent = "A title is needed."; alertBox.classList.add("show"); return; }
+          const submitBtn = form.querySelector('button[type="submit"]');
+          if (imageFile) {
+            submitBtn.disabled = true;
+            submitBtn.textContent = "Uploading image";
+            const ext = (String(imageFile.name || "image").split(".").pop() || "png").toLowerCase().replace(/[^a-z0-9]/g, "") || "png";
+            const path = `${state.workspace.id}/${c.id}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+            const up = await db.storage.from("build-images").upload(path, imageFile, { contentType: imageFile.type || "image/png" });
+            submitBtn.disabled = false;
+            submitBtn.textContent = "Add request";
+            if (up.error) { showAlert("The image could not be uploaded. " + up.error.message); return; }
+            imageUrl = db.storage.from("build-images").getPublicUrl(path).data.publicUrl;
+          }
           const payload = {
             workspace_id: state.workspace.id,
             company_id: c.id,
@@ -794,6 +860,7 @@ async function renderView() {
             description: (form.querySelector("#brDesc").value || "").trim() || null,
             due_date: form.querySelector("#brDue").value || null,
             assignee: form.querySelector("#brAssignee").value || null,
+            image_url: imageUrl,
           };
           const { error } = await db.from("build_items").insert(payload);
           if (error) { alertBox.textContent = error.message; alertBox.classList.add("show"); return; }
