@@ -199,8 +199,8 @@ function renderNav() {
   });
   const modLabel = (NAV_ITEMS.find((x) => x.key === state.module) || {}).label || "Overview";
   const parent = MODULES.find((x) => (x.sub || []).some((k) => k.key === state.module));
-  $("colTitle").textContent = modLabel === "Overview" ? "Companies" : modLabel;
-  $("colSub").textContent = parent ? parent.label + " / " + state.companies.length + (state.companies.length === 1 ? " company" : " companies") : state.companies.length + (state.companies.length === 1 ? " company" : " companies");
+  $("colTitle").textContent = parent ? parent.label : modLabel === "Overview" ? "Companies" : modLabel;
+  $("colSub").textContent = state.companies.length + (state.companies.length === 1 ? " company" : " companies");
   renderSubNav(parent);
 }
 
