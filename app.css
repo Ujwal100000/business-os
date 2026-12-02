@@ -54,7 +54,7 @@
 .rail-signout { margin-top: 6px; background: none; border: 0; color: #cfd9ea; font-size: 12px; padding: 0; cursor: pointer; font-family: inherit; }
 .rail-signout:hover { color: #fff; text-decoration: underline; }
 
-.main { padding: 22px 26px 56px 14px; min-width: 0; }
+.main { padding: 22px 26px 56px 8px; min-width: 0; }
 .main-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 20px; }
 .crumb { font-size: 12px; color: var(--muted); margin-bottom: 3px; }
 .main-head h1 { font-size: 26px; margin: 0; letter-spacing: -0.02em; }
@@ -115,8 +115,8 @@ table.tbl tr:last-child td { border-bottom: 0; }
 
 .add-company { width: 100%; margin-top: 10px; padding: 8px 10px; border: 1px dashed var(--line); border-radius: 8px; background: transparent; color: var(--muted); font-size: 12.5px; cursor: pointer; font-family: inherit; }
 .add-company:hover { border-color: var(--navy); color: var(--navy); }
-.col2 { display: flex; flex-direction: column; gap: 12px; background: #fff; border-right: 1px solid var(--line); padding: 20px 8px 20px 12px; height: 100vh; position: sticky; top: 0; }
-.col2-head { padding: 0 8px 10px; border-bottom: 1px solid var(--line); }
+.col2 { display: flex; flex-direction: column; gap: 10px; background: #fff; border-right: 1px solid var(--line); padding: 18px 6px 18px 10px; height: 100vh; position: sticky; top: 0; }
+.col2-head { padding: 0 4px 8px; border-bottom: 1px solid var(--line); }
 .col2-title { font-size: 12px; font-weight: 650; letter-spacing: 0.02em; color: var(--navy); }
 .col2-sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
 .chart { display: flex; align-items: flex-end; justify-content: flex-start; gap: 30px; height: 190px; padding: 14px 10px 0; border-bottom: 1px solid var(--line); }
