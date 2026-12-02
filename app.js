@@ -42,7 +42,7 @@ const NAV_ITEMS = MODULES.concat(SUB_ITEMS);
 
 /* One ordered stage list shared by Sales, Prospect Pipeline and Blog Plan,
    so an empty stage still shows up and the count never hides a gap. */
-const LEAD_STAGES = ["Sourced", "Qualified", "Contacted", "Offer Made", "Proposal Review Booked", "Closed Won", "Nurture", "Closed Lost"];
+const LEAD_STAGES = ["Sourced", "Qualified", "Contacted", "Offer Made", "In Negotiation", "Won", "Nurture", "Lost"];
 const CONTENT_STAGES = ["Ideated", "Drafting", "In review", "Published", "Indexed", "Ranking"];
 
 /* Build board columns, in the order work actually travels. */
