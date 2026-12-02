@@ -2,7 +2,7 @@
 .boot { padding: 40px; color: var(--muted); font-size: 14px; }
 .hide { display: none !important; }
 
-.shell { display: grid; grid-template-columns: 212px 162px minmax(0, 1fr); min-height: 100vh; }
+.shell { display: grid; grid-template-columns: 160px 162px minmax(0, 1fr); min-height: 100vh; }
 
 .rail {
   background: var(--navy); color: #cfd9ea; padding: 18px 8px 14px 18px;
@@ -50,7 +50,7 @@
 .subnav-tab.on { color: var(--navy); font-weight: 600; border-bottom-color: #e0a44a; }
 
 .rail-foot { margin-top: auto; border-top: 1px solid rgba(255,255,255,0.12); padding-top: 10px; }
-.rail-user { font-size: 11px; color: #8fa2c2; overflow: hidden; text-overflow: ellipsis; }
+.rail-user { font-size: 10.5px; color: #8fa2c2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rail-signout { margin-top: 6px; background: none; border: 0; color: #cfd9ea; font-size: 12px; padding: 0; cursor: pointer; font-family: inherit; }
 .rail-signout:hover { color: #fff; text-decoration: underline; }
 
