@@ -518,13 +518,16 @@ async function renderView() {
       const stages = LEAD_STAGES.concat(Object.keys(stageCounts).filter((s) => LEAD_STAGES.indexOf(s) < 0));
       const active = state.pipelineStage || "All";
       const list = active === "All" ? pipeline : pipeline.filter((l) => (l.stage || "Sourced") === active);
+      /* The sheet that feeds this pipeline, so the list and the board never
+         drift apart. Hidden when no list is linked. */
+      const src = c.prospect_url ? `<div class="card" style="margin-bottom:12px"><div class="mini">Source list</div><div style="margin-top:6px"><a href="${esc(c.prospect_url)}" target="_blank" rel="noopener">Open the prospect sheet</a></div>${c.prospect_note ? `<div class="mini" style="margin-top:6px">${esc(c.prospect_note)}</div>` : ""}</div>` : "";
       view.innerHTML = `<div class="grid g4">
         ${kpi("Contacts", n0(pipeline.length), "Outbound list for " + c.name)}
         ${kpi("Working stages", n0(stages.filter((s) => stageCounts[s]).length), "Stages with contacts")}
         ${kpi("With email", n0(pipeline.filter((l) => l.email).length), "")}
         ${kpi("With phone", n0(pipeline.filter((l) => l.phone).length), "")}
       </div>
-      <div class="sec"><div class="tabs">${["All"].concat(stages).map((s) => `<button class="tab${s === active ? " on" : ""}" data-stage="${esc(s)}">${esc(s)}${s === "All" ? " " + n0(pipeline.length) : " " + n0(stageCounts[s] || 0)}</button>`).join("")}</div>
+      ${src}<div class="sec"><div class="tabs">${["All"].concat(stages).map((s) => `<button class="tab${s === active ? " on" : ""}" data-stage="${esc(s)}">${esc(s)}${s === "All" ? " " + n0(pipeline.length) : " " + n0(stageCounts[s] || 0)}</button>`).join("")}</div>
         <div class="card">${list.length ? table(["Company", "Domain", "Contact", "Email", "Stage"], list.slice(0, 200).map((l) => `<tr><td>${esc(l.name)}</td><td class="mini">${esc(l.company || "")}</td><td>${esc(l.next_action || "")}</td><td class="mini">${esc(l.email || "")}</td><td><span class="pill">${esc(l.stage || "")}</span></td></tr>`)) : `<div class="empty">Nothing in this stage.</div>`}
         ${list.length > 200 ? `<div class="mini" style="margin-top:10px">Showing the first 200 of ${n0(list.length)}.</div>` : ""}</div></div>`;
       view.querySelectorAll(".tab").forEach((el) => el.addEventListener("click", () => { state.pipelineStage = el.dataset.stage; renderView(); }));
