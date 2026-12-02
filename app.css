@@ -2,7 +2,7 @@
 .boot { padding: 40px; color: var(--muted); font-size: 14px; }
 .hide { display: none !important; }
 
-.shell { display: grid; grid-template-columns: 212px 160px minmax(0, 1fr); min-height: 100vh; }
+.shell { display: grid; grid-template-columns: 212px 150px minmax(0, 1fr); min-height: 100vh; }
 
 .rail {
   background: var(--navy); color: #cfd9ea; padding: 18px 8px 14px 18px;
