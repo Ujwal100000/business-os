@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Set a new password | Business OS</title>
+<meta name="robots" content="noindex" />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+<div class="auth-shell">
+  <aside class="auth-side">
+    <a class="brand" href="/" style="color:#fff"><span class="mark" style="background:#e0a44a; color:#1c1305">B</span> Business OS</a>
+    <div>
+      <h2>Set a new password.</h2>
+      <p>Pick something at least 8 characters long. This password works alongside Google sign-in on the same account.</p>
+    </div>
+    <p style="margin:0">An Agiele product. clientsuccess@agiele.com</p>
+  </aside>
+
+  <main class="auth-main">
+    <div class="auth-card">
+      <h1>New password</h1>
+      <p class="sub" id="subtitle">Checking your reset link.</p>
+
+      <div class="alert alert-error" id="alert"></div>
+      <div class="alert alert-ok" id="note"></div>
+
+      <form id="form" class="hide">
+        <div class="field">
+          <label for="password">New password</label>
+          <input class="input" id="password" type="password" autocomplete="new-password" required minlength="8" placeholder="At least 8 characters" />
+        </div>
+        <div class="field">
+          <label for="confirm">Confirm password</label>
+          <input class="input" id="confirm" type="password" autocomplete="new-password" required minlength="8" placeholder="Type it again" />
+        </div>
+        <button class="btn btn-primary btn-block" id="submit" type="submit">Save password and continue</button>
+      </form>
+
+      <div class="switcher" id="fallback" style="display:none">
+        <span>Link expired?</span>
+        <button id="againBtn" type="button">Send a new one</button>
+      </div>
+      <div class="switcher" style="margin-top:8px">
+        <a href="login.html" style="color:#64748b">Back to sign in</a>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+<script src="config.js"></script>
+<script>
+  const { createClient } = supabase;
+  const client = createClient(window.BOS_CONFIG.supabaseUrl, window.BOS_CONFIG.anonKey, {
+    auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
+  });
+  const $ = (id) => document.getElementById(id);
+
+  function alertMsg(msg, kind) {
+    const err = $("alert"), ok = $("note");
+    err.classList.remove("show"); ok.classList.remove("show");
+    if (kind === "ok") { ok.textContent = msg; ok.classList.add("show"); }
+    else { err.textContent = msg; err.classList.add("show"); }
+  }
+
+  async function ready() {
+    let session = null;
+    const { data } = await client.auth.getSession();
+    session = data.session;
+    if (!session) {
+      /* Give supabase-js a moment to consume the recovery token in the URL hash. */
+      const { data: d2 } = await client.auth.getUser();
+      if (!d2 || !d2.user) {
+        $("subtitle").textContent = "This reset link is no longer valid.";
+        alertMsg("Open the newest reset email, or send yourself a fresh link below.");
+        $("fallback").style.display = "flex";
+        return;
+      }
+    }
+    $("subtitle").textContent = "Choose a new password for " + ((session && session.user && session.user.email) || "your account") + ".";
+    $("form").classList.remove("hide");
+  }
+  ready();
+
+  $("form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const pw = $("password").value;
+    const pw2 = $("confirm").value;
+    if (pw !== pw2) { alertMsg("The two passwords do not match."); return; }
+    if (pw.length < 8) { alertMsg("Use at least 8 characters."); return; }
+    $("submit").disabled = true;
+    $("submit").textContent = "Saving";
+    const { error } = await client.auth.updateUser({ password: pw });
+    if (error) {
+      alertMsg(error.message);
+      $("submit").disabled = false;
+      $("submit").textContent = "Save password and continue";
+      return;
+    }
+    alertMsg("Password saved. Taking you to your workspace.", "ok");
+    location.replace("app.html");
+  });
+
+  $("againBtn").addEventListener("click", async () => {
+    const email = prompt("Which email should the reset link go to?");
+    if (!email) return;
+    const { error } = await client.auth.resetPasswordForEmail(email.trim(), {
+      redirectTo: location.origin + "/reset.html"
+    });
+    if (error) { alertMsg(error.message); return; }
+    alertMsg("Sent. Check " + email.trim() + " and open the newest link.", "ok");
+  });
+</script>
+</body>
+</html>
