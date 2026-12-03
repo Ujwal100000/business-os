@@ -673,7 +673,7 @@ async function renderView() {
       const open = items.filter((i) => i.status === "requested" || i.status === "approved" || i.status === "building").length;
       const shipped = items.filter((i) => i.status === "shipped" || i.status === "functional").length;
       const live = items.filter((i) => i.status === "functional").length;
-      const mine = items.filter((i) => i.assignee && String(i.assignee).toLowerCase() === String(myName).toLowerCase() && i.status !== "functional").length;
+      const withJuno = items.filter((i) => i.assignee && String(i.assignee).toLowerCase() === "juno" && i.status !== "shipped" && i.status !== "functional").length;
       const fmtDay = (iso) => {
         const d = new Date(iso + "T12:00:00");
         if (isNaN(d)) return iso;
@@ -704,10 +704,10 @@ async function renderView() {
       view.innerHTML = `<div class="grid g4">
         ${kpi("On the board", n0(items.length), "Everything asked for, in one place")}
         ${kpi("Open", n0(open), "Requested, approved or building")}
-        ${kpi("Assigned to me", n0(mine), "Not finished yet")}
+        ${kpi("With Juno", n0(withJuno), "Picked up, waiting on build")}
         ${kpi("Functional", n0(live), shipped ? n0(shipped) + " shipped in total" : "Working end to end")}
       </div>
-      <div class="sec"><div class="sec-head"><h2>Build board</h2><span class="mini">Requests always start in Requested. Drag a card to move it on, or use the arrows.</span>${canEdit ? `<button class="btn btn-primary" type="button" id="addRequest">Add request</button>` : ""}</div>
+      <div class="sec"><div class="sec-head"><h2>Build board</h2><span class="mini">New requests land here already assigned to Juno. Say build in chat and Juno implements them and moves them to Shipped for every company. Drag a card or use the arrows to move one yourself.</span>${canEdit ? `<button class="btn btn-primary" type="button" id="addRequest">Add request</button>` : ""}</div>
         <div class="kb">${BUILD_STAGES.map((s) => {
           const cards = byStage(s.key);
           return `<div class="kb-col" data-col="${s.key}">
