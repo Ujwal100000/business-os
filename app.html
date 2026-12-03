@@ -95,5 +95,9 @@
 </div>
 
 <script src="app.js?v=16"></script>
+<script>
+/* Recovery links must land on the password screen, never in the app shell. */
+if (/type=recovery/.test(location.hash)) { location.replace("/reset" + location.hash); }
+</script>
 </body>
 </html>
