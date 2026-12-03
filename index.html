@@ -245,5 +245,10 @@
   </div>
 </footer>
 
+<script>
+/* Supabase recovery links arrive with the token in the URL hash. Send them to the
+   password screen so the token is never swallowed by a page that does not use it. */
+if (/type=recovery/.test(location.hash)) { location.replace("/reset" + location.hash); }
+</script>
 </body>
 </html>
