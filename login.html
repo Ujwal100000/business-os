@@ -38,6 +38,9 @@
         </div>
         <button class="btn btn-primary btn-block" id="submit" type="submit">Sign in</button>
       </form>
+      <div class="switcher" style="margin-top:10px">
+        <button id="forgotBtn" type="button" style="background:none;border:0;padding:0;color:#2563eb;font:inherit;cursor:pointer">Forgot password?</button>
+      </div>
 
       <div class="or"><span>or</span></div>
       <button class="btn btn-google btn-block" id="googleBtn" type="button">
@@ -127,6 +130,7 @@
   });
 
   $("googleBtn").addEventListener("click", async () => {
+    /* kept below: google handler */
     const box = $("googleAlert");
     box.classList.remove("show");
     const { error } = await client.auth.signInWithOAuth({
@@ -138,6 +142,20 @@
       box.classList.add("show");
       box.style.display = "block";
     }
+  });
+
+  $("forgotBtn").addEventListener("click", async () => {
+    const email = $("email").value.trim();
+    if (!email) { alertMsg("Type your email above first, then tap Forgot password."); return; }
+    $("forgotBtn").disabled = true;
+    $("forgotBtn").textContent = "Sending link";
+    const { error } = await client.auth.resetPasswordForEmail(email, {
+      redirectTo: location.origin + "/reset.html"
+    });
+    $("forgotBtn").disabled = false;
+    $("forgotBtn").textContent = "Forgot password?";
+    if (error) { alertMsg(error.message); return; }
+    alertMsg("Reset link sent to " + email + ". Open the newest email on this device.", "ok");
   });
 </script>
 </body>
