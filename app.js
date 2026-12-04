@@ -1304,7 +1304,13 @@ async function renderView() {
       break;
 
     default: {
-      await renderOverview(c);
+      /* A failing data call must not leave the page on "Loading". */
+      try {
+        await renderOverview(c);
+      } catch (err) {
+        console.warn("overview", err);
+        $("view").innerHTML = '<div class="empty"><strong>Overview could not load.</strong><p>' + esc(err && err.message ? err.message : "Unknown error") + '</p><p>Every other module still works. Reload to try again.</p></div>';
+      }
       break;
     }
   }
