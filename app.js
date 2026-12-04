@@ -511,7 +511,7 @@ async function overviewPortfolio() {
     const imp = s.reduce((a, r) => a + num(r.impressions), 0);
     const gl = ga.filter((r) => r.company_id === co.id).slice(-1)[0];
     const lds = leads.filter((l) => l.company_id === co.id && l.source === "pipeline");
-    const contacted = lds.filter((l) => String(l.contacted_on || "").slice(0, 7) === thisMonth).length;
+    const contacted = lds.filter((l) => l.contacted_on).length;
     const cl = clients.filter((x) => x.company_id === co.id && x.status === "active");
     const entered = mvals.filter((m) => m.company_id === co.id && m.metric_key === "mrr").slice(-1)[0];
     const mrr = cl.reduce((a, x) => a + num(x.mrr), 0) || (entered ? num(entered.value) : 0);
@@ -559,7 +559,7 @@ function portfolioTable(rows) {
     <td class="num">${r.sessions == null ? `<span class="muted-sm">not measured</span>` : n0(r.sessions)}</td>
   </tr>`);
   body.push(`<tr class="totrow"><td>All companies</td><td class="num">${tot.mrr ? money(tot.mrr) : `<span class="muted-sm">not entered</span>`}</td><td class="num">${n0(tot.contacted)}</td><td class="num">${n0(tot.pipeline)}</td><td class="num">${n0(tot.idx)}</td><td class="num">${n0(tot.notIdx)}</td><td class="num">${n0(tot.blogs)}</td><td class="num">${n0(tot.imp)}</td><td class="num">${n0(tot.sessions)}</td></tr>`);
-  return table(["Company", "MRR", "Contacted", "Pipeline", "Indexed", "Not indexed", "Blog posts", "Impr. 3 mo", "Sessions"], body, 1);
+  return table(["Company", "MRR", "Contacted (all time)", "Pipeline", "Indexed", "Not indexed", "Blog posts", "Impr. 3 mo", "Sessions"], body, 1);
 }
 
 async function renderOverview(c) {
