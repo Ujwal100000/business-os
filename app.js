@@ -54,7 +54,7 @@ const BUILD_STAGES = [
   { key: "functional", label: "Functional" },
 ];
 
-const state = { user: null, workspace: null, myRole: null, companies: [], slug: null, module: "overview", cache: {} };
+const state = { user: null, workspace: null, myRole: null, companies: [], slug: null, module: "overview", cache: {}, metricGroup: (() => { try { return localStorage.getItem("bosMetricGroup") || "all"; } catch (e) { return "all"; } })(), ovScope: (() => { try { return localStorage.getItem("bosOvScope") || "company"; } catch (e) { return "company"; } })() };
 
 async function signOut() {
   await db.auth.signOut();
@@ -313,6 +313,369 @@ function queryKind(q, c) {
 }
 
 /* ---------------- views ---------------- */
+/* ==========================================================================
+   Overview: one board for every metric we can actually source.
+
+   Adding a metric is deliberate and cheap: add one entry to METRICS. If no
+   table answers it yet the tile still renders, as "not measured", rather than
+   inventing a zero. Metrics entered by hand live in metric_values, so a new
+   one can be added from the board without a schema change.
+   ========================================================================== */
+
+const METRIC_GROUPS = [
+  { key: "all", label: "All metrics" },
+  { key: "growth", label: "Growth" },
+  { key: "money", label: "Money" },
+  { key: "search", label: "Search" },
+  { key: "content", label: "Content" },
+  { key: "ops", label: "Operations" },
+];
+
+const METRICS = [
+  { key: "mrr", label: "MRR", group: "money", kind: "money", route: "finance", source: "Active clients, or your own entry", edit: "Set MRR" },
+  { key: "arr", label: "Annual run rate", group: "money", kind: "money", route: "finance", source: "MRR x 12" },
+  { key: "contacted_month", label: "Contacted leads, this month", group: "growth", route: "pipeline", source: "Prospect pipeline" },
+  { key: "contacted_growth", label: "Contacted leads growth", group: "growth", route: "pipeline", source: "This month against last month" },
+  { key: "pipeline", label: "Pipeline contacts", group: "growth", route: "pipeline", source: "Prospect pipeline" },
+  { key: "qualified", label: "Qualified contacts", group: "growth", route: "pipeline", source: "Prospect pipeline" },
+  { key: "clients_active", label: "Active clients", group: "money", route: "clients", source: "Clients" },
+  { key: "impressions", label: "Impressions, 3 months", group: "search", route: "search", source: "Google Search Console" },
+  { key: "clicks", label: "Clicks, 3 months", group: "search", route: "search", source: "Google Search Console" },
+  { key: "position", label: "Average position", group: "search", route: "search", source: "Google Search Console" },
+  { key: "indexed", label: "Indexed pages", group: "search", route: "search", source: "Search Console URL Inspection" },
+  { key: "not_indexed", label: "Not indexed pages", group: "search", route: "search", source: "Search Console URL Inspection" },
+  { key: "index_rate", label: "Indexation rate", group: "search", route: "search", source: "Indexed out of pages in the sitemap" },
+  { key: "queries", label: "Queries with impressions", group: "search", route: "search", source: "Google Search Console" },
+  { key: "queries_top10", label: "Queries in the top 10", group: "search", route: "search", source: "Google Search Console" },
+  { key: "blog_live", label: "Blog posts live", group: "content", route: "blog-plan", source: "Site sitemap" },
+  { key: "blog_published", label: "Posts marked published", group: "content", route: "blog-plan", source: "Blog Plan board" },
+  { key: "blog_flight", label: "Posts in flight", group: "content", route: "blog-plan", source: "Blog Plan board" },
+  { key: "sessions", label: "Sessions, last month", group: "growth", route: "analytics", source: "Google Analytics 4" },
+  { key: "followers", label: "Social followers", group: "growth", route: "social", source: "Instagram and Facebook" },
+  { key: "posts30", label: "Social posts, 30 days", group: "content", route: "social", source: "Instagram and Facebook" },
+  { key: "tools", label: "Tools in use", group: "ops", route: "tools", source: "Technology stack" },
+  { key: "tool_spend", label: "Tool spend per month", group: "ops", kind: "money", route: "tools", source: "Technology stack" },
+  { key: "build_open", label: "Build requests open", group: "ops", route: "build", source: "Build board" },
+];
+
+const INTERNAL_KEYS = ["site_pages", "site_pages_indexed", "site_pages_not_indexed", "blog_posts_live", "contacted_leads", "mrr"];
+
+const monthLabel = (k) => {
+  const d = new Date(String(k) + "-01T00:00:00");
+  return isNaN(d.getTime()) ? String(k) : d.toLocaleDateString("en-US", { month: "short", year: "numeric" });
+};
+const signedPct = (v) => (v > 0 ? "+" : "") + (Number(v) * 100).toFixed(1) + "%";
+const notThere = (what) => `<span class="mnone">${esc(what)}</span>`;
+const titleCase = (k) => String(k).replace(/[_-]+/g, " ").replace(/\b\w/g, (m) => m.toUpperCase());
+
+function mDelta(cur, prev) {
+  if (prev == null || Number(prev) === 0) return null;
+  const g = (Number(cur) - Number(prev)) / Number(prev);
+  return { text: signedPct(g), dir: g > 0 ? "up" : g < 0 ? "down" : "flat" };
+}
+
+function mTile(m, v) {
+  const d = v.delta;
+  const foot = [
+    d ? `<span class="mdelta ${d.dir}">${esc(d.text)}</span>` : "",
+    v.action ? `<span class="mact">${esc(v.action)}</span>` : "",
+    `<span class="msrc">${esc(m.source || "")}</span>`,
+  ].join("");
+  const attr = m.edit ? ` data-edit="${esc(m.key)}"` : ` data-goto="${esc(m.route || "")}"`;
+  return `<button class="mcard" type="button"${attr}>
+    <div class="mlab">${esc(m.label)}</div>
+    <div class="mval">${v.value}</div>
+    ${v.sub ? `<div class="msub">${v.sub}</div>` : ""}
+    <div class="mfoot">${foot}</div>
+  </button>`;
+}
+
+function metricValues(c, data) {
+  const { search, ga, keywords, clients, leads, tech, plan, channels, posts, pidx, mvals, build } = data;
+  const num = (x) => Number(x || 0);
+  const sum = (a, f) => a.reduce((s, x) => s + num(f(x)), 0);
+  const recent = search.slice(-3);
+  const imp90 = sum(recent, (r) => r.impressions);
+  const clk90 = sum(recent, (r) => r.clicks);
+  const posRows = recent.filter((r) => r.avg_position);
+  const posAvg = posRows.length ? sum(posRows, (r) => r.avg_position) / posRows.length : null;
+  const pipeline = leads.filter((l) => l.source === "pipeline");
+  const qualified = pipeline.filter((l) => l.stage === "Qualified").length;
+  const activeClients = clients.filter((x) => x.status === "active");
+  const clientMrr = sum(activeClients, (x) => x.mrr);
+
+  const thisMonth = new Date().toISOString().slice(0, 7);
+  const prevD = new Date();
+  prevD.setDate(1);
+  prevD.setMonth(prevD.getMonth() - 1);
+  const prevMonth = prevD.toISOString().slice(0, 7);
+  const byMonth = (list) => list.reduce((acc, r) => {
+    const k = String(r || "").slice(0, 7);
+    if (k.length === 7) acc[k] = (acc[k] || 0) + 1;
+    return acc;
+  }, {});
+  const contactedBy = byMonth(leads.filter((l) => l.contacted_on).map((l) => l.contacted_on));
+  const contactedNow = contactedBy[thisMonth] || 0;
+  const contactedPrev = contactedBy[prevMonth] || 0;
+
+  const snap = (key) => mvals.filter((m) => m.metric_key === key).sort((a, b) => String(a.period).localeCompare(String(b.period)));
+  const mrrHist = snap("mrr");
+  const mrrLast = mrrHist.length ? mrrHist[mrrHist.length - 1] : null;
+  const mrrPrev = mrrHist.length > 1 ? mrrHist[mrrHist.length - 2] : null;
+  const mrr = clientMrr || (mrrLast ? num(mrrLast.value) : 0);
+  const mrrWhy = clientMrr
+    ? "From " + n0(activeClients.length) + " active client" + (activeClients.length === 1 ? "" : "s")
+    : mrrLast
+      ? "Entered by you for " + monthLabel(String(mrrLast.period).slice(0, 7))
+      : "";
+
+  const totalPages = pidx.length;
+  const indexedN = pidx.filter((p) => p.indexed).length;
+  const blogLive = pidx.filter((p) => p.is_blog).length;
+  const published = plan.filter((p) => ["Published", "Indexed", "Ranking"].indexOf(p.stage) >= 0).length;
+  const flight = Math.max(0, plan.length - published);
+  const gaLast = ga.length ? ga[ga.length - 1] : null;
+  const followers = sum(channels, (x) => x.followers);
+  const cutoff = Date.now() - 30 * 864e5;
+  const posts30 = posts.filter((p) => p.posted_at && new Date(p.posted_at).getTime() >= cutoff).length;
+  const inUse = tech.filter((t) => String(t.status || "").toLowerCase() === "in use").length;
+  const spend = sum(tech, (t) => t.monthly_cost);
+  const openBuild = build.filter((b) => ["requested", "approved", "building"].indexOf(b.status) >= 0).length;
+  const queriesTop10 = keywords.filter((k) => k.position && Number(k.position) <= 10).length;
+  const site = c.domain ? "" : "Domain not entered on Company profile";
+
+  const v = {};
+  v.mrr = mrr
+    ? { value: money(mrr), sub: mrrWhy, delta: mDelta(mrr, mrrPrev ? mrrPrev.value : null) }
+    : { value: notThere("not entered"), sub: "No active client carries an MRR figure yet", action: "Set MRR" };
+  v.arr = mrr ? { value: money(mrr * 12), sub: "MRR over twelve months" } : { value: notThere("not entered"), sub: "Needs MRR first" };
+  v.contacted_month = { value: n0(contactedNow), sub: "Reached Contacted in " + monthLabel(thisMonth) };
+  v.contacted_growth = contactedPrev
+    ? { value: signedPct((contactedNow - contactedPrev) / contactedPrev), sub: n0(contactedPrev) + " last month to " + n0(contactedNow) + " this month", delta: mDelta(contactedNow, contactedPrev) }
+    : { value: notThere("no baseline"), sub: n0(contactedNow) + " contacted this month. Growth needs two months on record, and " + monthLabel(thisMonth) + " is the first." };
+  v.pipeline = { value: n0(pipeline.length), sub: n0(qualified) + " qualified" };
+  v.qualified = { value: n0(qualified), sub: "Business owner named" };
+  v.clients_active = { value: n0(activeClients.length), sub: clients.length ? n0(clients.length) + " on record" : "No client records yet" };
+  v.impressions = { value: n0(imp90), sub: "Google Search only" };
+  v.clicks = { value: n0(clk90), sub: clk90 ? n0(imp90 ? Math.round((clk90 / imp90) * 1000) / 10 : 0) + "% of impressions" : "No clicks recorded" };
+  v.position = { value: posAvg ? posAvg.toFixed(1) : notThere("not ranked"), sub: recent.length ? "Across " + n0(recent.length) + " month" + (recent.length === 1 ? "" : "s") : "No Search Console rows" };
+  v.indexed = totalPages ? { value: n0(indexedN), sub: "of " + n0(totalPages) + " pages in the sitemap" } : { value: notThere("no site"), sub: site };
+  v.not_indexed = totalPages ? { value: n0(totalPages - indexedN), sub: "In the sitemap, not in the index" } : { value: notThere("no site"), sub: site };
+  v.index_rate = totalPages ? { value: Math.round((indexedN / totalPages) * 1000) / 10 + "%", sub: n0(indexedN) + " of " + n0(totalPages) } : { value: notThere("no site"), sub: site };
+  v.queries = { value: n0(keywords.length), sub: keywords.length ? "Search Console queries" : "No queries returned yet" };
+  v.queries_top10 = { value: n0(queriesTop10), sub: "Position 10 or better" };
+  v.blog_live = totalPages ? { value: n0(blogLive), sub: "Posts live on the site" } : { value: notThere("no site"), sub: site };
+  v.blog_published = { value: n0(published), sub: plan.length ? "of " + n0(plan.length) + " on the plan" : "Blog Plan is empty" };
+  v.blog_flight = { value: n0(flight), sub: "Ideated, drafting or in review" };
+  v.sessions = { value: gaLast ? n0(gaLast.sessions) : notThere("not measured"), sub: gaLast ? monthLabel(String(gaLast.month).slice(0, 7)) : "GA4 has no data for this property" };
+  v.followers = { value: n0(followers), sub: channels.length ? channels.length + " channel" + (channels.length === 1 ? "" : "s") : "No channels recorded" };
+  v.posts30 = { value: n0(posts30), sub: "Published in the last 30 days" };
+  v.tools = { value: n0(inUse), sub: tech.length ? "of " + n0(tech.length) + " tracked" : "Nothing tracked yet" };
+  v.tool_spend = { value: spend ? money(spend) : notThere("not entered"), sub: "Monthly tool cost" };
+  v.build_open = { value: n0(openBuild), sub: build.length ? n0(build.length) + " on the board" : "Nothing on the board" };
+
+  /* Any metric_values key the catalogue does not know yet becomes a tile, so a
+     new number can be added from the board without a code change. */
+  const known = new Set(METRICS.map((m) => m.key).concat(INTERNAL_KEYS));
+  const extras = [];
+  const seen = {};
+  mvals.slice().sort((a, b) => String(a.period).localeCompare(String(b.period))).forEach((m) => {
+    if (known.has(m.metric_key)) return;
+    seen[m.metric_key] = m;
+  });
+  Object.keys(seen).forEach((k) => {
+    const row = seen[k];
+    extras.push({
+      meta: { key: "custom_" + k, label: titleCase(k), group: "custom", route: "finance", source: row.source || "Entered by you" },
+      val: { value: row.unit === "USD" ? money(row.value) : n0(row.value), sub: "As of " + monthLabel(String(row.period).slice(0, 7)), action: "Update" },
+    });
+  });
+
+  return { v, extras, imp90, clk90, pipeline, qualified, mrr, activeClients, contactedNow, contactedPrev, totalPages, indexedN, blogLive, gaLast };
+}
+
+async function overviewPortfolio() {
+  const ws = state.workspace.id;
+  const [search, ga, leads, clients, pidx, mvals] = await Promise.all([
+    get("search_metrics", { workspace_id: ws }),
+    get("ga_metrics", { workspace_id: ws }),
+    get("leads", { workspace_id: ws }),
+    get("clients", { workspace_id: ws }),
+    get("page_index", { workspace_id: ws }),
+    get("metric_values", { workspace_id: ws }),
+  ]);
+  const thisMonth = new Date().toISOString().slice(0, 7);
+  const num = (x) => Number(x || 0);
+  const rows = state.companies.map((co) => {
+    const s = search.filter((r) => r.company_id === co.id).slice(-3);
+    const imp = s.reduce((a, r) => a + num(r.impressions), 0);
+    const gl = ga.filter((r) => r.company_id === co.id).slice(-1)[0];
+    const lds = leads.filter((l) => l.company_id === co.id && l.source === "pipeline");
+    const contacted = lds.filter((l) => String(l.contacted_on || "").slice(0, 7) === thisMonth).length;
+    const cl = clients.filter((x) => x.company_id === co.id && x.status === "active");
+    const entered = mvals.filter((m) => m.company_id === co.id && m.metric_key === "mrr").slice(-1)[0];
+    const mrr = cl.reduce((a, x) => a + num(x.mrr), 0) || (entered ? num(entered.value) : 0);
+    const pages = pidx.filter((p) => p.company_id === co.id);
+    const idx = pages.filter((p) => p.indexed).length;
+    return {
+      id: co.id,
+      name: co.name,
+      slug: co.slug,
+      mrr,
+      contacted,
+      pipeline: lds.length,
+      idx,
+      notIdx: pages.length - idx,
+      blogs: pages.filter((p) => p.is_blog).length,
+      imp,
+      sessions: gl ? num(gl.sessions) : null,
+      pages: pages.length,
+    };
+  });
+  return rows;
+}
+
+function portfolioTable(rows) {
+  const tot = rows.reduce((a, r) => ({
+    mrr: a.mrr + r.mrr,
+    contacted: a.contacted + r.contacted,
+    pipeline: a.pipeline + r.pipeline,
+    idx: a.idx + r.idx,
+    notIdx: a.notIdx + r.notIdx,
+    blogs: a.blogs + r.blogs,
+    imp: a.imp + r.imp,
+    sessions: a.sessions + (r.sessions || 0),
+    pages: a.pages + r.pages,
+  }), { mrr: 0, contacted: 0, pipeline: 0, idx: 0, notIdx: 0, blogs: 0, imp: 0, sessions: 0, pages: 0 });
+  const body = rows.map((r) => `<tr>
+    <td><a href="#/${esc(r.slug)}/overview">${esc(r.name)}</a></td>
+    <td class="num">${r.mrr ? money(r.mrr) : `<span class="muted-sm">not entered</span>`}</td>
+    <td class="num">${n0(r.contacted)}</td>
+    <td class="num">${n0(r.pipeline)}</td>
+    <td class="num">${r.pages ? n0(r.idx) : `<span class="muted-sm">no site</span>`}</td>
+    <td class="num">${r.pages ? n0(r.notIdx) : `<span class="muted-sm">no site</span>`}</td>
+    <td class="num">${r.pages ? n0(r.blogs) : `<span class="muted-sm">no site</span>`}</td>
+    <td class="num">${n0(r.imp)}</td>
+    <td class="num">${r.sessions == null ? `<span class="muted-sm">not measured</span>` : n0(r.sessions)}</td>
+  </tr>`);
+  body.push(`<tr class="totrow"><td>All companies</td><td class="num">${tot.mrr ? money(tot.mrr) : `<span class="muted-sm">not entered</span>`}</td><td class="num">${n0(tot.contacted)}</td><td class="num">${n0(tot.pipeline)}</td><td class="num">${n0(tot.idx)}</td><td class="num">${n0(tot.notIdx)}</td><td class="num">${n0(tot.blogs)}</td><td class="num">${n0(tot.imp)}</td><td class="num">${n0(tot.sessions)}</td></tr>`);
+  return table(["Company", "MRR", "Contacted", "Pipeline", "Indexed", "Not indexed", "Blog posts", "Impr. 3 mo", "Sessions"], body, 1);
+}
+
+async function renderOverview(c) {
+  const data = await Promise.all([
+    get("search_metrics", { company_id: c.id }, { column: "month", asc: true }),
+    get("ga_metrics", { company_id: c.id }, { column: "month", asc: true }),
+    get("keywords", { company_id: c.id }),
+    get("clients", { company_id: c.id }),
+    get("leads", { company_id: c.id }),
+    get("tech_stack", { company_id: c.id }),
+    get("content_plan", { company_id: c.id }),
+    get("social_channels", { company_id: c.id }),
+    get("social_posts", { company_id: c.id }),
+    get("page_index", { company_id: c.id }),
+    get("metric_values", { company_id: c.id }),
+    get("build_items", { company_id: c.id }),
+  ]);
+  const [search, ga, keywords, clients, leads, tech, plan, channels, posts, pidx, mvals, build] = data;
+  const pack = { search, ga, keywords, clients, leads, tech, plan, channels, posts, pidx, mvals, build };
+  const calc = metricValues(c, pack);
+  const group = state.metricGroup || "all";
+  const scope = state.ovScope || "company";
+
+  const tiles = (group === "all" ? METRICS : METRICS.filter((m) => m.group === group)).map((m) => mTile(m, calc.v[m.key] || { value: notThere("not measured") }));
+  if (group === "all" || group === "custom") {
+    calc.extras.forEach((x) => tiles.push(mTile(x.meta, x.val)));
+  }
+
+  const chips = METRIC_GROUPS.map((g) => `<button class="mchip ${g.key === group ? "on" : ""}" type="button" data-group="${g.key}">${esc(g.label)}</button>`).join("");
+  const scopes = `<div class="mswitch">
+    <button type="button" class="${scope === "company" ? "on" : ""}" data-scope="company">This company</button>
+    <button type="button" class="${scope === "all" ? "on" : ""}" data-scope="all">All companies</button>
+  </div>`;
+
+  const kwSorted = keywords.slice().sort((a, b) => Number(b.impressions) - Number(a.impressions));
+  const kindPill = (kind) => `<span class="pill ${kind === "non-brand" ? "green" : ""}">${esc(kind === "non-brand" ? "other" : kind === "brand variant" ? "near brand" : kind)}</span>`;
+  const kwKinds = kwSorted.map((k) => queryKind(k.query, c));
+  const region = (() => {
+    const rows = pidx.filter((p) => !p.indexed);
+    if (!rows.length) return "";
+    const byState = rows.reduce((acc, r) => { const s = r.coverage_state || "unknown"; acc[s] = (acc[s] || 0) + 1; return acc; }, {});
+    return Object.keys(byState).sort((a, b) => byState[b] - byState[a]).map((s) => `<tr><td>${esc(s)}</td><td class="num">${n0(byState[s])}</td></tr>`).join("");
+  })();
+
+  const view = $("view");
+  view.innerHTML = `<div class="mbar">${chips}</div>
+    <div class="mbar2">${scopes}<button class="btn btn-ghost" type="button" id="addMetric">Add a metric</button></div>
+    <div class="mboard">${tiles.join("")}</div>
+    <div class="stat-sub" style="margin-top:10px">Every tile names its source. Anything not connected reads "not measured" rather than zero, and a figure you type in is stored per month so growth appears from the second month.</div>
+
+    ${scope === "all" ? `<div class="sec"><div class="sec-head"><h2>Every company, same columns</h2><span class="mini">${n0(state.companies.length)} companies</span></div><div class="card" id="portBox">Loading</div></div>` : ""}
+
+    ${scope === "company" ? `
+    <div class="sec"><div class="sec-head"><h2>Search performance</h2><span class="mini">${esc(c.domain || "no domain")}</span></div>
+      <div class="card">${search.length ? bars(search, (r) => Number(r.impressions), (r) => monthName(r.month)) : `<div class="mini">No Search Console data for this company.</div>`}</div></div>
+
+    <div class="sec"><div class="grid g2">
+      <div class="card"><h3>Top queries</h3>${kwSorted.length ? table(["Query", "Type", "Impr.", "Pos."], kwSorted.slice(0, 8).map((k, i) => `<tr><td>${esc(k.query)}</td><td>${kindPill(kwKinds[i])}</td><td class="num">${n0(k.impressions)}</td><td class="num">${pos1(k.position)}</td></tr>`), 2) : `<div class="mini">No queries yet.</div>`}
+        ${kwSorted.length ? `<div class="stat-sub">${n0(keywords.length)} queries.<br><a href="#/${esc(c.slug)}/search">See all queries</a></div>` : ""}</div>
+      <div class="card"><h3>Why pages are not indexed</h3>${region ? table(["What Google reports", "Pages"], region, 99) : `<div class="mini">Every page in the sitemap is indexed, or no site is connected.</div>`}
+        <div class="stat-sub">From Search Console URL Inspection, one call per page in the sitemap. <a href="#/${esc(c.slug)}/search">Open Search Console</a></div></div>
+    </div></div>` : ""}`;
+
+  /* Wiring */
+  view.querySelectorAll("[data-group]").forEach((b) => b.addEventListener("click", () => {
+    state.metricGroup = b.dataset.group;
+    try { localStorage.setItem("bosMetricGroup", state.metricGroup); } catch (e) {}
+    renderOverview(c);
+  }));
+  view.querySelectorAll("[data-scope]").forEach((b) => b.addEventListener("click", async () => {
+    state.ovScope = b.dataset.scope;
+    try { localStorage.setItem("bosOvScope", state.ovScope); } catch (e) {}
+    await renderOverview(c);
+  }));
+  view.querySelectorAll("[data-goto]").forEach((b) => b.addEventListener("click", () => {
+    const r = b.dataset.goto;
+    if (r) location.hash = "#/" + c.slug + "/" + r;
+  }));
+
+  const saveMetric = async (key, label, unit) => {
+    const raw = window.prompt(label + " for " + c.name + " this month (numbers only)", "");
+    if (raw == null) return;
+    const val = Number(String(raw).replace(/[^0-9.\-]/g, ""));
+    if (!isFinite(val) || String(raw).trim() === "") { toast("That is not a number, nothing was saved."); return; }
+    const period = new Date().toISOString().slice(0, 8) + "01";
+    const { error } = await db.from("metric_values").upsert({
+      workspace_id: state.workspace.id, company_id: c.id, metric_key: key, period,
+      value: val, unit: unit || "count", source: "Entered by " + (state.user.email || "you"), note: null,
+    }, { onConflict: "metric_key,period,company_id" });
+    if (error) { toast(error.message); return; }
+    Object.keys(state.cache).forEach((k) => { if (k.indexOf("metric_values") === 0 || k.indexOf("page_index") === 0) delete state.cache[k]; });
+    toast(label + " saved.");
+    await renderOverview(c);
+  };
+  view.querySelectorAll("[data-edit]").forEach((b) => b.addEventListener("click", () => {
+    const key = b.dataset.edit;
+    if (key === "mrr") saveMetric("mrr", "MRR", "USD");
+    else saveMetric(key.replace(/^custom_/, ""), titleCase(key.replace(/^custom_/, "")), "count");
+  }));
+  const addBtn = $("addMetric");
+  if (addBtn) addBtn.addEventListener("click", async () => {
+    const label = window.prompt("Name of the metric to track, for example Churn rate or Average deal size", "");
+    if (!label) return;
+    const key = String(label).toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 40);
+    if (!key) { toast("That name has no letters or numbers in it."); return; }
+    await saveMetric(key, label, "count");
+  });
+
+  if (scope === "all") {
+    const rows = await overviewPortfolio();
+    const box = $("portBox");
+    if (box) box.innerHTML = portfolioTable(rows);
+  }
+}
+
+
 async function renderView() {
   const c = currentCompany();
   if (!c) {
@@ -941,20 +1304,8 @@ async function renderView() {
       break;
 
     default: {
-      const stageRows = Object.entries(pipeline.reduce((acc, l) => { const s = l.stage || "Sourced"; acc[s] = (acc[s] || 0) + 1; return acc; }, {})).sort((a, b) => b[1] - a[1]).slice(0, 4);
-      view.innerHTML = `<div class="grid g4">
-        ${kpi("Search impressions, 3 months", n0(imp90), "Google Search only")}
-        ${kpi("Clicks, 3 months", n0(clk90), "")}
-        ${kpi("Sessions, latest month", gaRecent ? n0(gaRecent.sessions) : "not measured", "GA4")}
-        ${kpi("Pipeline contacts", n0(pipeline.length), n0(qualified) + " qualified")}
-      </div>
-      <div class="sec"><div class="sec-head"><h2>Search performance</h2><span class="mini">${esc(c.domain || "no domain")}</span></div>
-        <div class="card">${search.length ? bars(search, (r) => Number(r.impressions), (r) => monthName(r.month)) : `<div class="mini">No Search Console data for this company.</div>`}</div></div>
-      <div class="sec"><div class="grid g2">
-        <div class="card"><h3>Top queries <span class="mini" style="float:right;text-transform:none;letter-spacing:0">${kwSorted.length ? esc(kwWindow) : ""}</span></h3>${kwSorted.length ? table(["Query", "Type", "Impr.", "Pos."], kwSorted.slice(0, 8).map((k, i) => `<tr><td>${esc(k.query)}</td><td>${kindPill(kwKinds[i])}</td><td class="num">${n0(k.impressions)}</td><td class="num">${pos1(k.position)}</td></tr>`), 2) : `<div class="mini">No queries yet.</div>`}
-          ${kwSorted.length ? `<div class="stat-sub">${n0(keywords.length)} queries. ${n0(brandN + variantN)} are the company name or a misspelling, ${n0(otherN)} are anything else.<br><a href="#/${esc(c.slug)}/search">See all queries</a></div>` : ""}</div>
-        <div class="card"><h3>Pipeline</h3>${stageRows.length ? table(["Stage", "Contacts"], stageRows.map(([s, cnt]) => `<tr><td>${esc(s)}</td><td class="num">${n0(cnt)}</td></tr>`), 1) : `<div class="mini">No contacts yet.</div>`}</div>
-      </div></div>`;
+      await renderOverview(c);
+      break;
     }
   }
 }
