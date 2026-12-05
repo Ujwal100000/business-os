@@ -63,6 +63,7 @@
 
 .grid { display: grid; gap: 14px; }
 .g4 { grid-template-columns: repeat(4, minmax(0,1fr)); }
+.g5 { grid-template-columns: repeat(5, minmax(0,1fr)); }
 .g3 { grid-template-columns: repeat(3, minmax(0,1fr)); }
 .g2 { grid-template-columns: repeat(2, minmax(0,1fr)); }
 .card { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 15px 16px; }
@@ -105,7 +106,7 @@ table.tbl tr:last-child td { border-bottom: 0; }
   .rail { position: static; height: auto; }
   .col2 { height: auto; position: static; border-right: 0; border-bottom: 1px solid var(--line); }
   .company-list { max-height: 240px; }
-  .g4, .g3, .g2 { grid-template-columns: 1fr 1fr; }
+  .g5, .g4, .g3, .g2 { grid-template-columns: 1fr 1fr; }
   .main { padding: 18px; }
 }
 

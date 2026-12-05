@@ -43,7 +43,7 @@ const NAV_ITEMS = MODULES.concat(SUB_ITEMS);
 /* One ordered stage list shared by Sales, Prospect Pipeline and Blog Plan,
    so an empty stage still shows up and the count never hides a gap. */
 const LEAD_STAGES = ["Sourced", "Qualified", "Contacted", "Offer Made", "In Negotiation", "Won", "Nurture", "Lost"];
-const CONTENT_STAGES = ["Ideated", "Drafting", "In review", "Published", "Indexed", "Ranking"];
+const CONTENT_STAGES = ["Ideated", "Drafting", "In review", "Scheduled", "Published", "Indexed", "Ranking"];
 
 /* Build board columns, in the order work actually travels. */
 const BUILD_STAGES = [
@@ -350,6 +350,7 @@ const METRICS = [
   { key: "blog_live", label: "Blog posts live", group: "content", route: "blog-plan", source: "Site sitemap" },
   { key: "blog_published", label: "Posts marked published", group: "content", route: "blog-plan", source: "Blog Plan board" },
   { key: "blog_flight", label: "Posts in flight", group: "content", route: "blog-plan", source: "Blog Plan board" },
+  { key: "blog_scheduled", label: "Blog posts scheduled", group: "content", route: "blog-plan", source: "Blog Plan board, stage Scheduled" },
   { key: "sessions", label: "Sessions, last month", group: "growth", route: "analytics", source: "Google Analytics 4" },
   { key: "followers", label: "Social followers", group: "growth", route: "social", source: "Instagram and Facebook" },
   { key: "posts30", label: "Social posts, 30 days", group: "content", route: "social", source: "Instagram and Facebook" },
@@ -433,7 +434,8 @@ function metricValues(c, data) {
   const indexedN = pidx.filter((p) => p.indexed).length;
   const blogLive = pidx.filter((p) => p.is_blog).length;
   const published = plan.filter((p) => ["Published", "Indexed", "Ranking"].indexOf(p.stage) >= 0).length;
-  const flight = Math.max(0, plan.length - published);
+  const scheduled = plan.filter((p) => p.stage === "Scheduled").length;
+  const flight = Math.max(0, plan.length - published - scheduled);
   const gaLast = ga.length ? ga[ga.length - 1] : null;
   const followers = sum(channels, (x) => x.followers);
   const cutoff = Date.now() - 30 * 864e5;
@@ -467,6 +469,7 @@ function metricValues(c, data) {
   v.blog_live = totalPages ? { value: n0(blogLive), sub: "Posts live on the site" } : { value: notThere("no site"), sub: site };
   v.blog_published = { value: n0(published), sub: plan.length ? "of " + n0(plan.length) + " on the plan" : "Blog Plan is empty" };
   v.blog_flight = { value: n0(flight), sub: "Ideated, drafting or in review" };
+  v.blog_scheduled = { value: n0(scheduled), sub: scheduled ? "Written, waiting for its release date" : "Nothing queued for release" };
   v.sessions = { value: gaLast ? n0(gaLast.sessions) : notThere("not measured"), sub: gaLast ? monthLabel(String(gaLast.month).slice(0, 7)) : "GA4 has no data for this property" };
   v.followers = { value: n0(followers), sub: channels.length ? channels.length + " channel" + (channels.length === 1 ? "" : "s") : "No channels recorded" };
   v.posts30 = { value: n0(posts30), sub: "Published in the last 30 days" };
@@ -504,6 +507,7 @@ async function overviewPortfolio() {
     get("page_index", { workspace_id: ws }),
     get("metric_values", { workspace_id: ws }),
   ]);
+  const plan = await get("content_plan", { workspace_id: ws });
   const thisMonth = new Date().toISOString().slice(0, 7);
   const num = (x) => Number(x || 0);
   const rows = state.companies.map((co) => {
@@ -517,6 +521,7 @@ async function overviewPortfolio() {
     const mrr = cl.reduce((a, x) => a + num(x.mrr), 0) || (entered ? num(entered.value) : 0);
     const pages = pidx.filter((p) => p.company_id === co.id);
     const idx = pages.filter((p) => p.indexed).length;
+    const sched = plan.filter((p) => p.company_id === co.id && p.stage === "Scheduled").length;
     return {
       id: co.id,
       name: co.name,
@@ -527,6 +532,7 @@ async function overviewPortfolio() {
       idx,
       notIdx: pages.length - idx,
       blogs: pages.filter((p) => p.is_blog).length,
+      scheduled: sched,
       imp,
       sessions: gl ? num(gl.sessions) : null,
       pages: pages.length,
@@ -543,10 +549,11 @@ function portfolioTable(rows) {
     idx: a.idx + r.idx,
     notIdx: a.notIdx + r.notIdx,
     blogs: a.blogs + r.blogs,
+    scheduled: a.scheduled + r.scheduled,
     imp: a.imp + r.imp,
     sessions: a.sessions + (r.sessions || 0),
     pages: a.pages + r.pages,
-  }), { mrr: 0, contacted: 0, pipeline: 0, idx: 0, notIdx: 0, blogs: 0, imp: 0, sessions: 0, pages: 0 });
+  }), { mrr: 0, contacted: 0, pipeline: 0, idx: 0, notIdx: 0, blogs: 0, scheduled: 0, imp: 0, sessions: 0, pages: 0 });
   const body = rows.map((r) => `<tr>
     <td><a href="#/${esc(r.slug)}/overview">${esc(r.name)}</a></td>
     <td class="num">${r.mrr ? money(r.mrr) : `<span class="muted-sm">not entered</span>`}</td>
@@ -555,11 +562,12 @@ function portfolioTable(rows) {
     <td class="num">${r.pages ? n0(r.idx) : `<span class="muted-sm">no site</span>`}</td>
     <td class="num">${r.pages ? n0(r.notIdx) : `<span class="muted-sm">no site</span>`}</td>
     <td class="num">${r.pages ? n0(r.blogs) : `<span class="muted-sm">no site</span>`}</td>
+    <td class="num">${r.scheduled ? n0(r.scheduled) : `<span class="muted-sm">none queued</span>`}</td>
     <td class="num">${n0(r.imp)}</td>
     <td class="num">${r.sessions == null ? `<span class="muted-sm">not measured</span>` : n0(r.sessions)}</td>
   </tr>`);
-  body.push(`<tr class="totrow"><td>All companies</td><td class="num">${tot.mrr ? money(tot.mrr) : `<span class="muted-sm">not entered</span>`}</td><td class="num">${n0(tot.contacted)}</td><td class="num">${n0(tot.pipeline)}</td><td class="num">${n0(tot.idx)}</td><td class="num">${n0(tot.notIdx)}</td><td class="num">${n0(tot.blogs)}</td><td class="num">${n0(tot.imp)}</td><td class="num">${n0(tot.sessions)}</td></tr>`);
-  return table(["Company", "MRR", "Contacted (all time)", "Pipeline", "Indexed", "Not indexed", "Blog posts", "Impr. 3 mo", "Sessions"], body, 1);
+  body.push(`<tr class="totrow"><td>All companies</td><td class="num">${tot.mrr ? money(tot.mrr) : `<span class="muted-sm">not entered</span>`}</td><td class="num">${n0(tot.contacted)}</td><td class="num">${n0(tot.pipeline)}</td><td class="num">${n0(tot.idx)}</td><td class="num">${n0(tot.notIdx)}</td><td class="num">${n0(tot.blogs)}</td><td class="num">${n0(tot.scheduled)}</td><td class="num">${n0(tot.imp)}</td><td class="num">${n0(tot.sessions)}</td></tr>`);
+  return table(["Company", "MRR", "Contacted (all time)", "Pipeline", "Indexed", "Not indexed", "Blog posts", "Blog scheduled", "Impr. 3 mo", "Sessions"], body, 1);
 }
 
 async function renderOverview(c) {
@@ -904,15 +912,16 @@ async function renderView() {
       const list = active === "All" ? plan : plan.filter((p) => (p.stage || "Ideated") === active);
       const order = (p) => { const i = CONTENT_STAGES.indexOf(p.stage || "Ideated"); return i < 0 ? 99 : i; };
       const sorted = list.slice().sort((a, b) => order(a) - order(b) || String(a.title).localeCompare(String(b.title)));
-      view.innerHTML = `<div class="grid g4">
+      view.innerHTML = `<div class="grid g5">
         ${kpi("Pieces planned", n0(plan.length), "All stages")}
         ${kpi("In progress", n0((counts["Ideated"] || 0) + (counts["Drafting"] || 0) + (counts["In review"] || 0)), "Ideated, drafting, in review")}
+        ${kpi("Scheduled", n0(counts["Scheduled"] || 0), "Written, waiting for its release date")}
         ${kpi("Published", n0((counts["Published"] || 0) + (counts["Indexed"] || 0) + (counts["Ranking"] || 0)), "Live on the site")}
         ${kpi("Ranking", n0(counts["Ranking"] || 0), "Position 20 or better in Search Console")}
       </div>
       <div class="sec"><div class="tabs">${["All"].concat(CONTENT_STAGES).map((s) => `<button class="tab${s === active ? " on" : ""}" data-stage="${esc(s)}">${esc(s)}${s === "All" ? " " + n0(plan.length) : " " + n0(counts[s] || 0)}</button>`).join("")}</div>
-        <div class="card">${sorted.length ? table(["Title", "Target query", "Cluster", "Stage", "Owner", "URL"], sorted.map((p) => `<tr><td>${p.url ? `<a href="${esc(p.url)}" target="_blank" rel="noopener">${esc(p.title)}</a>` : esc(p.title)}</td><td class="mini">${esc(p.target_query || "not set")}</td><td class="mini">${esc(p.cluster || "")}</td><td><span class="pill ${p.stage === "Ranking" ? "green" : p.stage === "Published" || p.stage === "Indexed" ? "" : "amber"}">${esc(p.stage || "")}</span></td><td class="mini">${esc(p.owner || "")}</td><td class="mini">${p.url ? `<a href="${esc(p.url)}" target="_blank" rel="noopener">open</a>` : "not published"}</td></tr>`), 4) : `<div class="empty">No blog pieces in this stage yet.</div>`}</div>
-        <div class="stat-sub">Stages: ${CONTENT_STAGES.join(", ")}. Published means live, Indexed means Search Console is showing it, Ranking means it holds position 20 or better.</div></div>`;
+        <div class="card">${sorted.length ? table(["Title", "Target query", "Cluster", "Stage", "Owner", "URL"], sorted.map((p) => `<tr><td>${p.url ? `<a href="${esc(p.url)}" target="_blank" rel="noopener">${esc(p.title)}</a>` : esc(p.title)}</td><td class="mini">${esc(p.target_query || "not set")}</td><td class="mini">${esc(p.cluster || "")}</td><td><span class="pill ${p.stage === "Ranking" ? "green" : p.stage === "Published" || p.stage === "Indexed" ? "" : "amber"}">${esc(p.stage || "")}</span></td><td class="mini">${esc(p.owner || "")}</td><td class="mini">${p.url ? `<a href="${esc(p.url)}" target="_blank" rel="noopener">open</a>` : p.stage === "Scheduled" ? "not live yet" : "not published"}</td></tr>`), 4) : `<div class="empty">No blog pieces in this stage yet.</div>`}</div>
+        <div class="stat-sub">Stages: ${CONTENT_STAGES.join(", ")}. Scheduled means written and waiting for its release date, so Search Console cannot see it yet. Published means live, Indexed means Search Console is showing it, Ranking means it holds position 20 or better.</div></div>`;
       view.querySelectorAll(".tab").forEach((el) => el.addEventListener("click", () => { state.planStage = el.dataset.stage; renderView(); }));
       break;
     }
