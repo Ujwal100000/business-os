@@ -265,6 +265,24 @@ function bars(rows, valueFn, labelFn) {
   return `<div class="chart">${cols}</div>`;
 }
 
+function buildImages(v) {
+  if (!v) return [];
+  const s = String(v).trim();
+  if (s.charAt(0) === "[") {
+    try {
+      const a = JSON.parse(s);
+      return Array.isArray(a) ? a.filter((x) => typeof x === "string" && x) : [];
+    } catch (e) { return [s]; }
+  }
+  return [s];
+}
+
+function buildImageValue(list) {
+  const clean = (Array.isArray(list) ? list : []).filter(Boolean);
+  if (!clean.length) return null;
+  return clean.length === 1 ? clean[0] : JSON.stringify(clean);
+}
+
 function table(headers, rows, numericFrom) {
   if (!rows.length) return "";
   return `<table class="tbl"><thead><tr>${headers
@@ -1059,7 +1077,7 @@ async function renderView() {
         return `<div class="kb-card" ${canEdit ? 'draggable="true"' : ""} data-id="${i.id}">
           <div class="kb-title">${esc(i.title)}</div>
           ${i.description ? `<div class="kb-note">${esc(i.description)}</div>` : ""}
-          ${i.image_url ? `<a class="kb-thumb" href="${esc(i.image_url)}" target="_blank" rel="noopener" draggable="false"><img src="${esc(i.image_url)}" alt="Image attached to ${esc(i.title)}" loading="lazy" /></a>` : ""}
+          ${(() => { const imgs = buildImages(i.image_url); if (!imgs.length) return ""; const extra = imgs.length > 3 ? imgs.length - 3 : 0; return `<div class="kb-thumbs">${imgs.slice(0, 3).map((u, ix) => `<a class="kb-thumb" href="${esc(u)}" target="_blank" rel="noopener" draggable="false"><img src="${esc(u)}" alt="Image ${ix + 1} attached to ${esc(i.title)}" loading="lazy" /></a>`).join("")}${extra ? `<a class="kb-more" href="${esc(imgs[3])}" target="_blank" rel="noopener" draggable="false">+${extra} more</a>` : ""}</div>`; })()}
           <div class="kb-meta">
             ${i.area ? `<span class="pill">${esc(i.area)}</span>` : ""}
             <span class="pill ${i.assignee ? "" : "amber"}">${i.assignee ? esc(i.assignee) : "Unassigned"}</span>
@@ -1070,7 +1088,7 @@ async function renderView() {
             <div class="kb-move">${prev ? `<button type="button" data-move="${esc(prev)}" title="Move back to ${esc(prev)}">&larr;</button>` : ""}${next ? `<button type="button" data-move="${esc(next)}" title="Move on to ${esc(next)}">&rarr;</button>` : ""}</div>
             <button class="kb-del" type="button" data-del="1">Remove</button>
           </div>
-          <div class="kb-tools"><button type="button" data-dup="1">Duplicate</button><button type="button" data-moveco="1">Move to company</button></div>` : ""}
+          <div class="kb-tools"><button type="button" data-addimg="1">Add images</button><button type="button" data-dup="1">Duplicate</button><button type="button" data-moveco="1">Move to company</button></div>` : ""}
         </div>`;
       };
       view.innerHTML = `<div class="grid g4">
@@ -1099,6 +1117,32 @@ async function renderView() {
         if (error) { toast(error.message); return; }
         await refresh();
       };
+      const pickImages = (item) => {
+        const inp = document.createElement("input");
+        inp.type = "file";
+        inp.accept = "image/*";
+        inp.multiple = true;
+        inp.addEventListener("change", async () => {
+          const files = Array.from(inp.files || []).filter((f) => f.type && f.type.indexOf("image/") === 0 && f.size <= 8 * 1024 * 1024);
+          if (!files.length) return;
+          toast(files.length === 1 ? "Uploading 1 image" : "Uploading " + files.length + " images");
+          const urls = buildImages(item.image_url);
+          for (let k = 0; k < files.length; k += 1) {
+            const f = files[k];
+            const ext = (String(f.name || "image").split(".").pop() || "png").toLowerCase().replace(/[^a-z0-9]/g, "") || "png";
+            const path = `${state.workspace.id}/${item.company_id}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+            const up = await db.storage.from("build-images").upload(path, f, { contentType: f.type || "image/png" });
+            if (up.error) { toast(up.error.message); break; }
+            urls.push(db.storage.from("build-images").getPublicUrl(path).data.publicUrl);
+          }
+          const { error } = await db.from("build_items").update({ image_url: buildImageValue(urls), updated_at: new Date().toISOString() }).eq("id", item.id);
+          if (error) { toast(error.message); return; }
+          toast(urls.length === 1 ? "1 image on this card" : urls.length + " images on this card");
+          await refresh();
+        });
+        inp.click();
+      };
+
       view.querySelectorAll(".kb-card").forEach((el) => {
         if (el.getAttribute("draggable") === "true") {
           el.addEventListener("dragstart", (e) => { el.classList.add("dragging"); e.dataTransfer.setData("text/plain", el.dataset.id); });
@@ -1137,6 +1181,8 @@ async function renderView() {
         });
         const moveCo = el.querySelector("[data-moveco]");
         if (moveCo && item) moveCo.addEventListener("click", (e) => { e.stopPropagation(); openMoveCompany(item); });
+        const addImg = el.querySelector("[data-addimg]");
+        if (addImg && item) addImg.addEventListener("click", (e) => { e.stopPropagation(); pickImages(item); });
       });
       view.querySelectorAll(".kb-col").forEach((col) => {
         col.addEventListener("dragover", (e) => { if (!canEdit) return; e.preventDefault(); col.classList.add("over"); });
@@ -1192,11 +1238,11 @@ async function renderView() {
           <div class="field"><label for="brArea">Area, where you want the change</label><input id="brArea" list="brAreas" placeholder="Finance, Sales, Build..." /><datalist id="brAreas">${areas.map((a) => `<option value="${esc(a)}"></option>`).join("")}</datalist></div>
           <div class="field"><label for="brTitle">Title</label><input id="brTitle" required placeholder="Year end checklist for clients" /></div>
           <div class="field"><label for="brDesc">Description</label><textarea id="brDesc" rows="3" placeholder="What should change, and why"></textarea></div>
-          <div class="field"><label for="brFile">Image, optional</label>
+          <div class="field"><label for="brFile">Images, optional</label>
             <div class="br-drop" id="brDrop" tabindex="0">
-              <input type="file" id="brFile" accept="image/*" hidden />
-              <div class="br-drop-inner" id="brDropInner">Click to choose an image, or paste one with Ctrl V or Cmd V</div>
-              <div class="br-prev" id="brPrev" hidden><img id="brImg" alt="Image to attach" /><button type="button" class="link-btn" id="brClear">Remove image</button></div>
+              <input type="file" id="brFile" accept="image/*" multiple hidden />
+              <div class="br-drop-inner" id="brDropInner">Click to choose images, or paste with Ctrl V or Cmd V. Several at once is fine.</div>
+              <div class="br-strip" id="brStrip" hidden></div>
             </div>
           </div>
           <div class="br-two">
@@ -1210,51 +1256,61 @@ async function renderView() {
         const form = wrap.querySelector("#brForm");
         const alertBox = wrap.querySelector("#brAlert");
         const close = () => { document.removeEventListener("paste", onPaste); wrap.remove(); };
-        let imageFile = null;
-        let imageUrl = null;
+        let imageFiles = [];
+        const strip = wrap.querySelector("#brStrip");
+        const dropInner = wrap.querySelector("#brDropInner");
         const showAlert = (msg) => { alertBox.textContent = msg; alertBox.classList.add("show"); };
-        const clearImage = () => {
-          imageFile = null;
-          wrap.querySelector("#brFile").value = "";
-          wrap.querySelector("#brImg").removeAttribute("src");
-          wrap.querySelector("#brPrev").hidden = true;
-          wrap.querySelector("#brDropInner").hidden = false;
+        const renderStrip = () => {
+          strip.innerHTML = imageFiles.map((f, ix) => `<span class="br-strip-item"><img src="${URL.createObjectURL(f)}" alt="Image ${ix + 1} to attach" /><button type="button" class="br-strip-x" data-ix="${ix}" title="Remove image ${ix + 1}">&times;</button></span>`).join("");
+          strip.hidden = imageFiles.length === 0;
+          dropInner.hidden = imageFiles.length > 0;
         };
-        const useImage = (file) => {
-          if (!file) return;
-          if (!file.type || file.type.indexOf("image/") !== 0) { showAlert("That file is not an image."); return; }
-          if (file.size > 8 * 1024 * 1024) { showAlert("Images need to be under 8 MB."); return; }
-          imageFile = file;
-          alertBox.classList.remove("show");
-          wrap.querySelector("#brImg").src = URL.createObjectURL(file);
-          wrap.querySelector("#brPrev").hidden = false;
-          wrap.querySelector("#brDropInner").hidden = true;
+        const addFiles = (list) => {
+          const incoming = Array.from(list || []);
+          let skipped = 0;
+          incoming.forEach((f) => {
+            if (!f || !f.type || f.type.indexOf("image/") !== 0) { skipped += 1; return; }
+            if (f.size > 8 * 1024 * 1024) { skipped += 1; return; }
+            if (imageFiles.length >= 12) { skipped += 1; return; }
+            imageFiles.push(f);
+          });
+          if (skipped) showAlert(skipped + (skipped === 1 ? " file was skipped" : " files were skipped") + ". Images need to be under 8 MB, and a request can hold up to 12.");
+          else alertBox.classList.remove("show");
+          renderStrip();
         };
         const onPaste = (e) => {
           const data = e.clipboardData;
           if (!data) return;
+          const files = [];
           const items = data.items || [];
           for (let i = 0; i < items.length; i += 1) {
             const it = items[i];
             if (it.kind === "file" && it.type && it.type.indexOf("image/") === 0) {
               const f = it.getAsFile();
-              if (f) { e.preventDefault(); useImage(f); return; }
+              if (f) files.push(f);
             }
           }
-          const files = data.files || [];
-          if (files.length && String(files[0].type || "").indexOf("image/") === 0) { e.preventDefault(); useImage(files[0]); }
+          if (files.length) { e.preventDefault(); addFiles(files); return; }
+          const pasted = data.files || [];
+          if (pasted.length) { e.preventDefault(); addFiles(pasted); }
         };
         document.addEventListener("paste", onPaste);
-        wrap.querySelector("#brFile").addEventListener("change", (e) => useImage(e.target.files && e.target.files[0]));
-        wrap.querySelector("#brDrop").addEventListener("click", (e) => { if (e.target.closest("#brClear")) return; wrap.querySelector("#brFile").click(); });
-        wrap.querySelector("#brClear").addEventListener("click", (e) => { e.stopPropagation(); clearImage(); });
+        wrap.querySelector("#brFile").addEventListener("change", (e) => { addFiles(e.target.files); e.target.value = ""; });
+        wrap.querySelector("#brDrop").addEventListener("click", (e) => { if (e.target.closest(".br-strip-x")) return; wrap.querySelector("#brFile").click(); });
+        strip.addEventListener("click", (e) => {
+          const b = e.target.closest(".br-strip-x");
+          if (!b) return;
+          e.stopPropagation();
+          imageFiles.splice(Number(b.dataset.ix), 1);
+          renderStrip();
+        });
         wrap.querySelector("#brDrop").addEventListener("dragover", (e) => { e.preventDefault(); wrap.querySelector("#brDrop").classList.add("over"); });
         wrap.querySelector("#brDrop").addEventListener("dragleave", () => wrap.querySelector("#brDrop").classList.remove("over"));
         wrap.querySelector("#brDrop").addEventListener("drop", (e) => {
           e.preventDefault();
           wrap.querySelector("#brDrop").classList.remove("over");
           const dt = e.dataTransfer;
-          if (dt && dt.files && dt.files.length) useImage(dt.files[0]);
+          if (dt && dt.files && dt.files.length) addFiles(dt.files);
         });
         wrap.addEventListener("click", (e) => { if (e.target === wrap) close(); });
         wrap.querySelector("[data-cancel]").addEventListener("click", close);
@@ -1264,16 +1320,25 @@ async function renderView() {
           const title = (form.querySelector("#brTitle").value || "").trim();
           if (!title) { alertBox.textContent = "A title is needed."; alertBox.classList.add("show"); return; }
           const submitBtn = form.querySelector('button[type="submit"]');
-          if (imageFile) {
+          let imageUrls = [];
+          if (imageFiles.length) {
             submitBtn.disabled = true;
-            submitBtn.textContent = "Uploading image";
-            const ext = (String(imageFile.name || "image").split(".").pop() || "png").toLowerCase().replace(/[^a-z0-9]/g, "") || "png";
-            const path = `${state.workspace.id}/${c.id}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
-            const up = await db.storage.from("build-images").upload(path, imageFile, { contentType: imageFile.type || "image/png" });
+            for (let k = 0; k < imageFiles.length; k += 1) {
+              const f = imageFiles[k];
+              submitBtn.textContent = imageFiles.length === 1 ? "Uploading image" : "Uploading " + (k + 1) + " of " + imageFiles.length;
+              const ext = (String(f.name || "image").split(".").pop() || "png").toLowerCase().replace(/[^a-z0-9]/g, "") || "png";
+              const path = `${state.workspace.id}/${c.id}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+              const up = await db.storage.from("build-images").upload(path, f, { contentType: f.type || "image/png" });
+              if (up.error) {
+                submitBtn.disabled = false;
+                submitBtn.textContent = "Add request";
+                showAlert("Image " + (k + 1) + " could not be uploaded. " + up.error.message);
+                return;
+              }
+              imageUrls.push(db.storage.from("build-images").getPublicUrl(path).data.publicUrl);
+            }
             submitBtn.disabled = false;
             submitBtn.textContent = "Add request";
-            if (up.error) { showAlert("The image could not be uploaded. " + up.error.message); return; }
-            imageUrl = db.storage.from("build-images").getPublicUrl(path).data.publicUrl;
           }
           const payload = {
             workspace_id: state.workspace.id,
@@ -1286,7 +1351,7 @@ async function renderView() {
             description: (form.querySelector("#brDesc").value || "").trim() || null,
             due_date: form.querySelector("#brDue").value || null,
             assignee: form.querySelector("#brAssignee").value || null,
-            image_url: imageUrl,
+            image_url: buildImageValue(imageUrls),
           };
           const { error } = await db.from("build_items").insert(payload);
           if (error) { alertBox.textContent = error.message; alertBox.classList.add("show"); return; }
