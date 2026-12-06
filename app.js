@@ -946,7 +946,7 @@ async function renderView() {
 
     case "partners": {
       const stages = ["Not started", "Contacted", "In conversation", "Active", "Producing"];
-      const pstage = (p) => (p.stage || p.status || "Not started");
+      const pstage = (p) => { const raw = p.stage || p.status || "Not started"; if (stages.indexOf(raw) >= 0) return raw; if (/^pitched/i.test(raw)) return "Contacted"; return "Not started"; };
       const active = state.partnerStage || "All";
       const pcounts = {};
       partners.forEach((p) => { const s = pstage(p); pcounts[s] = (pcounts[s] || 0) + 1; });
