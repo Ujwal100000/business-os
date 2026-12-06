@@ -944,16 +944,41 @@ async function renderView() {
       break;
     }
 
-    case "partners":
+    case "partners": {
+      const stages = ["Not started", "Contacted", "In conversation", "Active", "Producing"];
+      const pstage = (p) => (p.stage || p.status || "Not started");
+      const active = state.partnerStage || "All";
+      const pcounts = {};
+      partners.forEach((p) => { const s = pstage(p); pcounts[s] = (pcounts[s] || 0) + 1; });
+      const plist = (active === "All" ? partners : partners.filter((p) => pstage(p) === active))
+        .slice()
+        .sort((a, b) => Number(a.priority || 9) - Number(b.priority || 9) || String(a.name).localeCompare(String(b.name)));
+      const contacted = partners.filter((p) => p.contacted_on).length;
       view.innerHTML = `<div class="grid g4">
-        ${kpi("Partners", n0(partners.length), "All types")}
-        ${kpi("Active", n0(partners.filter((p) => p.status === "Active").length), "")}
-        ${kpi("In conversation", n0(partners.filter((p) => p.status === "In conversation").length), "")}
-        ${kpi("With a link", n0(partners.filter((p) => p.url).length), "")}
+        ${kpi("Partners", n0(partners.length), "Targets and live partners")}
+        ${kpi("Contacted", n0(contacted), "First approach made")}
+        ${kpi("In conversation", n0(pcounts["In conversation"] || 0), "Replied or talking")}
+        ${kpi("Active", n0(pcounts["Active"] || 0), "Referring or working with us")}
       </div>
-      <div class="sec"><div class="sec-head"><h2>Partner list</h2><span class="mini">Per company</span></div>
-        <div class="card">${partners.length ? table(["Partner", "Type", "Status", "Contact", "Email", "Link"], partners.map((p) => `<tr><td>${esc(p.name)}</td><td class="mini">${esc(p.partner_type || "")}</td><td><span class="pill ${p.status === "Active" ? "green" : ""}">${esc(p.status || "")}</span></td><td class="mini">${esc(p.contact_name || "")}</td><td class="mini">${esc(p.email || "")}</td><td class="mini">${p.url ? `<a href="${esc(p.url)}" target="_blank" rel="noopener">open</a>` : "not entered"}</td></tr>`)) : `<div class="empty">No partners recorded for this company yet. Growers, resellers and referral partners all live here.</div>`}</div></div>`;
+      <div class="sec"><div class="sec-head"><h2>Partner list</h2><span class="mini">Click a row for why they refer, where to find them and the page to hand over</span></div>
+        <div class="tabs">${["All"].concat(stages).map((s) => `<button class="tab${s === active ? " on" : ""}" data-pstage="${esc(s)}">${esc(s)}${s === "All" ? " " + n0(partners.length) : " " + n0(pcounts[s] || 0)}</button>`).join("")}</div>
+        <div class="card">${plist.length ? table(["Partner", "Type", "Prio", "Stage", "Contacted", "Next step", ""], plist.map((p) => {
+          const st = pstage(p);
+          const cls = st === "Active" || st === "Producing" ? "green" : st === "Not started" ? "" : "amber";
+          const detail = [
+            p.why_refer ? `<div><b>Why they refer:</b> ${esc(p.why_refer)}</div>` : "",
+            p.where_find ? `<div><b>Where to find them:</b> ${esc(p.where_find)}</div>` : "",
+            p.handover_page ? `<div><b>Page to hand over:</b> ${esc(p.handover_page)}</div>` : "",
+            (p.contact_name || p.email) ? `<div><b>Contact:</b> ${esc(p.contact_name || "")} ${p.email ? esc(p.email) : ""}</div>` : "",
+            p.notes ? `<div><b>Notes:</b> ${esc(p.notes)}</div>` : "",
+          ].filter(Boolean).join("");
+          return `<tr class="prow" style="cursor:pointer"><td>${esc(p.name)}${p.serves ? `<div class="mini">${esc(p.serves)}</div>` : ""}</td><td class="mini">${esc(p.partner_type || "")}</td><td class="mini">${p.priority ? "P" + String(p.priority) : ""}</td><td><span class="pill ${cls}">${esc(st)}</span></td><td class="mini">${p.contacted_on ? esc(String(p.contacted_on).slice(0, 10)) : "not yet"}</td><td class="mini">${esc(p.next_step || "")}</td><td class="mini">${p.url ? `<a href="${esc(p.url)}" target="_blank" rel="noopener">open</a>` : ""}</td></tr>` +
+            (detail ? `<tr class="pdetail" hidden><td colspan="7" class="mini">${detail}</td></tr>` : "");
+        })) : `<div class="empty">No partners in this stage yet. Targets and live partners both live here.</div>`}</div></div>`;
+      view.querySelectorAll(".tab").forEach((el) => el.addEventListener("click", () => { state.partnerStage = el.dataset.pstage; renderView(); }));
+      view.querySelectorAll("tr.prow").forEach((row) => row.addEventListener("click", () => { const d = row.nextElementSibling; if (d && d.classList.contains("pdetail")) d.hidden = !d.hidden; }));
       break;
+    }
 
     case "connections":
       {
