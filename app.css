@@ -215,3 +215,24 @@ tr.totrow td { font-weight: 650; background: #f8fafc; border-top: 1px solid var(
 .br-strip-item img { max-height: 96px; max-width: 132px; border-radius: 8px; border: 1px solid #e3e8f0; display: block; object-fit: cover; }
 .br-strip-x { position: absolute; top: -6px; right: -6px; width: 20px; height: 20px; border-radius: 50%; border: 1px solid #dfe5ee; background: #fff; color: #7a2018; font-size: 13px; line-height: 1; cursor: pointer; padding: 0; }
 .br-strip-x:hover { background: #fdeceb; border-color: #e6b3ae; }
+
+/* Partner wave plan */
+.ptabs { display: inline-flex; background: #eef2f8; border-radius: 10px; padding: 3px; gap: 2px; margin-bottom: 16px; }
+.ptabs button { border: 0; background: none; font: inherit; font-size: 12.5px; padding: 6px 13px; border-radius: 8px; cursor: pointer; color: var(--muted); }
+.ptabs button.on { background: #fff; color: var(--navy); font-weight: 600; box-shadow: 0 1px 2px rgba(15,23,42,0.08); }
+.wavegrid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 1120px) { .wavegrid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.wavecard { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); padding: 15px 17px; cursor: pointer; text-align: left; font: inherit; box-shadow: var(--shadow); transition: border-color .15s, transform .15s; }
+.wavecard:hover { transform: translateY(-1px); border-color: #c7d3e6; }
+.wavecard.on { border-color: var(--navy); box-shadow: 0 0 0 1px var(--navy) inset, var(--shadow); }
+.wavecard .wk { font-size: 10.5px; letter-spacing: .09em; text-transform: uppercase; color: var(--muted); }
+.wavecard .wd { font-size: 12.5px; color: var(--navy); font-weight: 600; margin-top: 2px; }
+.wavecard .wn { font-size: 26px; font-weight: 650; color: var(--ink); line-height: 1.1; margin: 10px 0 1px; }
+.wavebar { height: 5px; border-radius: 3px; background: #eef2f8; margin-top: 11px; overflow: hidden; }
+.wavebar i { display: block; height: 100%; background: var(--green); }
+.brandchips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 9px; }
+.brandchips span { font-size: 10.5px; color: #475569; background: #f1f5f9; border-radius: 6px; padding: 2px 7px; }
+.mail { background: #fbfcfe; border: 1px solid var(--line); border-radius: 10px; padding: 13px 15px; }
+.mail-head { font-size: 12.5px; font-weight: 650; color: var(--navy); margin-bottom: 7px; }
+.mail-body { margin: 0; white-space: pre-wrap; font-family: inherit; font-size: 12.5px; color: #334155; line-height: 1.6; max-height: 300px; overflow: auto; }
+.mail-copy { margin-top: 11px; }

@@ -730,7 +730,12 @@ async function renderView() {
   const leads = await get("leads", { company_id: c.id });
   const tech = await get("tech_stack", { company_id: c.id });
   const plan = await get("content_plan", { company_id: c.id });
-  const partners = await get("partners", { company_id: c.id });
+  let partners = await get("partners", { company_id: c.id });
+  /* Partners are a group-wide programme: the Universal page shows every brand's
+     firms so one wave plan covers Finance, AI, Marketing, Saving, Contracts and 3iiishop. */
+  if (state.module === "partners" && c.slug === "universal") {
+    partners = await get("partners", { workspace_id: state.workspace.id });
+  }
   const channels = await get("social_channels", { company_id: c.id });
   const socialPosts = await get("social_posts", { company_id: c.id });
   const team = await get("team_members", { workspace_id: state.workspace.id });
@@ -945,38 +950,105 @@ async function renderView() {
     }
 
     case "partners": {
-      const stages = ["Not started", "Contacted", "In conversation", "Active", "Producing"];
+      const stages = ["Queued", "Contacted", "In conversation", "Active", "Producing", "Needs email", "Not started"];
       const pstage = (p) => { const raw = p.stage || p.status || "Not started"; if (stages.indexOf(raw) >= 0) return raw; if (/^pitched/i.test(raw)) return "Contacted"; return "Not started"; };
-      const active = state.partnerStage || "All";
-      const pcounts = {};
-      partners.forEach((p) => { const s = pstage(p); pcounts[s] = (pcounts[s] || 0) + 1; });
-      const plist = (active === "All" ? partners : partners.filter((p) => pstage(p) === active))
-        .slice()
-        .sort((a, b) => Number(a.priority || 9) - Number(b.priority || 9) || String(a.name).localeCompare(String(b.name)));
+      const cname = {};
+      state.companies.forEach((x) => { cname[x.id] = x.name; });
+      const tab = state.partnerTab || "waves";
       const contacted = partners.filter((p) => p.contacted_on).length;
-      view.innerHTML = `<div class="grid g4">
-        ${kpi("Partners", n0(partners.length), "Targets and live partners")}
-        ${kpi("Contacted", n0(contacted), "First approach made")}
-        ${kpi("In conversation", n0(pcounts["In conversation"] || 0), "Replied or talking")}
-        ${kpi("Active", n0(pcounts["Active"] || 0), "Referring or working with us")}
+      const replied = partners.filter((p) => ["In conversation", "Active", "Producing"].indexOf(pstage(p)) >= 0).length;
+      const queued = partners.filter((p) => p.wave && p.email);
+      const missing = partners.filter((p) => !p.email).length;
+      const fmt = (d) => { if (!d) return "date not set"; const dt = new Date(String(d).slice(0, 10) + "T12:00:00"); return dt.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" }); };
+      const today = new Date(); today.setHours(0, 0, 0, 0);
+      const isPast = (p) => p.send_on && new Date(String(p.send_on).slice(0, 10) + "T00:00:00") < today;
+      const waves = {};
+      queued.forEach((p) => { const w = Number(p.wave) || 0; waves[w] = waves[w] || { n: w, date: p.send_on, items: [] }; waves[w].items.push(p); });
+      const waveList = Object.values(waves).sort((a, b) => a.n - b.n);
+      const brandChips = (items) => {
+        const seen = {};
+        items.forEach((p) => { const k = cname[p.company_id] || "Unassigned"; seen[k] = (seen[k] || 0) + 1; });
+        return `<div class="brandchips">${Object.keys(seen).sort().map((k) => `<span>${esc(k)} ${seen[k]}</span>`).join("")}</div>`;
+      };
+      const waveCard = (w) => {
+        const done = w.items.filter((p) => isPast(p) || p.contacted_on).length;
+        const pct = Math.round((done / Math.max(1, w.items.length)) * 100);
+        const on = String(state.partnerWave || "") === String(w.n);
+        return `<button class="wavecard${on ? " on" : ""}" type="button" data-wave="${w.n}">
+          <div class="wk">Wave ${w.n}</div><div class="wd">${esc(fmt(w.date))}</div>
+          <div class="wn">${n0(w.items.length)}</div><div class="mini">${done ? done + " sent" : "queued"}</div>
+          <div class="wavebar"><i style="width:${pct}%"></i></div>${brandChips(w.items)}</button>`;
+      };
+      const mailRow = (p) => {
+        const body = p.outreach_email || "";
+        const id = "m" + String(p.id || p.name).replace(/[^a-zA-Z0-9]/g, "");
+        const st = pstage(p);
+        const cls = st === "Active" || st === "Producing" ? "green" : st === "Queued" ? "" : "amber";
+        const head = `<tr class="prow" style="cursor:pointer"><td><b>${esc(p.name)}</b><div class="mini">${esc(p.contact_name || "")}${p.email ? " &middot; " + esc(p.email) : ""}</div></td>
+          <td class="mini">${esc(cname[p.company_id] || "")}</td><td class="mini">${esc(p.partner_type || "")}</td>
+          <td class="mini">${p.priority ? "Tier " + String(p.priority) : ""}</td>
+          <td class="mini">${esc(fmt(p.send_on))}</td><td><span class="pill ${cls}">${esc(st)}</span></td></tr>`;
+        const detail = body ? `<tr class="pdetail" hidden><td colspan="6"><div class="mail"><div class="mail-head">${esc(p.outreach_subject || "")}</div><pre class="mail-body">${esc(body)}</pre><button class="btn btn-ghost btn-sm mail-copy" type="button" data-for="${id}">Copy email</button><textarea id="${id}" hidden>${esc(body)}</textarea></div></td></tr>` : "";
+        return head + detail;
+      };
+
+      if (tab === "list") {
+        const active = state.partnerStage || "All";
+        const pcounts = {};
+        partners.forEach((p) => { const s = pstage(p); pcounts[s] = (pcounts[s] || 0) + 1; });
+        const plist = (active === "All" ? partners : partners.filter((p) => pstage(p) === active))
+          .slice().sort((a, b) => Number(a.priority || 9) - Number(b.priority || 9) || String(a.name).localeCompare(String(b.name)));
+        view.innerHTML = `<div class="ptabs"><button data-ptab="waves" type="button">Wave plan</button><button class="on" data-ptab="list" type="button">Partner list</button></div>
+        <div class="grid g4">${kpi("Partners", n0(partners.length), "Every brand in the workspace")}${kpi("Contacted", n0(contacted), "First approach made")}${kpi("In conversation", n0(replied), "Replied or talking")}${kpi("Need an email", n0(missing), "No work address yet")}</div>
+        <div class="sec"><div class="sec-head"><h2>Partner list</h2><span class="mini">Click a row for why they refer, where to find them and the page to hand over</span></div>
+          <div class="tabs">${["All"].concat(stages).map((s) => `<button class="tab${s === active ? " on" : ""}" data-pstage="${esc(s)}">${esc(s)}${s === "All" ? " " + n0(partners.length) : " " + n0(pcounts[s] || 0)}</button>`).join("")}</div>
+          <div class="card">${plist.length ? table(["Partner", "Brand", "Type", "Prio", "Stage", "Contacted", "Next step"], plist.map((p) => {
+            const st = pstage(p);
+            const cls = st === "Active" || st === "Producing" ? "green" : st === "Queued" ? "" : "amber";
+            const detail = [
+              p.serves ? `<div><b>Who they serve:</b> ${esc(p.serves)}</div>` : "",
+              p.why_refer ? `<div><b>Why they refer:</b> ${esc(p.why_refer)}</div>` : "",
+              p.where_find ? `<div><b>Where to find them:</b> ${esc(p.where_find)}</div>` : "",
+              p.handover_page ? `<div><b>Page to hand over:</b> ${esc(p.handover_page)}</div>` : "",
+              (p.contact_name || p.email) ? `<div><b>Contact:</b> ${esc(p.contact_name || "")} ${p.email ? esc(p.email) : ""}</div>` : "",
+              p.notes ? `<div><b>Notes:</b> ${esc(p.notes)}</div>` : "",
+            ].filter(Boolean).join("");
+            return `<tr class="prow" style="cursor:pointer"><td>${esc(p.name)}</td><td class="mini">${esc(cname[p.company_id] || "")}</td><td class="mini">${esc(p.partner_type || "")}</td><td class="mini">${p.priority ? "P" + String(p.priority) : ""}</td><td><span class="pill ${cls}">${esc(st)}</span></td><td class="mini">${p.contacted_on ? esc(String(p.contacted_on).slice(0, 10)) : "not yet"}</td><td class="mini">${esc(p.next_step || "")}</td></tr>` + (detail ? `<tr class="pdetail" hidden><td colspan="7" class="mini">${detail}</td></tr>` : "");
+          })) : `<div class="empty">No partners in this stage yet.</div>`}</div></div>`;
+        view.querySelectorAll("[data-ptab]").forEach((el) => el.addEventListener("click", () => { state.partnerTab = el.dataset.ptab; renderView(); }));
+        view.querySelectorAll(".tab").forEach((el) => el.addEventListener("click", () => { state.partnerStage = el.dataset.pstage; renderView(); }));
+        view.querySelectorAll("tr.prow").forEach((row) => row.addEventListener("click", () => { const d = row.nextElementSibling; if (d && d.classList.contains("pdetail")) d.hidden = !d.hidden; }));
+        break;
+      }
+
+      const sel = state.partnerWave || "all";
+      const shown = (sel === "all" ? queued : queued.filter((p) => String(p.wave) === String(sel)))
+        .slice().sort((a, b) => Number(a.wave || 9) - Number(b.wave || 9) || Number(a.priority || 9) - Number(b.priority || 9) || String(a.name).localeCompare(String(b.name)));
+      const thisWeek = queued.filter((p) => !isPast(p) && !p.contacted_on).length;
+      view.innerHTML = `<div class="ptabs"><button class="on" data-ptab="waves" type="button">Wave plan</button><button data-ptab="list" type="button">Partner list</button></div>
+      <div class="grid g4">
+        ${kpi("Firms in play", n0(partners.length), "Across every brand")}
+        ${kpi("Queued to send", n0(queued.length), "Written, addressed, scheduled")}
+        ${kpi("Still to go out", n0(thisWeek), "From today forward")}
+        ${kpi("In conversation", n0(replied), "Replied or talking")}
       </div>
-      <div class="sec"><div class="sec-head"><h2>Partner list</h2><span class="mini">Click a row for why they refer, where to find them and the page to hand over</span></div>
-        <div class="tabs">${["All"].concat(stages).map((s) => `<button class="tab${s === active ? " on" : ""}" data-pstage="${esc(s)}">${esc(s)}${s === "All" ? " " + n0(partners.length) : " " + n0(pcounts[s] || 0)}</button>`).join("")}</div>
-        <div class="card">${plist.length ? table(["Partner", "Type", "Prio", "Stage", "Contacted", "Next step", ""], plist.map((p) => {
-          const st = pstage(p);
-          const cls = st === "Active" || st === "Producing" ? "green" : st === "Not started" ? "" : "amber";
-          const detail = [
-            p.why_refer ? `<div><b>Why they refer:</b> ${esc(p.why_refer)}</div>` : "",
-            p.where_find ? `<div><b>Where to find them:</b> ${esc(p.where_find)}</div>` : "",
-            p.handover_page ? `<div><b>Page to hand over:</b> ${esc(p.handover_page)}</div>` : "",
-            (p.contact_name || p.email) ? `<div><b>Contact:</b> ${esc(p.contact_name || "")} ${p.email ? esc(p.email) : ""}</div>` : "",
-            p.notes ? `<div><b>Notes:</b> ${esc(p.notes)}</div>` : "",
-          ].filter(Boolean).join("");
-          return `<tr class="prow" style="cursor:pointer"><td>${esc(p.name)}${p.serves ? `<div class="mini">${esc(p.serves)}</div>` : ""}</td><td class="mini">${esc(p.partner_type || "")}</td><td class="mini">${p.priority ? "P" + String(p.priority) : ""}</td><td><span class="pill ${cls}">${esc(st)}</span></td><td class="mini">${p.contacted_on ? esc(String(p.contacted_on).slice(0, 10)) : "not yet"}</td><td class="mini">${esc(p.next_step || "")}</td><td class="mini">${p.url ? `<a href="${esc(p.url)}" target="_blank" rel="noopener">open</a>` : ""}</td></tr>` +
-            (detail ? `<tr class="pdetail" hidden><td colspan="7" class="mini">${detail}</td></tr>` : "");
-        })) : `<div class="empty">No partners in this stage yet. Targets and live partners both live here.</div>`}</div></div>`;
-      view.querySelectorAll(".tab").forEach((el) => el.addEventListener("click", () => { state.partnerStage = el.dataset.pstage; renderView(); }));
+      <div class="sec"><div class="sec-head"><h2>Send waves</h2><span class="mini">One per 90 seconds, from clientsuccess@agiele.com. Click a wave to filter the list.</span></div>
+        <div class="wavegrid">${waveList.map(waveCard).join("")}</div>
+        <div class="stat-sub" style="margin-top:10px">${n0(missing)} firms cannot be mailed yet because they have no work address. They sit in the partner list at Needs email. Anyone who replies moves to Contacted, then In conversation, and stops receiving the sequence.</div>
+      </div>
+      <div class="sec"><div class="sec-head"><h2>${sel === "all" ? "Everything queued" : "Wave " + esc(String(sel))}</h2><span class="mini">Click a row to read the email before it goes</span></div>
+        <div class="card">${shown.length ? table(["Firm", "Brand", "Role", "Tier", "Send date", "Stage"], shown.map(mailRow)) : `<div class="empty">Nothing queued here yet.</div>`}</div></div>`;
+      view.querySelectorAll("[data-ptab]").forEach((el) => el.addEventListener("click", () => { state.partnerTab = el.dataset.ptab; renderView(); }));
+      view.querySelectorAll("[data-wave]").forEach((el) => el.addEventListener("click", () => {
+        state.partnerWave = String(state.partnerWave) === String(el.dataset.wave) ? "all" : el.dataset.wave;
+        renderView();
+      }));
       view.querySelectorAll("tr.prow").forEach((row) => row.addEventListener("click", () => { const d = row.nextElementSibling; if (d && d.classList.contains("pdetail")) d.hidden = !d.hidden; }));
+      view.querySelectorAll(".mail-copy").forEach((b) => b.addEventListener("click", async (ev) => {
+        ev.stopPropagation();
+        const ta = document.getElementById(b.dataset.for);
+        try { await navigator.clipboard.writeText(ta.value); toast("Email copied"); } catch (e) { ta.hidden = false; ta.select(); }
+      }));
       break;
     }
 
