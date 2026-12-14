@@ -135,3 +135,30 @@ create index if not exists search_metrics_company on search_metrics(company_id, 
 create index if not exists ga_metrics_company on ga_metrics(company_id, month);
 create index if not exists keywords_company on keywords(company_id, impressions desc);
 create index if not exists leads_company on leads(company_id, source);
+
+/* Forms: inbound website request forms and, later, forms we submit on a
+   company's behalf. Same company scoping and RLS as every other table. */
+create table if not exists forms (
+  id uuid primary key default gen_random_uuid(),
+  workspace_id uuid not null,
+  company_id uuid not null,
+  business text,
+  website text,
+  contact_name text,
+  email text,
+  phone text,
+  service text,
+  form_name text,
+  form_url text,
+  direction text not null default 'inbound',
+  status text not null default 'New',
+  message text,
+  notes text,
+  submitted_on date,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+alter table forms enable row level security;
+drop policy if exists forms_member on forms;
+create policy forms_member on forms for all using (is_member(workspace_id)) with check (is_member(workspace_id));
+create index if not exists forms_company on forms(company_id, created_at desc);
