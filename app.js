@@ -19,6 +19,7 @@ const MODULES = [
   { key: "clients", label: "Clients" },
   { key: "sales", label: "Sales", sub: [
     { key: "pipeline", label: "Prospect Pipeline" },
+    { key: "forms", label: "Forms" },
     { key: "partners", label: "Partners" },
   ] },
   { key: "finance", label: "Finance" },
@@ -43,7 +44,15 @@ const NAV_ITEMS = MODULES.concat(SUB_ITEMS);
 /* One ordered stage list shared by Sales, Prospect Pipeline and Blog Plan,
    so an empty stage still shows up and the count never hides a gap. */
 const LEAD_STAGES = ["Sourced", "Qualified", "Contacted", "Offer Made", "In Negotiation", "Won", "Nurture", "Lost"];
-const CONTENT_STAGES = ["Ideated", "Drafting", "In review", "Scheduled", "Published", "Indexed", "Ranking"];
+/* Leads arrive two ways: the outbound prospect list and the website's own
+   organic form. Both belong in the pipeline; the source pill keeps them apart. */
+const isLead = (l) => l.source === "pipeline" || l.source === "seo";
+const leadSourceLabel = (l) => (l.source === "seo" ? "SEO" : "Outbound");
+const CONTENT_STAGES = ["Ideated", "Drafting", "In review", "Published", "Indexed", "Ranking"];
+
+/* Forms arrive off the websites and, later, leave as submissions we fill in for
+   a company. Both live in one list so nothing sits in an inbox unread. */
+const FORM_STAGES = ["New", "Reviewing", "Submitted", "Closed", "Spam"];
 
 /* Build board columns, in the order work actually travels. */
 const BUILD_STAGES = [
@@ -265,24 +274,6 @@ function bars(rows, valueFn, labelFn) {
   return `<div class="chart">${cols}</div>`;
 }
 
-function buildImages(v) {
-  if (!v) return [];
-  const s = String(v).trim();
-  if (s.charAt(0) === "[") {
-    try {
-      const a = JSON.parse(s);
-      return Array.isArray(a) ? a.filter((x) => typeof x === "string" && x) : [];
-    } catch (e) { return [s]; }
-  }
-  return [s];
-}
-
-function buildImageValue(list) {
-  const clean = (Array.isArray(list) ? list : []).filter(Boolean);
-  if (!clean.length) return null;
-  return clean.length === 1 ? clean[0] : JSON.stringify(clean);
-}
-
 function table(headers, rows, numericFrom) {
   if (!rows.length) return "";
   return `<table class="tbl"><thead><tr>${headers
@@ -368,7 +359,6 @@ const METRICS = [
   { key: "blog_live", label: "Blog posts live", group: "content", route: "blog-plan", source: "Site sitemap" },
   { key: "blog_published", label: "Posts marked published", group: "content", route: "blog-plan", source: "Blog Plan board" },
   { key: "blog_flight", label: "Posts in flight", group: "content", route: "blog-plan", source: "Blog Plan board" },
-  { key: "blog_scheduled", label: "Blog posts scheduled", group: "content", route: "blog-plan", source: "Blog Plan board, stage Scheduled" },
   { key: "sessions", label: "Sessions, last month", group: "growth", route: "analytics", source: "Google Analytics 4" },
   { key: "followers", label: "Social followers", group: "growth", route: "social", source: "Instagram and Facebook" },
   { key: "posts30", label: "Social posts, 30 days", group: "content", route: "social", source: "Instagram and Facebook" },
@@ -418,7 +408,7 @@ function metricValues(c, data) {
   const clk90 = sum(recent, (r) => r.clicks);
   const posRows = recent.filter((r) => r.avg_position);
   const posAvg = posRows.length ? sum(posRows, (r) => r.avg_position) / posRows.length : null;
-  const pipeline = leads.filter((l) => l.source === "pipeline");
+  const pipeline = leads.filter(isLead);
   const qualified = pipeline.filter((l) => l.stage === "Qualified").length;
   const activeClients = clients.filter((x) => x.status === "active");
   const clientMrr = sum(activeClients, (x) => x.mrr);
@@ -452,8 +442,7 @@ function metricValues(c, data) {
   const indexedN = pidx.filter((p) => p.indexed).length;
   const blogLive = pidx.filter((p) => p.is_blog).length;
   const published = plan.filter((p) => ["Published", "Indexed", "Ranking"].indexOf(p.stage) >= 0).length;
-  const scheduled = plan.filter((p) => p.stage === "Scheduled").length;
-  const flight = Math.max(0, plan.length - published - scheduled);
+  const flight = Math.max(0, plan.length - published);
   const gaLast = ga.length ? ga[ga.length - 1] : null;
   const followers = sum(channels, (x) => x.followers);
   const cutoff = Date.now() - 30 * 864e5;
@@ -487,7 +476,6 @@ function metricValues(c, data) {
   v.blog_live = totalPages ? { value: n0(blogLive), sub: "Posts live on the site" } : { value: notThere("no site"), sub: site };
   v.blog_published = { value: n0(published), sub: plan.length ? "of " + n0(plan.length) + " on the plan" : "Blog Plan is empty" };
   v.blog_flight = { value: n0(flight), sub: "Ideated, drafting or in review" };
-  v.blog_scheduled = { value: n0(scheduled), sub: scheduled ? "Written, waiting for its release date" : "Nothing queued for release" };
   v.sessions = { value: gaLast ? n0(gaLast.sessions) : notThere("not measured"), sub: gaLast ? monthLabel(String(gaLast.month).slice(0, 7)) : "GA4 has no data for this property" };
   v.followers = { value: n0(followers), sub: channels.length ? channels.length + " channel" + (channels.length === 1 ? "" : "s") : "No channels recorded" };
   v.posts30 = { value: n0(posts30), sub: "Published in the last 30 days" };
@@ -525,21 +513,19 @@ async function overviewPortfolio() {
     get("page_index", { workspace_id: ws }),
     get("metric_values", { workspace_id: ws }),
   ]);
-  const plan = await get("content_plan", { workspace_id: ws });
   const thisMonth = new Date().toISOString().slice(0, 7);
   const num = (x) => Number(x || 0);
   const rows = state.companies.map((co) => {
     const s = search.filter((r) => r.company_id === co.id).slice(-3);
     const imp = s.reduce((a, r) => a + num(r.impressions), 0);
     const gl = ga.filter((r) => r.company_id === co.id).slice(-1)[0];
-    const lds = leads.filter((l) => l.company_id === co.id && l.source === "pipeline");
+    const lds = leads.filter((l) => l.company_id === co.id && isLead(l));
     const contacted = lds.filter((l) => l.contacted_on).length;
     const cl = clients.filter((x) => x.company_id === co.id && x.status === "active");
     const entered = mvals.filter((m) => m.company_id === co.id && m.metric_key === "mrr").slice(-1)[0];
     const mrr = cl.reduce((a, x) => a + num(x.mrr), 0) || (entered ? num(entered.value) : 0);
     const pages = pidx.filter((p) => p.company_id === co.id);
     const idx = pages.filter((p) => p.indexed).length;
-    const sched = plan.filter((p) => p.company_id === co.id && p.stage === "Scheduled").length;
     return {
       id: co.id,
       name: co.name,
@@ -550,7 +536,6 @@ async function overviewPortfolio() {
       idx,
       notIdx: pages.length - idx,
       blogs: pages.filter((p) => p.is_blog).length,
-      scheduled: sched,
       imp,
       sessions: gl ? num(gl.sessions) : null,
       pages: pages.length,
@@ -567,11 +552,10 @@ function portfolioTable(rows) {
     idx: a.idx + r.idx,
     notIdx: a.notIdx + r.notIdx,
     blogs: a.blogs + r.blogs,
-    scheduled: a.scheduled + r.scheduled,
     imp: a.imp + r.imp,
     sessions: a.sessions + (r.sessions || 0),
     pages: a.pages + r.pages,
-  }), { mrr: 0, contacted: 0, pipeline: 0, idx: 0, notIdx: 0, blogs: 0, scheduled: 0, imp: 0, sessions: 0, pages: 0 });
+  }), { mrr: 0, contacted: 0, pipeline: 0, idx: 0, notIdx: 0, blogs: 0, imp: 0, sessions: 0, pages: 0 });
   const body = rows.map((r) => `<tr>
     <td><a href="#/${esc(r.slug)}/overview">${esc(r.name)}</a></td>
     <td class="num">${r.mrr ? money(r.mrr) : `<span class="muted-sm">not entered</span>`}</td>
@@ -580,12 +564,11 @@ function portfolioTable(rows) {
     <td class="num">${r.pages ? n0(r.idx) : `<span class="muted-sm">no site</span>`}</td>
     <td class="num">${r.pages ? n0(r.notIdx) : `<span class="muted-sm">no site</span>`}</td>
     <td class="num">${r.pages ? n0(r.blogs) : `<span class="muted-sm">no site</span>`}</td>
-    <td class="num">${r.scheduled ? n0(r.scheduled) : `<span class="muted-sm">none queued</span>`}</td>
     <td class="num">${n0(r.imp)}</td>
     <td class="num">${r.sessions == null ? `<span class="muted-sm">not measured</span>` : n0(r.sessions)}</td>
   </tr>`);
-  body.push(`<tr class="totrow"><td>All companies</td><td class="num">${tot.mrr ? money(tot.mrr) : `<span class="muted-sm">not entered</span>`}</td><td class="num">${n0(tot.contacted)}</td><td class="num">${n0(tot.pipeline)}</td><td class="num">${n0(tot.idx)}</td><td class="num">${n0(tot.notIdx)}</td><td class="num">${n0(tot.blogs)}</td><td class="num">${n0(tot.scheduled)}</td><td class="num">${n0(tot.imp)}</td><td class="num">${n0(tot.sessions)}</td></tr>`);
-  return table(["Company", "MRR", "Contacted (all time)", "Pipeline", "Indexed", "Not indexed", "Blog posts", "Blog scheduled", "Impr. 3 mo", "Sessions"], body, 1);
+  body.push(`<tr class="totrow"><td>All companies</td><td class="num">${tot.mrr ? money(tot.mrr) : `<span class="muted-sm">not entered</span>`}</td><td class="num">${n0(tot.contacted)}</td><td class="num">${n0(tot.pipeline)}</td><td class="num">${n0(tot.idx)}</td><td class="num">${n0(tot.notIdx)}</td><td class="num">${n0(tot.blogs)}</td><td class="num">${n0(tot.imp)}</td><td class="num">${n0(tot.sessions)}</td></tr>`);
+  return table(["Company", "MRR", "Contacted (all time)", "Pipeline", "Indexed", "Not indexed", "Blog posts", "Impr. 3 mo", "Sessions"], body, 1);
 }
 
 async function renderOverview(c) {
@@ -730,12 +713,8 @@ async function renderView() {
   const leads = await get("leads", { company_id: c.id });
   const tech = await get("tech_stack", { company_id: c.id });
   const plan = await get("content_plan", { company_id: c.id });
-  let partners = await get("partners", { company_id: c.id });
-  /* Partners are a group-wide programme: the Universal page shows every brand's
-     firms so one wave plan covers Finance, AI, Marketing, Saving, Contracts and 3iiishop. */
-  if (state.module === "partners" && c.slug === "universal") {
-    partners = await get("partners", { workspace_id: state.workspace.id });
-  }
+  const partners = await get("partners", { company_id: c.id });
+  const forms = await get("forms", { company_id: c.id }, { column: "created_at", asc: false });
   const channels = await get("social_channels", { company_id: c.id });
   const socialPosts = await get("social_posts", { company_id: c.id });
   const team = await get("team_members", { workspace_id: state.workspace.id });
@@ -749,7 +728,7 @@ async function renderView() {
   const clk90 = recent.reduce((s, r) => s + Number(r.clicks || 0), 0);
   const posAvg = recent.length ? recent.reduce((s, r) => s + Number(r.avg_position || 0), 0) / recent.filter((r) => r.avg_position).length || null : null;
   const gaRecent = ga[ga.length - 1];
-  const pipeline = leads.filter((l) => l.source === "pipeline");
+  const pipeline = leads.filter(isLead);
   const qualified = pipeline.filter((l) => l.stage === "Qualified").length;
   const mrr = clients.filter((x) => x.status === "active").reduce((s, x) => s + Number(x.mrr || 0), 0);
   const kwSorted = keywords.slice().sort((a, b) => Number(b.impressions) - Number(a.impressions));
@@ -916,13 +895,13 @@ async function renderView() {
          drift apart. Hidden when no list is linked. */
       const src = c.prospect_url ? `<div class="card" style="margin-bottom:12px"><div class="mini">Source list</div><div style="margin-top:6px"><a href="${esc(c.prospect_url)}" target="_blank" rel="noopener">Open the prospect sheet</a></div>${c.prospect_note ? `<div class="mini" style="margin-top:6px">${esc(c.prospect_note)}</div>` : ""}</div>` : "";
       view.innerHTML = `<div class="grid g4">
-        ${kpi("Contacts", n0(pipeline.length), "Outbound list for " + c.name)}
+        ${kpi("Contacts", n0(pipeline.length), "Outbound and SEO leads for " + c.name)}
         ${kpi("Working stages", n0(stages.filter((s) => stageCounts[s]).length), "Stages with contacts")}
         ${kpi("With email", n0(pipeline.filter((l) => l.email).length), "")}
         ${kpi("With phone", n0(pipeline.filter((l) => l.phone).length), "")}
       </div>
       ${src}<div class="sec"><div class="tabs">${["All"].concat(stages).map((s) => `<button class="tab${s === active ? " on" : ""}" data-stage="${esc(s)}">${esc(s)}${s === "All" ? " " + n0(pipeline.length) : " " + n0(stageCounts[s] || 0)}</button>`).join("")}</div>
-        <div class="card">${list.length ? table(["Company", "Domain", "Contact", "Email", "Stage"], list.slice(0, 300).map((l) => `<tr><td>${esc(l.name)}</td><td class="mini">${esc(l.company || "")}</td><td>${esc(l.contact_name || l.next_action || "")}${l.title ? `<div class="mini">${esc(l.title)}</div>` : ""}</td><td class="mini">${esc(l.email || "")}</td><td><span class="pill">${esc(l.stage || "")}</span></td></tr>`)) : `<div class="empty">Nothing in this stage.</div>`}
+        <div class="card">${list.length ? table(["Company", "Domain", "Contact", "Email", "Stage", "Source"], list.slice(0, 300).map((l) => `<tr><td>${esc(l.name)}</td><td class="mini">${esc(l.company || "")}</td><td>${esc(l.contact_name || l.next_action || "")}${l.title ? `<div class="mini">${esc(l.title)}</div>` : ""}</td><td class="mini">${esc(l.email || "")}</td><td><span class="pill">${esc(l.stage || "")}</span></td><td class="mini">${esc(leadSourceLabel(l))}</td></tr>`)) : `<div class="empty">Nothing in this stage.</div>`}
         ${list.length > 300 ? `<div class="mini" style="margin-top:10px">Showing the first 300 of ${n0(list.length)}.</div>` : ""}</div></div>`;
       view.querySelectorAll(".tab").forEach((el) => el.addEventListener("click", () => { state.pipelineStage = el.dataset.stage; renderView(); }));
       break;
@@ -935,122 +914,70 @@ async function renderView() {
       const list = active === "All" ? plan : plan.filter((p) => (p.stage || "Ideated") === active);
       const order = (p) => { const i = CONTENT_STAGES.indexOf(p.stage || "Ideated"); return i < 0 ? 99 : i; };
       const sorted = list.slice().sort((a, b) => order(a) - order(b) || String(a.title).localeCompare(String(b.title)));
-      view.innerHTML = `<div class="grid g5">
+      view.innerHTML = `<div class="grid g4">
         ${kpi("Pieces planned", n0(plan.length), "All stages")}
         ${kpi("In progress", n0((counts["Ideated"] || 0) + (counts["Drafting"] || 0) + (counts["In review"] || 0)), "Ideated, drafting, in review")}
-        ${kpi("Scheduled", n0(counts["Scheduled"] || 0), "Written, waiting for its release date")}
         ${kpi("Published", n0((counts["Published"] || 0) + (counts["Indexed"] || 0) + (counts["Ranking"] || 0)), "Live on the site")}
         ${kpi("Ranking", n0(counts["Ranking"] || 0), "Position 20 or better in Search Console")}
       </div>
       <div class="sec"><div class="tabs">${["All"].concat(CONTENT_STAGES).map((s) => `<button class="tab${s === active ? " on" : ""}" data-stage="${esc(s)}">${esc(s)}${s === "All" ? " " + n0(plan.length) : " " + n0(counts[s] || 0)}</button>`).join("")}</div>
-        <div class="card">${sorted.length ? table(["Title", "Target query", "Cluster", "Stage", "Owner", "URL"], sorted.map((p) => `<tr><td>${p.url ? `<a href="${esc(p.url)}" target="_blank" rel="noopener">${esc(p.title)}</a>` : esc(p.title)}</td><td class="mini">${esc(p.target_query || "not set")}</td><td class="mini">${esc(p.cluster || "")}</td><td><span class="pill ${p.stage === "Ranking" ? "green" : p.stage === "Published" || p.stage === "Indexed" ? "" : "amber"}">${esc(p.stage || "")}</span></td><td class="mini">${esc(p.owner || "")}</td><td class="mini">${p.url ? `<a href="${esc(p.url)}" target="_blank" rel="noopener">open</a>` : p.stage === "Scheduled" ? "not live yet" : "not published"}</td></tr>`), 4) : `<div class="empty">No blog pieces in this stage yet.</div>`}</div>
-        <div class="stat-sub">Stages: ${CONTENT_STAGES.join(", ")}. Scheduled means written and waiting for its release date, so Search Console cannot see it yet. Published means live, Indexed means Search Console is showing it, Ranking means it holds position 20 or better.</div></div>`;
+        <div class="card">${sorted.length ? table(["Title", "Target query", "Cluster", "Stage", "Owner", "URL"], sorted.map((p) => `<tr><td>${p.url ? `<a href="${esc(p.url)}" target="_blank" rel="noopener">${esc(p.title)}</a>` : esc(p.title)}</td><td class="mini">${esc(p.target_query || "not set")}</td><td class="mini">${esc(p.cluster || "")}</td><td><span class="pill ${p.stage === "Ranking" ? "green" : p.stage === "Published" || p.stage === "Indexed" ? "" : "amber"}">${esc(p.stage || "")}</span></td><td class="mini">${esc(p.owner || "")}</td><td class="mini">${p.url ? `<a href="${esc(p.url)}" target="_blank" rel="noopener">open</a>` : "not published"}</td></tr>`), 4) : `<div class="empty">No blog pieces in this stage yet.</div>`}</div>
+        <div class="stat-sub">Stages: ${CONTENT_STAGES.join(", ")}. Published means live, Indexed means Search Console is showing it, Ranking means it holds position 20 or better.</div></div>`;
       view.querySelectorAll(".tab").forEach((el) => el.addEventListener("click", () => { state.planStage = el.dataset.stage; renderView(); }));
       break;
     }
 
-    case "partners": {
-      const stages = ["Queued", "Contacted", "In conversation", "Active", "Producing", "Needs email", "Not started"];
-      const pstage = (p) => { const raw = p.stage || p.status || "Not started"; if (stages.indexOf(raw) >= 0) return raw; if (/^pitched/i.test(raw)) return "Contacted"; return "Not started"; };
-      const cname = {};
-      state.companies.forEach((x) => { cname[x.id] = x.name; });
-      const tab = state.partnerTab || "waves";
-      const contacted = partners.filter((p) => p.contacted_on).length;
-      const replied = partners.filter((p) => ["In conversation", "Active", "Producing"].indexOf(pstage(p)) >= 0).length;
-      const queued = partners.filter((p) => p.wave && p.email);
-      const missing = partners.filter((p) => !p.email).length;
-      const fmt = (d) => { if (!d) return "date not set"; const dt = new Date(String(d).slice(0, 10) + "T12:00:00"); return dt.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" }); };
-      const today = new Date(); today.setHours(0, 0, 0, 0);
-      const isPast = (p) => p.send_on && new Date(String(p.send_on).slice(0, 10) + "T00:00:00") < today;
-      const waves = {};
-      queued.forEach((p) => { const w = Number(p.wave) || 0; waves[w] = waves[w] || { n: w, date: p.send_on, items: [] }; waves[w].items.push(p); });
-      const waveList = Object.values(waves).sort((a, b) => a.n - b.n);
-      const brandChips = (items) => {
-        const seen = {};
-        items.forEach((p) => { const k = cname[p.company_id] || "Unassigned"; seen[k] = (seen[k] || 0) + 1; });
-        return `<div class="brandchips">${Object.keys(seen).sort().map((k) => `<span>${esc(k)} ${seen[k]}</span>`).join("")}</div>`;
-      };
-      const waveCard = (w) => {
-        const done = w.items.filter((p) => isPast(p) || p.contacted_on).length;
-        const pct = Math.round((done / Math.max(1, w.items.length)) * 100);
-        const on = String(state.partnerWave || "") === String(w.n);
-        return `<button class="wavecard${on ? " on" : ""}" type="button" data-wave="${w.n}">
-          <div class="wk">Wave ${w.n}</div><div class="wd">${esc(fmt(w.date))}</div>
-          <div class="wn">${n0(w.items.length)}</div><div class="mini">${done ? done + " sent" : "queued"}</div>
-          <div class="wavebar"><i style="width:${pct}%"></i></div>${brandChips(w.items)}</button>`;
-      };
-      const mailRow = (p) => {
-        const body = p.outreach_email || "";
-        const id = "m" + String(p.id || p.name).replace(/[^a-zA-Z0-9]/g, "");
-        const st = pstage(p);
-        const cls = st === "Active" || st === "Producing" ? "green" : st === "Queued" ? "" : "amber";
-        const head = `<tr class="prow" style="cursor:pointer"><td><b>${esc(p.name)}</b><div class="mini">${esc(p.contact_name || "")}${p.email ? " &middot; " + esc(p.email) : ""}</div></td>
-          <td class="mini">${esc(cname[p.company_id] || "")}</td><td class="mini">${esc(p.partner_type || "")}</td>
-          <td class="mini">${p.priority ? "Tier " + String(p.priority) : ""}</td>
-          <td class="mini">${esc(fmt(p.send_on))}</td><td><span class="pill ${cls}">${esc(st)}</span></td></tr>`;
-        const detail = body ? `<tr class="pdetail" hidden><td colspan="6"><div class="mail"><div class="mail-head">${esc(p.outreach_subject || "")}</div><pre class="mail-body">${esc(body)}</pre><button class="btn btn-ghost btn-sm mail-copy" type="button" data-for="${id}">Copy email</button><textarea id="${id}" hidden>${esc(body)}</textarea></div></td></tr>` : "";
-        return head + detail;
-      };
-
-      if (tab === "list") {
-        const active = state.partnerStage || "All";
-        const pcounts = {};
-        partners.forEach((p) => { const s = pstage(p); pcounts[s] = (pcounts[s] || 0) + 1; });
-        const plist = (active === "All" ? partners : partners.filter((p) => pstage(p) === active))
-          .slice().sort((a, b) => Number(a.priority || 9) - Number(b.priority || 9) || String(a.name).localeCompare(String(b.name)));
-        view.innerHTML = `<div class="ptabs"><button data-ptab="waves" type="button">Wave plan</button><button class="on" data-ptab="list" type="button">Partner list</button></div>
-        <div class="grid g4">${kpi("Partners", n0(partners.length), "Every brand in the workspace")}${kpi("Contacted", n0(contacted), "First approach made")}${kpi("In conversation", n0(replied), "Replied or talking")}${kpi("Need an email", n0(missing), "No work address yet")}</div>
-        <div class="sec"><div class="sec-head"><h2>Partner list</h2><span class="mini">Click a row for why they refer, where to find them and the page to hand over</span></div>
-          <div class="tabs">${["All"].concat(stages).map((s) => `<button class="tab${s === active ? " on" : ""}" data-pstage="${esc(s)}">${esc(s)}${s === "All" ? " " + n0(partners.length) : " " + n0(pcounts[s] || 0)}</button>`).join("")}</div>
-          <div class="card">${plist.length ? table(["Partner", "Brand", "Type", "Prio", "Stage", "Contacted", "Next step"], plist.map((p) => {
-            const st = pstage(p);
-            const cls = st === "Active" || st === "Producing" ? "green" : st === "Queued" ? "" : "amber";
-            const detail = [
-              p.serves ? `<div><b>Who they serve:</b> ${esc(p.serves)}</div>` : "",
-              p.why_refer ? `<div><b>Why they refer:</b> ${esc(p.why_refer)}</div>` : "",
-              p.where_find ? `<div><b>Where to find them:</b> ${esc(p.where_find)}</div>` : "",
-              p.handover_page ? `<div><b>Page to hand over:</b> ${esc(p.handover_page)}</div>` : "",
-              (p.contact_name || p.email) ? `<div><b>Contact:</b> ${esc(p.contact_name || "")} ${p.email ? esc(p.email) : ""}</div>` : "",
-              p.notes ? `<div><b>Notes:</b> ${esc(p.notes)}</div>` : "",
-            ].filter(Boolean).join("");
-            return `<tr class="prow" style="cursor:pointer"><td>${esc(p.name)}</td><td class="mini">${esc(cname[p.company_id] || "")}</td><td class="mini">${esc(p.partner_type || "")}</td><td class="mini">${p.priority ? "P" + String(p.priority) : ""}</td><td><span class="pill ${cls}">${esc(st)}</span></td><td class="mini">${p.contacted_on ? esc(String(p.contacted_on).slice(0, 10)) : "not yet"}</td><td class="mini">${esc(p.next_step || "")}</td></tr>` + (detail ? `<tr class="pdetail" hidden><td colspan="7" class="mini">${detail}</td></tr>` : "");
-          })) : `<div class="empty">No partners in this stage yet.</div>`}</div></div>`;
-        view.querySelectorAll("[data-ptab]").forEach((el) => el.addEventListener("click", () => { state.partnerTab = el.dataset.ptab; renderView(); }));
-        view.querySelectorAll(".tab").forEach((el) => el.addEventListener("click", () => { state.partnerStage = el.dataset.pstage; renderView(); }));
-        view.querySelectorAll("tr.prow").forEach((row) => row.addEventListener("click", () => { const d = row.nextElementSibling; if (d && d.classList.contains("pdetail")) d.hidden = !d.hidden; }));
-        break;
-      }
-
-      const sel = state.partnerWave || "all";
-      const shown = (sel === "all" ? queued : queued.filter((p) => String(p.wave) === String(sel)))
-        .slice().sort((a, b) => Number(a.wave || 9) - Number(b.wave || 9) || Number(a.priority || 9) - Number(b.priority || 9) || String(a.name).localeCompare(String(b.name)));
-      const thisWeek = queued.filter((p) => !isPast(p) && !p.contacted_on).length;
-      view.innerHTML = `<div class="ptabs"><button class="on" data-ptab="waves" type="button">Wave plan</button><button data-ptab="list" type="button">Partner list</button></div>
-      <div class="grid g4">
-        ${kpi("Firms in play", n0(partners.length), "Across every brand")}
-        ${kpi("Queued to send", n0(queued.length), "Written, addressed, scheduled")}
-        ${kpi("Still to go out", n0(thisWeek), "From today forward")}
-        ${kpi("In conversation", n0(replied), "Replied or talking")}
+    case "forms": {
+      const fCounts = {};
+      forms.forEach((f) => { const s = f.status || "New"; fCounts[s] = (fCounts[s] || 0) + 1; });
+      const fStages = FORM_STAGES.concat(Object.keys(fCounts).filter((s) => FORM_STAGES.indexOf(s) < 0));
+      const fActive = state.formsStage || "All";
+      const fList = fActive === "All" ? forms : forms.filter((f) => (f.status || "New") === fActive);
+      const fSorted = fList.slice().sort((a, b) => String(b.submitted_on || b.created_at || "").localeCompare(String(a.submitted_on || a.created_at || "")));
+      const fHref = (f) => (/^https?:\/\//.test(f.website) ? f.website : "https://" + f.website);
+      const siteCell = (f) => (f.website ? `<a href="${esc(fHref(f))}" target="_blank" rel="noopener">${esc(f.website.replace(/^https?:\/\//, ""))}</a>` : "not given");
+      const contactCell = (f) => `${esc(f.contact_name || "")}${f.email ? `<div class="mini">${esc(f.email)}</div>` : ""}${f.phone ? `<div class="mini">${esc(f.phone)}</div>` : ""}`;
+      const canEditForms = state.myRole === "owner" || state.myRole === "admin";
+      view.innerHTML = `<div class="grid g4">
+        ${kpi("Forms on record", n0(forms.length), "Received and to be submitted")}
+        ${kpi("Waiting on you", n0(fCounts["New"] || 0), "New, not reviewed yet")}
+        ${kpi("Submitted", n0(fCounts["Submitted"] || 0), "Moved into the pipeline")}
+        ${kpi("With a website", n0(forms.filter((f) => f.website).length), "Company site captured")}
       </div>
-      <div class="sec"><div class="sec-head"><h2>Send waves</h2><span class="mini">One per 90 seconds, from clientsuccess@agiele.com. Click a wave to filter the list.</span></div>
-        <div class="wavegrid">${waveList.map(waveCard).join("")}</div>
-        <div class="stat-sub" style="margin-top:10px">${n0(missing)} firms cannot be mailed yet because they have no work address. They sit in the partner list at Needs email. Anyone who replies moves to Contacted, then In conversation, and stops receiving the sequence.</div>
-      </div>
-      <div class="sec"><div class="sec-head"><h2>${sel === "all" ? "Everything queued" : "Wave " + esc(String(sel))}</h2><span class="mini">Click a row to read the email before it goes</span></div>
-        <div class="card">${shown.length ? table(["Firm", "Brand", "Role", "Tier", "Send date", "Stage"], shown.map(mailRow)) : `<div class="empty">Nothing queued here yet.</div>`}</div></div>`;
-      view.querySelectorAll("[data-ptab]").forEach((el) => el.addEventListener("click", () => { state.partnerTab = el.dataset.ptab; renderView(); }));
-      view.querySelectorAll("[data-wave]").forEach((el) => el.addEventListener("click", () => {
-        state.partnerWave = String(state.partnerWave) === String(el.dataset.wave) ? "all" : el.dataset.wave;
-        renderView();
-      }));
-      view.querySelectorAll("tr.prow").forEach((row) => row.addEventListener("click", () => { const d = row.nextElementSibling; if (d && d.classList.contains("pdetail")) d.hidden = !d.hidden; }));
-      view.querySelectorAll(".mail-copy").forEach((b) => b.addEventListener("click", async (ev) => {
-        ev.stopPropagation();
-        const ta = document.getElementById(b.dataset.for);
-        try { await navigator.clipboard.writeText(ta.value); toast("Email copied"); } catch (e) { ta.hidden = false; ta.select(); }
+      <div class="sec"><div class="tabs">${["All"].concat(fStages).map((s) => `<button class="tab${s === fActive ? " on" : ""}" data-fstage="${esc(s)}">${esc(s)}${s === "All" ? " " + n0(forms.length) : " " + n0(fCounts[s] || 0)}</button>`).join("")}</div>
+        <div class="card">${fSorted.length ? table(["Company", "Website", "Contact", "Service", "Form", "Status", "Received"], fSorted.map((f) => {
+          const msg = f.message ? String(f.message) : "";
+          return `<tr>
+          <td>${esc(f.business || "not given")}${msg ? `<div class="mini">${esc(msg.slice(0, 110))}${msg.length > 110 ? "..." : ""}</div>` : ""}</td>
+          <td class="mini">${siteCell(f)}</td>
+          <td class="mini">${contactCell(f)}</td>
+          <td class="mini">${esc(f.service || "")}</td>
+          <td class="mini">${esc(f.form_name || "")}<div class="mini">${f.direction === "outbound" ? "we submit" : "received"}</div></td>
+          <td>${canEditForms ? `<select class="mini fstat" data-id="${esc(f.id)}">${FORM_STAGES.map((s) => `<option value="${esc(s)}"${(f.status || "New") === s ? " selected" : ""}>${esc(s)}</option>`).join("")}</select>` : `<span class="pill">${esc(f.status || "")}</span>`}</td>
+          <td class="mini">${fmtDate(f.submitted_on || f.created_at)}</td>
+        </tr>`; }).join("")) : `<div class="empty">No forms in this tab yet.</div>`}</div>
+        <div class="stat-sub">New is anything nobody has looked at, Reviewing means it is with you, Submitted means it went into the pipeline or the form was filed, Closed is done and Spam is a vendor pitch. Use the status menu to move a form.</div></div>`;
+      view.querySelectorAll(".tab").forEach((el) => el.addEventListener("click", () => { state.formsStage = el.dataset.fstage; renderView(); }));
+      view.querySelectorAll(".fstat").forEach((el) => el.addEventListener("change", async () => {
+        const { error } = await db.from("forms").update({ status: el.value, updated_at: new Date().toISOString() }).eq("id", el.dataset.id);
+        if (error) { toast(error.message); return; }
+        Object.keys(state.cache).forEach((k) => { if (k.indexOf("forms") === 0) delete state.cache[k]; });
+        toast("Form moved to " + el.value);
+        await renderView();
       }));
       break;
     }
+
+    case "partners":
+      view.innerHTML = `<div class="grid g4">
+        ${kpi("Partners", n0(partners.length), "All types")}
+        ${kpi("Active", n0(partners.filter((p) => p.status === "Active").length), "")}
+        ${kpi("In conversation", n0(partners.filter((p) => p.status === "In conversation").length), "")}
+        ${kpi("With a link", n0(partners.filter((p) => p.url).length), "")}
+      </div>
+      <div class="sec"><div class="sec-head"><h2>Partner list</h2><span class="mini">Per company</span></div>
+        <div class="card">${partners.length ? table(["Partner", "Type", "Status", "Contact", "Email", "Link"], partners.map((p) => `<tr><td>${esc(p.name)}</td><td class="mini">${esc(p.partner_type || "")}</td><td><span class="pill ${p.status === "Active" ? "green" : ""}">${esc(p.status || "")}</span></td><td class="mini">${esc(p.contact_name || "")}</td><td class="mini">${esc(p.email || "")}</td><td class="mini">${p.url ? `<a href="${esc(p.url)}" target="_blank" rel="noopener">open</a>` : "not entered"}</td></tr>`)) : `<div class="empty">No partners recorded for this company yet. Growers, resellers and referral partners all live here.</div>`}</div></div>`;
+      break;
 
     case "connections":
       {
@@ -1174,7 +1101,7 @@ async function renderView() {
         return `<div class="kb-card" ${canEdit ? 'draggable="true"' : ""} data-id="${i.id}">
           <div class="kb-title">${esc(i.title)}</div>
           ${i.description ? `<div class="kb-note">${esc(i.description)}</div>` : ""}
-          ${(() => { const imgs = buildImages(i.image_url); if (!imgs.length) return ""; if (imgs.length === 1) return `<a class="kb-thumb" href="${esc(imgs[0])}" target="_blank" rel="noopener" draggable="false"><img src="${esc(imgs[0])}" alt="Image attached to ${esc(i.title)}" loading="lazy" /></a>`; const extra = imgs.length > 3 ? imgs.length - 3 : 0; return `<div class="kb-thumbs">${imgs.slice(0, 3).map((u, ix) => `<a class="kb-thumb" href="${esc(u)}" target="_blank" rel="noopener" draggable="false"><img src="${esc(u)}" alt="Image ${ix + 1} attached to ${esc(i.title)}" loading="lazy" /></a>`).join("")}${extra ? `<a class="kb-more" href="${esc(imgs[3])}" target="_blank" rel="noopener" draggable="false">+${extra} more</a>` : ""}</div>`; })()}
+          ${i.image_url ? `<a class="kb-thumb" href="${esc(i.image_url)}" target="_blank" rel="noopener" draggable="false"><img src="${esc(i.image_url)}" alt="Image attached to ${esc(i.title)}" loading="lazy" /></a>` : ""}
           <div class="kb-meta">
             ${i.area ? `<span class="pill">${esc(i.area)}</span>` : ""}
             <span class="pill ${i.assignee ? "" : "amber"}">${i.assignee ? esc(i.assignee) : "Unassigned"}</span>
@@ -1185,7 +1112,7 @@ async function renderView() {
             <div class="kb-move">${prev ? `<button type="button" data-move="${esc(prev)}" title="Move back to ${esc(prev)}">&larr;</button>` : ""}${next ? `<button type="button" data-move="${esc(next)}" title="Move on to ${esc(next)}">&rarr;</button>` : ""}</div>
             <button class="kb-del" type="button" data-del="1">Remove</button>
           </div>
-          <div class="kb-tools"><button type="button" data-addimg="1">Add images</button><button type="button" data-dup="1">Duplicate</button><button type="button" data-moveco="1">Move to company</button></div>` : ""}
+          <div class="kb-tools"><button type="button" data-dup="1">Duplicate</button><button type="button" data-moveco="1">Move to company</button></div>` : ""}
         </div>`;
       };
       view.innerHTML = `<div class="grid g4">
@@ -1214,32 +1141,6 @@ async function renderView() {
         if (error) { toast(error.message); return; }
         await refresh();
       };
-      const pickImages = (item) => {
-        const inp = document.createElement("input");
-        inp.type = "file";
-        inp.accept = "image/*";
-        inp.multiple = true;
-        inp.addEventListener("change", async () => {
-          const files = Array.from(inp.files || []).filter((f) => f.type && f.type.indexOf("image/") === 0 && f.size <= 8 * 1024 * 1024);
-          if (!files.length) return;
-          toast(files.length === 1 ? "Uploading 1 image" : "Uploading " + files.length + " images");
-          const urls = buildImages(item.image_url);
-          for (let k = 0; k < files.length; k += 1) {
-            const f = files[k];
-            const ext = (String(f.name || "image").split(".").pop() || "png").toLowerCase().replace(/[^a-z0-9]/g, "") || "png";
-            const path = `${state.workspace.id}/${item.company_id}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
-            const up = await db.storage.from("build-images").upload(path, f, { contentType: f.type || "image/png" });
-            if (up.error) { toast(up.error.message); break; }
-            urls.push(db.storage.from("build-images").getPublicUrl(path).data.publicUrl);
-          }
-          const { error } = await db.from("build_items").update({ image_url: buildImageValue(urls), updated_at: new Date().toISOString() }).eq("id", item.id);
-          if (error) { toast(error.message); return; }
-          toast(urls.length === 1 ? "1 image on this card" : urls.length + " images on this card");
-          await refresh();
-        });
-        inp.click();
-      };
-
       view.querySelectorAll(".kb-card").forEach((el) => {
         if (el.getAttribute("draggable") === "true") {
           el.addEventListener("dragstart", (e) => { el.classList.add("dragging"); e.dataTransfer.setData("text/plain", el.dataset.id); });
@@ -1278,8 +1179,6 @@ async function renderView() {
         });
         const moveCo = el.querySelector("[data-moveco]");
         if (moveCo && item) moveCo.addEventListener("click", (e) => { e.stopPropagation(); openMoveCompany(item); });
-        const addImg = el.querySelector("[data-addimg]");
-        if (addImg && item) addImg.addEventListener("click", (e) => { e.stopPropagation(); pickImages(item); });
       });
       view.querySelectorAll(".kb-col").forEach((col) => {
         col.addEventListener("dragover", (e) => { if (!canEdit) return; e.preventDefault(); col.classList.add("over"); });
@@ -1335,11 +1234,11 @@ async function renderView() {
           <div class="field"><label for="brArea">Area, where you want the change</label><input id="brArea" list="brAreas" placeholder="Finance, Sales, Build..." /><datalist id="brAreas">${areas.map((a) => `<option value="${esc(a)}"></option>`).join("")}</datalist></div>
           <div class="field"><label for="brTitle">Title</label><input id="brTitle" required placeholder="Year end checklist for clients" /></div>
           <div class="field"><label for="brDesc">Description</label><textarea id="brDesc" rows="3" placeholder="What should change, and why"></textarea></div>
-          <div class="field"><label for="brFile">Images, optional</label>
+          <div class="field"><label for="brFile">Image, optional</label>
             <div class="br-drop" id="brDrop" tabindex="0">
-              <input type="file" id="brFile" accept="image/*" multiple hidden />
-              <div class="br-drop-inner" id="brDropInner">Click to choose images, or paste with Ctrl V or Cmd V. Several at once is fine.</div>
-              <div class="br-strip" id="brStrip" hidden></div>
+              <input type="file" id="brFile" accept="image/*" hidden />
+              <div class="br-drop-inner" id="brDropInner">Click to choose an image, or paste one with Ctrl V or Cmd V</div>
+              <div class="br-prev" id="brPrev" hidden><img id="brImg" alt="Image to attach" /><button type="button" class="link-btn" id="brClear">Remove image</button></div>
             </div>
           </div>
           <div class="br-two">
@@ -1353,61 +1252,51 @@ async function renderView() {
         const form = wrap.querySelector("#brForm");
         const alertBox = wrap.querySelector("#brAlert");
         const close = () => { document.removeEventListener("paste", onPaste); wrap.remove(); };
-        let imageFiles = [];
-        const strip = wrap.querySelector("#brStrip");
-        const dropInner = wrap.querySelector("#brDropInner");
+        let imageFile = null;
+        let imageUrl = null;
         const showAlert = (msg) => { alertBox.textContent = msg; alertBox.classList.add("show"); };
-        const renderStrip = () => {
-          strip.innerHTML = imageFiles.map((f, ix) => `<span class="br-strip-item"><img src="${URL.createObjectURL(f)}" alt="Image ${ix + 1} to attach" /><button type="button" class="br-strip-x" data-ix="${ix}" title="Remove image ${ix + 1}">&times;</button></span>`).join("");
-          strip.hidden = imageFiles.length === 0;
-          dropInner.hidden = imageFiles.length > 0;
+        const clearImage = () => {
+          imageFile = null;
+          wrap.querySelector("#brFile").value = "";
+          wrap.querySelector("#brImg").removeAttribute("src");
+          wrap.querySelector("#brPrev").hidden = true;
+          wrap.querySelector("#brDropInner").hidden = false;
         };
-        const addFiles = (list) => {
-          const incoming = Array.from(list || []);
-          let skipped = 0;
-          incoming.forEach((f) => {
-            if (!f || !f.type || f.type.indexOf("image/") !== 0) { skipped += 1; return; }
-            if (f.size > 8 * 1024 * 1024) { skipped += 1; return; }
-            if (imageFiles.length >= 12) { skipped += 1; return; }
-            imageFiles.push(f);
-          });
-          if (skipped) showAlert(skipped + (skipped === 1 ? " file was skipped" : " files were skipped") + ". Images need to be under 8 MB, and a request can hold up to 12.");
-          else alertBox.classList.remove("show");
-          renderStrip();
+        const useImage = (file) => {
+          if (!file) return;
+          if (!file.type || file.type.indexOf("image/") !== 0) { showAlert("That file is not an image."); return; }
+          if (file.size > 8 * 1024 * 1024) { showAlert("Images need to be under 8 MB."); return; }
+          imageFile = file;
+          alertBox.classList.remove("show");
+          wrap.querySelector("#brImg").src = URL.createObjectURL(file);
+          wrap.querySelector("#brPrev").hidden = false;
+          wrap.querySelector("#brDropInner").hidden = true;
         };
         const onPaste = (e) => {
           const data = e.clipboardData;
           if (!data) return;
-          const files = [];
           const items = data.items || [];
           for (let i = 0; i < items.length; i += 1) {
             const it = items[i];
             if (it.kind === "file" && it.type && it.type.indexOf("image/") === 0) {
               const f = it.getAsFile();
-              if (f) files.push(f);
+              if (f) { e.preventDefault(); useImage(f); return; }
             }
           }
-          if (files.length) { e.preventDefault(); addFiles(files); return; }
-          const pasted = data.files || [];
-          if (pasted.length) { e.preventDefault(); addFiles(pasted); }
+          const files = data.files || [];
+          if (files.length && String(files[0].type || "").indexOf("image/") === 0) { e.preventDefault(); useImage(files[0]); }
         };
         document.addEventListener("paste", onPaste);
-        wrap.querySelector("#brFile").addEventListener("change", (e) => { addFiles(e.target.files); e.target.value = ""; });
-        wrap.querySelector("#brDrop").addEventListener("click", (e) => { if (e.target.closest(".br-strip-x")) return; wrap.querySelector("#brFile").click(); });
-        strip.addEventListener("click", (e) => {
-          const b = e.target.closest(".br-strip-x");
-          if (!b) return;
-          e.stopPropagation();
-          imageFiles.splice(Number(b.dataset.ix), 1);
-          renderStrip();
-        });
+        wrap.querySelector("#brFile").addEventListener("change", (e) => useImage(e.target.files && e.target.files[0]));
+        wrap.querySelector("#brDrop").addEventListener("click", (e) => { if (e.target.closest("#brClear")) return; wrap.querySelector("#brFile").click(); });
+        wrap.querySelector("#brClear").addEventListener("click", (e) => { e.stopPropagation(); clearImage(); });
         wrap.querySelector("#brDrop").addEventListener("dragover", (e) => { e.preventDefault(); wrap.querySelector("#brDrop").classList.add("over"); });
         wrap.querySelector("#brDrop").addEventListener("dragleave", () => wrap.querySelector("#brDrop").classList.remove("over"));
         wrap.querySelector("#brDrop").addEventListener("drop", (e) => {
           e.preventDefault();
           wrap.querySelector("#brDrop").classList.remove("over");
           const dt = e.dataTransfer;
-          if (dt && dt.files && dt.files.length) addFiles(dt.files);
+          if (dt && dt.files && dt.files.length) useImage(dt.files[0]);
         });
         wrap.addEventListener("click", (e) => { if (e.target === wrap) close(); });
         wrap.querySelector("[data-cancel]").addEventListener("click", close);
@@ -1417,25 +1306,16 @@ async function renderView() {
           const title = (form.querySelector("#brTitle").value || "").trim();
           if (!title) { alertBox.textContent = "A title is needed."; alertBox.classList.add("show"); return; }
           const submitBtn = form.querySelector('button[type="submit"]');
-          let imageUrls = [];
-          if (imageFiles.length) {
+          if (imageFile) {
             submitBtn.disabled = true;
-            for (let k = 0; k < imageFiles.length; k += 1) {
-              const f = imageFiles[k];
-              submitBtn.textContent = imageFiles.length === 1 ? "Uploading image" : "Uploading " + (k + 1) + " of " + imageFiles.length;
-              const ext = (String(f.name || "image").split(".").pop() || "png").toLowerCase().replace(/[^a-z0-9]/g, "") || "png";
-              const path = `${state.workspace.id}/${c.id}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
-              const up = await db.storage.from("build-images").upload(path, f, { contentType: f.type || "image/png" });
-              if (up.error) {
-                submitBtn.disabled = false;
-                submitBtn.textContent = "Add request";
-                showAlert("Image " + (k + 1) + " could not be uploaded. " + up.error.message);
-                return;
-              }
-              imageUrls.push(db.storage.from("build-images").getPublicUrl(path).data.publicUrl);
-            }
+            submitBtn.textContent = "Uploading image";
+            const ext = (String(imageFile.name || "image").split(".").pop() || "png").toLowerCase().replace(/[^a-z0-9]/g, "") || "png";
+            const path = `${state.workspace.id}/${c.id}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+            const up = await db.storage.from("build-images").upload(path, imageFile, { contentType: imageFile.type || "image/png" });
             submitBtn.disabled = false;
             submitBtn.textContent = "Add request";
+            if (up.error) { showAlert("The image could not be uploaded. " + up.error.message); return; }
+            imageUrl = db.storage.from("build-images").getPublicUrl(path).data.publicUrl;
           }
           const payload = {
             workspace_id: state.workspace.id,
@@ -1448,7 +1328,7 @@ async function renderView() {
             description: (form.querySelector("#brDesc").value || "").trim() || null,
             due_date: form.querySelector("#brDue").value || null,
             assignee: form.querySelector("#brAssignee").value || null,
-            image_url: buildImageValue(imageUrls),
+            image_url: imageUrl,
           };
           const { error } = await db.from("build_items").insert(payload);
           if (error) { alertBox.textContent = error.message; alertBox.classList.add("show"); return; }
