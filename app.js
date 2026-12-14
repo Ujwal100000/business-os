@@ -938,6 +938,7 @@ async function renderView() {
       const siteCell = (f) => (f.website ? `<a href="${esc(fHref(f))}" target="_blank" rel="noopener">${esc(f.website.replace(/^https?:\/\//, ""))}</a>` : "not given");
       const contactCell = (f) => `${esc(f.contact_name || "")}${f.email ? `<div class="mini">${esc(f.email)}</div>` : ""}${f.phone ? `<div class="mini">${esc(f.phone)}</div>` : ""}`;
       const canEditForms = state.myRole === "owner" || state.myRole === "admin";
+      const fDate = (d) => (d ? new Date(d).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "not recorded");
       view.innerHTML = `<div class="grid g4">
         ${kpi("Forms on record", n0(forms.length), "Received and to be submitted")}
         ${kpi("Waiting on you", n0(fCounts["New"] || 0), "New, not reviewed yet")}
@@ -954,7 +955,7 @@ async function renderView() {
           <td class="mini">${esc(f.service || "")}</td>
           <td class="mini">${esc(f.form_name || "")}<div class="mini">${f.direction === "outbound" ? "we submit" : "received"}</div></td>
           <td>${canEditForms ? `<select class="mini fstat" data-id="${esc(f.id)}">${FORM_STAGES.map((s) => `<option value="${esc(s)}"${(f.status || "New") === s ? " selected" : ""}>${esc(s)}</option>`).join("")}</select>` : `<span class="pill">${esc(f.status || "")}</span>`}</td>
-          <td class="mini">${fmtDate(f.submitted_on || f.created_at)}</td>
+          <td class="mini">${fDate(f.submitted_on || f.created_at)}</td>
         </tr>`; }).join("")) : `<div class="empty">No forms in this tab yet.</div>`}</div>
         <div class="stat-sub">New is anything nobody has looked at, Reviewing means it is with you, Submitted means it went into the pipeline or the form was filed, Closed is done and Spam is a vendor pitch. Use the status menu to move a form.</div></div>`;
       view.querySelectorAll(".tab").forEach((el) => el.addEventListener("click", () => { state.formsStage = el.dataset.fstage; renderView(); }));
@@ -1368,3 +1369,20 @@ async function renderView() {
 }
 
 boot();
+
+/* A render error used to leave the page saying Loading with no clue why.
+   Put the reason on screen instead. */
+window.addEventListener("error", (e) => {
+  const v = document.getElementById("view");
+  if (v && v.textContent.trim().indexOf("Loading") === 0) {
+    v.innerHTML = `<div class="empty">This page hit an error: ${esc(e.message || "unknown")}</div>`;
+  }
+});
+
+window.addEventListener("unhandledrejection", (e) => {
+  const v = document.getElementById("view");
+  const msg = (e.reason && (e.reason.message || e.reason)) || "unknown";
+  if (v && v.textContent.trim().indexOf("Loading") === 0) {
+    v.innerHTML = `<div class="empty">This page hit an error: ${esc(String(msg))}</div>`;
+  }
+});
