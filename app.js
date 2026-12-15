@@ -52,7 +52,7 @@ const CONTENT_STAGES = ["Ideated", "Drafting", "In review", "Published", "Indexe
 
 /* Forms arrive off the websites and, later, leave as submissions we fill in for
    a company. Both live in one list so nothing sits in an inbox unread. */
-const FORM_STAGES = ["New", "Reviewing", "Submitted", "Closed", "Spam"];
+const FORM_STAGES = ["New", "Reviewing", "Approved", "Submitted", "Closed", "Spam"];
 
 /* Build board columns, in the order work actually travels. */
 const BUILD_STAGES = [
@@ -939,17 +939,21 @@ async function renderView() {
       const contactCell = (f) => `${esc(f.contact_name || "")}${f.email ? `<div class="mini">${esc(f.email)}</div>` : ""}${f.phone ? `<div class="mini">${esc(f.phone)}</div>` : ""}`;
       const canEditForms = state.myRole === "owner" || state.myRole === "admin";
       const fDate = (d) => (d ? new Date(d).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "not recorded");
+      const msgBlock = (f) => {
+        const msg = f.message ? String(f.message) : "";
+        if (!msg) return "";
+        return `<div class="msgbox">${esc(msg)}</div>`;
+      };
       view.innerHTML = `<div class="grid g4">
-        ${kpi("Forms on record", n0(forms.length), "Received and to be submitted")}
-        ${kpi("Waiting on you", n0(fCounts["New"] || 0), "New, not reviewed yet")}
-        ${kpi("Submitted", n0(fCounts["Submitted"] || 0), "Moved into the pipeline")}
-        ${kpi("With a website", n0(forms.filter((f) => f.website).length), "Company site captured")}
+        ${kpi("Forms on record", n0(forms.length), "Received and queued to send")}
+        ${kpi("Waiting on you", n0((fCounts["New"] || 0) + (fCounts["Reviewing"] || 0)), "New and in review")}
+        ${kpi("Approved to send", n0(fCounts["Approved"] || 0), "Approved, message goes out")}
+        ${kpi("Submitted", n0(fCounts["Submitted"] || 0), "Form filled and sent")}
       </div>
       <div class="sec"><div class="tabs">${["All"].concat(fStages).map((s) => `<button class="tab${s === fActive ? " on" : ""}" data-fstage="${esc(s)}">${esc(s)}${s === "All" ? " " + n0(forms.length) : " " + n0(fCounts[s] || 0)}</button>`).join("")}</div>
         <div class="card">${fSorted.length ? table(["Company", "Website", "Contact", "Service", "Form", "Status", "Received"], fSorted.map((f) => {
-          const msg = f.message ? String(f.message) : "";
           return `<tr>
-          <td>${esc(f.business || "not given")}${msg ? `<div class="mini">${esc(msg.slice(0, 110))}${msg.length > 110 ? "..." : ""}</div>` : ""}</td>
+          <td>${esc(f.business || "not given")}${msgBlock(f)}</td>
           <td class="mini">${siteCell(f)}</td>
           <td class="mini">${contactCell(f)}</td>
           <td class="mini">${esc(f.service || "")}</td>
@@ -957,13 +961,13 @@ async function renderView() {
           <td>${canEditForms ? `<select class="mini fstat" data-id="${esc(f.id)}">${FORM_STAGES.map((s) => `<option value="${esc(s)}"${(f.status || "New") === s ? " selected" : ""}>${esc(s)}</option>`).join("")}</select>` : `<span class="pill">${esc(f.status || "")}</span>`}</td>
           <td class="mini">${fDate(f.submitted_on || f.created_at)}</td>
         </tr>`; })) : `<div class="empty">No forms in this tab yet.</div>`}</div>
-        <div class="stat-sub">New is anything nobody has looked at, Reviewing means it is with you, Submitted means it went into the pipeline or the form was filed, Closed is done and Spam is a vendor pitch. Use the status menu to move a form.</div></div>`;
+        <div class="stat-sub">New means nobody has looked at it, Reviewing means you are still deciding, Approved means you cleared it and the message below goes out through their form, Submitted means it was filled and sent, Closed is done, Spam is a vendor pitch. The message under each company is exactly what gets sent.</div></div>`;
       view.querySelectorAll(".tab").forEach((el) => el.addEventListener("click", () => { state.formsStage = el.dataset.fstage; renderView(); }));
       view.querySelectorAll(".fstat").forEach((el) => el.addEventListener("change", async () => {
         const { error } = await db.from("forms").update({ status: el.value, updated_at: new Date().toISOString() }).eq("id", el.dataset.id);
         if (error) { toast(error.message); return; }
         Object.keys(state.cache).forEach((k) => { if (k.indexOf("forms") === 0) delete state.cache[k]; });
-        toast("Form moved to " + el.value);
+        toast(el.value === "Approved" ? "Approved. The message goes out through their form." : "Form moved to " + el.value);
         await renderView();
       }));
       break;
