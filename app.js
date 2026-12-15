@@ -277,7 +277,10 @@ function bars(rows, valueFn, labelFn) {
 function table(headers, rows, numericFrom) {
   if (!rows.length) return "";
   return `<table class="tbl"><thead><tr>${headers
-    .map((h, i) => `<th class="${i >= (numericFrom ?? 99) ? "num" : ""}">${esc(h)}</th>`)
+    .map((h, i) => {
+      const raw = typeof h === "string" && h.startsWith("!raw!");
+      return `<th class="${i >= (numericFrom ?? 99) ? "num" : ""}">${raw ? h.slice(5) : esc(h)}</th>`;
+    })
     .join("")}</tr></thead><tbody>${rows.join("")}</tbody></table>`;
 }
 
@@ -950,11 +953,11 @@ async function renderView() {
         ${kpi("Approved to send", n0(fCounts["Approved"] || 0), "Approved, message goes out")}
         ${kpi("Submitted", n0(fCounts["Submitted"] || 0), "Form filled and sent")}
       </div>
-      <div class="sec"><div class="tabs">${["All"].concat(fStages).map((s) => `<button class="tab${s === fActive ? " on" : ""}" data-fstage="${esc(s)}">${esc(s)}${s === "All" ? " " + n0(forms.length) : " " + n0(fCounts[s] || 0)}</button>`).join("")}${canEditForms ? `<button class="tab" id="fApprove" type="button" disabled>Approve selected</button>` : ""}</div>
-        <div class="card">${fSorted.length ? table([canEditForms ? `<input type="checkbox" id="fAll" title="Select all in this tab" />` : "", "Company", "Website", "Contact", "Service", "Form", "Status", "Received"], fSorted.map((f) => {
+        <div class="sec"><div class="tabs">${["All"].concat(fStages).map((s) => `<button class="tab${s === fActive ? " on" : ""}" data-fstage="${esc(s)}">${esc(s)}${s === "All" ? " " + n0(forms.length) : " " + n0(fCounts[s] || 0)}</button>`).join("")}${canEditForms ? `<button class="tab" id="fAllBtn" type="button">Select all</button><button class="tab" id="fApprove" type="button" disabled>Approve selected</button>` : ""}</div>
+        <div class="card">${fSorted.length ? table(["", "Company", "Website", "Contact", "Service", "Form", "Status", "Received"], fSorted.map((f) => {
           return `<tr>
           <td>${canEditForms ? `<input type="checkbox" class="fchk" data-id="${esc(f.id)}" />` : ""}</td>
-          <td>${esc(f.business || "not given")}${msgBlock(f)}</td>
+          <td class="fmsg">${esc(f.business || "not given")}${msgBlock(f)}</td>
           <td class="mini">${siteCell(f)}</td>
           <td class="mini">${contactCell(f)}</td>
           <td class="mini">${esc(f.service || "")}</td>
@@ -969,19 +972,20 @@ async function renderView() {
       });
       const fBtn = view.querySelector("#fApprove");
       const fChecks = Array.from(view.querySelectorAll(".fchk"));
-      const fAll = view.querySelector("#fAll");
+      const fAll = view.querySelector("#fAllBtn");
       if (fBtn) {
         const syncBtn = () => {
           const n = fChecks.filter((c) => c.checked).length;
           fBtn.textContent = n ? `Approve ${n} selected` : "Approve selected";
           fBtn.disabled = n === 0;
-          if (fAll) {
-            fAll.checked = n > 0 && n === fChecks.length;
-            fAll.indeterminate = n > 0 && n < fChecks.length;
-          }
+          if (fAll) fAll.textContent = n > 0 && n === fChecks.length ? "Clear selection" : "Select all";
         };
         fChecks.forEach((c) => c.addEventListener("change", syncBtn));
-        if (fAll) fAll.addEventListener("change", () => { fChecks.forEach((c) => { c.checked = fAll.checked; }); syncBtn(); });
+        if (fAll) fAll.addEventListener("click", () => {
+          const allOn = fChecks.length > 0 && fChecks.every((c) => c.checked);
+          fChecks.forEach((c) => { c.checked = !allOn; });
+          syncBtn();
+        });
         fBtn.addEventListener("click", async () => {
           const ids = fChecks.filter((c) => c.checked).map((c) => c.dataset.id);
           if (!ids.length) return;
