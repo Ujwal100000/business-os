@@ -19,6 +19,7 @@ const MODULES = [
   { key: "clients", label: "Clients" },
   { key: "sales", label: "Sales", sub: [
     { key: "pipeline", label: "Prospect Pipeline" },
+    { key: "icp", label: "ICP" },
     { key: "forms", label: "Forms" },
     { key: "partners", label: "Partners" },
   ] },
@@ -40,6 +41,16 @@ const MODULES = [
    wrong group. NAV_ITEMS flattens them for routing and titles. */
 const SUB_ITEMS = MODULES.reduce((acc, m) => acc.concat(m.sub || []), []);
 const NAV_ITEMS = MODULES.concat(SUB_ITEMS);
+
+/* A section is open unless an access rule names exactly which sections a person
+   gets. Naming a parent section opens its sub-tabs too. */
+function moduleAllowed(key) {
+  const list = state.access && state.access.modules ? state.access.modules : null;
+  if (!list || !list.length) return true;
+  if (list.indexOf(key) >= 0) return true;
+  const parent = MODULES.find((m) => (m.sub || []).some((k) => k.key === key));
+  return !!parent && list.indexOf(parent.key) >= 0;
+}
 
 /* One ordered stage list shared by Sales, Prospect Pipeline and Blog Plan,
    so an empty stage still shows up and the count never hides a gap. */
@@ -88,11 +99,21 @@ async function boot() {
   if (!mem || !mem.length) { $("setup").classList.remove("hide"); return; }
   state.workspace = mem[0].workspaces;
   state.myRole = mem[0].role;
+  state.isBoss = state.myRole === "owner" || state.myRole === "admin";
+  /* Access rules narrow a member to some sections and some companies. The owner
+     and admins always see everything, so a rule can never lock the account out. */
+  state.access = { modules: null, companies: null };
+  const myEmail = String(state.user.email || "").toLowerCase();
+  if (!state.isBoss && myEmail) {
+    const { data: rule } = await db.from("access_rules").select("modules, company_ids").eq("workspace_id", state.workspace.id).ilike("email", myEmail).maybeSingle();
+    if (rule) state.access = { modules: rule.modules || null, companies: rule.company_ids || null };
+  }
   $("shell").classList.remove("hide");
   $("wsNameOut").textContent = state.workspace.name;
 
   const { data: companies } = await db.from("companies").select("*").eq("workspace_id", state.workspace.id).order("sort_order");
-  state.companies = companies || [];
+  const allowedCos = state.access.companies || [];
+  state.companies = (companies || []).filter((co) => state.isBoss || !allowedCos.length || allowedCos.indexOf(co.id) >= 0);
   $("wsMeta").textContent = companiesLabel(state.companies.length);
 
   const { data: sites } = await db.from("sites").select("company_id, name, url, index_status, impressions_90d").eq("workspace_id", state.workspace.id);
@@ -195,7 +216,7 @@ $("companyForm").addEventListener("submit", async (e) => {
 
 function renderNav() {
   const m = state.module;
-  $("moduleNav").innerHTML = MODULES.map((x) => {
+  $("moduleNav").innerHTML = MODULES.filter((x) => moduleAllowed(x.key)).map((x) => {
     const kidOn = (x.sub || []).some((k) => k.key === m);
     const cls = m === x.key ? " on" : kidOn ? " grp" : "";
     return `<button class="module-item${cls}${x.sub ? " has-sub" : ""}" data-mod="${x.key}">${x.label}</button>`;
@@ -221,7 +242,7 @@ function renderSubNav(parent) {
   const self = MODULES.find((x) => x.key === state.module && x.sub);
   const owner = parent ? MODULES.find((x) => x.key === parent.key) : self || null;
   if (!owner) { el.innerHTML = ""; return; }
-  const tabs = [{ key: owner.key, label: owner.label + " overview" }].concat(owner.sub);
+  const tabs = [{ key: owner.key, label: owner.label + " overview" }].concat(owner.sub.filter((k) => moduleAllowed(k.key)));
   el.innerHTML = tabs.map((k) => `<button class="subnav-tab${state.module === k.key ? " on" : ""}" data-mod="${k.key}">${k.label}</button>`).join("");
   el.querySelectorAll(".subnav-tab").forEach((b) => {
     b.addEventListener("click", () => {
@@ -690,6 +711,14 @@ async function renderOverview(c) {
 
 async function renderView() {
   const c = currentCompany();
+  if (!moduleAllowed(state.module)) {
+    $("crumb").textContent = state.workspace ? state.workspace.name : "Workspace";
+    $("pageTitle").textContent = "No access";
+    $("headRight").innerHTML = "";
+    $("subNav").innerHTML = "";
+    $("view").innerHTML = `<div class="empty"><strong>This section is not open to you.</strong><p>An owner or admin sets who sees which sections and which companies, under Team. Ask them to add it.</p></div>`;
+    return;
+  }
   if (!c) {
     $("crumb").textContent = state.workspace ? state.workspace.name : "Workspace";
     $("pageTitle").textContent = "Overview";
@@ -1040,19 +1069,111 @@ async function renderView() {
       break;
       }
 
+    case "icp": {
+      const icpAll = await get("icps", { workspace_id: state.workspace.id });
+      const mine = icpAll.filter((r) => r.company_id === c.id).sort((a, b) => String(a.name).localeCompare(String(b.name)));
+      const canEditIcp = state.isBoss || moduleAllowed("sales");
+      const ed = state.icpEdit ? mine.find((r) => String(r.id) === String(state.icpEdit)) : null;
+      const dfmt = (d) => (d ? new Date(d).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "not yet");
+      const lastEdit = mine.slice().sort((a, b) => String(b.updated_at || "").localeCompare(String(a.updated_at || "")))[0];
+      const line = (id, label, val) => `<label class="mini" style="display:block;margin:9px 0 3px">${esc(label)}</label><input class="input" id="${id}" value="${esc(val || "")}" style="width:100%" />`;
+      const block = (id, label, val, rows) => `<label class="mini" style="display:block;margin:9px 0 3px">${esc(label)}</label><textarea class="input" id="${id}" rows="${rows || 3}" style="width:100%">${esc(val || "")}</textarea>`;
+      view.innerHTML = `<div class="grid g3">
+        ${kpi("Profiles for " + esc(c.name), n0(mine.length), "Each one is editable")}
+        ${kpi("Last updated", dfmt(lastEdit && lastEdit.updated_at), "Any edit refreshes this")}
+        ${kpi("Who can edit", canEditIcp ? "You and your sales team" : "Owners and admins", "Set per person under Team")}
+      </div>
+      ${mine.length ? `<div class="sec"><div class="sec-head"><h2>Who we sell to here</h2><span class="mini">Segment, geography, revenue band, pains, triggers</span></div>
+        <div class="grid g2">${mine.map((r) => `<div class="card">
+          <div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start">
+            <div><strong>${esc(r.name)}</strong><div class="mini">${esc(r.segment || "segment not entered")}</div><div class="mini">${esc(r.geography || "geography not entered")} · ${esc(r.size_band || "size not entered")}</div></div>
+            ${canEditIcp ? `<div style="white-space:nowrap"><button class="link-btn" data-icpedit="${esc(r.id)}" type="button">Edit</button> <button class="link-btn" data-icpdel="${esc(r.id)}" type="button">Delete</button></div>` : ""}
+          </div>
+          <div class="mini" style="margin-top:8px"><strong>What hurts</strong> ${esc(r.pains || "not entered")}</div>
+          <div class="mini" style="margin-top:4px"><strong>Buying triggers</strong> ${esc(r.triggers || "not entered")}</div>
+          <div class="mini" style="margin-top:4px"><strong>Not a fit</strong> ${esc(r.disqualifiers || "not entered")}</div>
+          ${r.notes ? `<div class="mini" style="margin-top:6px">${esc(r.notes)}</div>` : ""}
+        </div>`).join("")}</div></div>`
+      : `<div class="sec"><div class="card"><div class="mini">No ICP on file for ${esc(c.name)} yet. Add the first one below, then anyone with Sales access can work from it.</div></div></div>`}
+      ${canEditIcp ? `<div class="sec"><div class="sec-head"><h2>${ed ? "Edit this profile" : "Add a profile"}</h2><span class="mini">Only the name is required</span></div>
+        <div class="card">
+          ${line("icpName", "Profile name, who this is in one line", ed ? ed.name : "")}
+          ${line("icpSegment", "Segment, what kind of business and headcount", ed ? ed.segment : "")}
+          ${line("icpGeo", "Geography", ed ? ed.geography : "")}
+          ${line("icpSize", "Revenue or size band", ed ? ed.size_band : "")}
+          ${block("icpPains", "What hurts them", ed ? ed.pains : "", 3)}
+          ${block("icpTriggers", "Buying triggers", ed ? ed.triggers : "", 3)}
+          ${block("icpDisq", "Who is not a fit", ed ? ed.disqualifiers : "", 2)}
+          ${block("icpNotes", "How to approach them", ed ? ed.notes : "", 2)}
+          <div style="display:flex;gap:10px;margin-top:12px;flex-wrap:wrap">
+            <button class="btn btn-primary" id="icpSave" type="button">${ed ? "Save changes" : "Add profile"}</button>
+            ${ed ? `<button class="link-btn" id="icpCancel" type="button">Cancel</button>` : ""}
+          </div>
+        </div></div>` : ""}`;
+      const icpVal = (id) => { const el = $(id); return el ? String(el.value || "").trim() || null : null; };
+      view.querySelectorAll("[data-icpedit]").forEach((b) => b.addEventListener("click", () => { state.icpEdit = b.dataset.icpedit; renderView(); }));
+      view.querySelectorAll("[data-icpdel]").forEach((b) => b.addEventListener("click", async () => {
+        if (!window.confirm("Delete this ICP profile?")) return;
+        const { error } = await db.from("icps").delete().eq("id", b.dataset.icpdel);
+        if (error) { toast(error.message); return; }
+        Object.keys(state.cache).forEach((k) => { if (k.indexOf("icps") === 0) delete state.cache[k]; });
+        state.icpEdit = null;
+        toast("Profile deleted.");
+        await renderView();
+      }));
+      const icpSave = $("icpSave");
+      if (icpSave) icpSave.addEventListener("click", async () => {
+        const payload = { workspace_id: state.workspace.id, company_id: c.id, name: icpVal("icpName") || "", segment: icpVal("icpSegment"), geography: icpVal("icpGeo"), size_band: icpVal("icpSize"), pains: icpVal("icpPains"), triggers: icpVal("icpTriggers"), disqualifiers: icpVal("icpDisq"), notes: icpVal("icpNotes"), updated_at: new Date().toISOString() };
+        if (!payload.name) { toast("Give the profile a name first."); return; }
+        icpSave.disabled = true;
+        const { error } = ed ? await db.from("icps").update(payload).eq("id", ed.id) : await db.from("icps").insert(payload);
+        icpSave.disabled = false;
+        if (error) { toast(error.message); return; }
+        Object.keys(state.cache).forEach((k) => { if (k.indexOf("icps") === 0) delete state.cache[k]; });
+        state.icpEdit = null;
+        toast(ed ? "Profile saved." : "Profile added.");
+        await renderView();
+      });
+      const icpCancel = $("icpCancel");
+      if (icpCancel) icpCancel.addEventListener("click", () => { state.icpEdit = null; renderView(); });
+      break;
+    }
+
     case "team": {
       const active = team.filter((t) => t.status === "active");
       const invited = team.filter((t) => t.status !== "active");
       const canManage = state.myRole === "owner" || state.myRole === "admin";
+      const rules = canManage ? await get("access_rules", { workspace_id: state.workspace.id }) : [];
+      const coName = new Map(state.companies.map((x) => [x.id, x.name]));
+      const ruleFor = (email) => rules.find((r) => String(r.email || "").toLowerCase() === String(email || "").toLowerCase());
+      const accLabel = (r) => {
+        if (!r) return "Everything";
+        const mods = (r.modules || []).length ? (r.modules || []).map((k) => (MODULES.find((m) => m.key === k) || {}).label || k).join(", ") : "all sections";
+        const cos = (r.company_ids || []).length ? (r.company_ids || []).map((id) => coName.get(id)).filter(Boolean).join(", ") : "all companies";
+        return mods + " · " + cos;
+      };
+      const accCell = (t) => {
+        const r = ruleFor(t.email);
+        const tag = String(t.email || "").replace(/[^a-zA-Z0-9@._-]/g, "");
+        if (!canManage || t.role === "owner") return `<span>${esc(accLabel(r))}</span>`;
+        return `<button class="link-btn" data-acc="${esc(tag)}" type="button">${esc(accLabel(r))}</button>
+          <div class="accedit hide" data-accbox="${esc(tag)}" style="margin-top:8px">
+            <div class="mini" style="margin-bottom:4px">Sections, none ticked means every section</div>
+            <select class="input" multiple size="5" data-mods="${esc(tag)}" style="width:100%">${MODULES.map((m) => `<option value="${esc(m.key)}"${r && (r.modules || []).indexOf(m.key) >= 0 ? " selected" : ""}>${esc(m.label)}</option>`).join("")}</select>
+            <div class="mini" style="margin:6px 0 4px">Companies, none ticked means every company</div>
+            <select class="input" multiple size="5" data-cos="${esc(tag)}" style="width:100%">${state.companies.map((co) => `<option value="${esc(co.id)}"${r && (r.company_ids || []).indexOf(co.id) >= 0 ? " selected" : ""}>${esc(co.name)}</option>`).join("")}</select>
+            <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap"><button class="btn" data-accsave="${esc(tag)}" type="button">Save access</button><button class="link-btn" data-accreset="${esc(tag)}" type="button">Give everything</button></div>
+          </div>`;
+      };
       const fmt = (d) => (d ? new Date(d).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "not yet");
       view.innerHTML = `<div class="grid g4">
         ${kpi("Members", n0(active.length), "Can sign in to " + esc(state.workspace.name))}
         ${kpi("Invited", n0(invited.length), "Have not joined yet")}
         ${kpi("Owners and admins", n0(team.filter((t) => t.role === "owner" || t.role === "admin").length), "Can change settings and people")}
-        ${kpi("Companies shared", n0(state.companies.length), "Every member sees all of them")}
+        ${kpi("Access rules", n0(rules.length), "People limited to some sections")}
       </div>
       <div class="sec"><div class="sec-head"><h2>People</h2><span class="mini">${canManage ? "Add or remove anyone below" : "Only owners and admins can change this list"}</span></div>
-        <div class="card">${team.length ? table(["Name", "Email", "Role", "Status", "Joined", ""], team.slice().sort((a, b) => (a.status === b.status ? String(a.email).localeCompare(String(b.email)) : a.status === "active" ? -1 : 1)).map((t) => `<tr><td>${esc(t.name || "not entered")}</td><td class="mini">${esc(t.email)}</td><td><span class="pill">${esc(t.role)}</span></td><td><span class="pill ${t.status === "active" ? "green" : "amber"}">${esc(t.status)}</span></td><td class="mini">${fmt(t.joined_at)}</td><td class="mini">${canManage && t.role !== "owner" ? `<button class="link-btn" data-remove="${t.id}" type="button">Remove</button>` : ""}</td></tr>`)) : `<div class="empty">No one on this plan yet.</div>`}</div></div>
+        <div class="card">${team.length ? table(["Name", "Email", "Role", "Status", "Joined", "Access", ""], team.slice().sort((a, b) => (a.status === b.status ? String(a.email).localeCompare(String(b.email)) : a.status === "active" ? -1 : 1)).map((t) => `<tr><td>${esc(t.name || "not entered")}</td><td class="mini">${esc(t.email)}</td><td><span class="pill">${esc(t.role)}</span></td><td><span class="pill ${t.status === "active" ? "green" : "amber"}">${esc(t.status)}</span></td><td class="mini">${fmt(t.joined_at)}</td><td class="mini" style="min-width:220px">${accCell(t)}</td><td class="mini">${canManage && t.role !== "owner" ? `<button class="link-btn" data-remove="${t.id}" type="button">Remove</button>` : ""}</td></tr>`)) : `<div class="empty">No one on this plan yet.</div>`}</div></div>
       ${canManage ? `<div class="sec"><div class="sec-head"><h2>Add someone</h2><span class="mini">They join with the email you enter</span></div>
         <div class="card">
           <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
@@ -1063,7 +1184,29 @@ async function renderView() {
           </div>
           <div id="tmMsg" class="stat-sub" style="margin-top:10px">Adding someone here reserves their seat. They sign up at the login page with that email and land in this plan automatically. Nothing is emailed from this screen yet, so forward the invite note below, or ask Juno to send it.</div>
         </div></div>` : ""}
-      <div class="sec"><div class="card"><div class="mini">Membership is per plan, not per company. Everyone here sees all ${n0(state.companies.length)} companies in ${esc(state.workspace.name)}. Roles: owner and admin can add people and change settings, member can work inside every company but not change who has access.</div></div></div>`;
+      <div class="sec"><div class="card"><div class="mini">Roles decide who can change settings and people, access rules decide what each person sees. Click a name under Access to tick the sections and companies that person gets. Nothing ticked in a list means everything stays open, which is how a new member starts. Owners and admins always see everything. Access limits the app, not the database, so treat it as guarding the view rather than as a hard wall.</div></div></div>`;
+      view.querySelectorAll("[data-acc]").forEach((b) => b.addEventListener("click", () => { const box = view.querySelector('[data-accbox="' + b.dataset.acc + '"]'); if (box) box.classList.toggle("hide"); }));
+      view.querySelectorAll("[data-accsave]").forEach((b) => b.addEventListener("click", async () => {
+        const key = b.dataset.accsave;
+        const box = view.querySelector('[data-accbox="' + key + '"]');
+        if (!box) return;
+        const mods = Array.from(box.querySelector("[data-mods]").selectedOptions).map((o) => o.value);
+        const cos = Array.from(box.querySelector("[data-cos]").selectedOptions).map((o) => o.value);
+        b.disabled = true;
+        const { error } = await db.from("access_rules").upsert({ workspace_id: state.workspace.id, email: key, modules: mods.length ? mods : null, company_ids: cos.length ? cos : null, updated_at: new Date().toISOString() }, { onConflict: "workspace_id,email" });
+        b.disabled = false;
+        if (error) { toast(error.message); return; }
+        Object.keys(state.cache).forEach((k) => { if (k.indexOf("access_rules") === 0) delete state.cache[k]; });
+        toast("Access saved for " + key + ". It applies the next time they sign in.");
+        await renderView();
+      }));
+      view.querySelectorAll("[data-accreset]").forEach((b) => b.addEventListener("click", async () => {
+        const { error } = await db.from("access_rules").delete().eq("workspace_id", state.workspace.id).eq("email", b.dataset.accreset);
+        if (error) { toast(error.message); return; }
+        Object.keys(state.cache).forEach((k) => { if (k.indexOf("access_rules") === 0) delete state.cache[k]; });
+        toast("Access cleared. They see everything again.");
+        await renderView();
+      }));
       const msg = $("tmMsg");
       const addBtn = $("tmAdd");
       if (addBtn) addBtn.addEventListener("click", async () => {
