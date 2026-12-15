@@ -951,7 +951,7 @@ async function renderView() {
         ${kpi("Submitted", n0(fCounts["Submitted"] || 0), "Form filled and sent")}
       </div>
       <div class="sec"><div class="tabs">${["All"].concat(fStages).map((s) => `<button class="tab${s === fActive ? " on" : ""}" data-fstage="${esc(s)}">${esc(s)}${s === "All" ? " " + n0(forms.length) : " " + n0(fCounts[s] || 0)}</button>`).join("")}${canEditForms ? `<button class="tab" id="fApprove" type="button" disabled>Approve selected</button>` : ""}</div>
-        <div class="card">${fSorted.length ? table(["", "Company", "Website", "Contact", "Service", "Form", "Status", "Received"], fSorted.map((f) => {
+        <div class="card">${fSorted.length ? table([canEditForms ? `<input type="checkbox" id="fAll" title="Select all in this tab" />` : "", "Company", "Website", "Contact", "Service", "Form", "Status", "Received"], fSorted.map((f) => {
           return `<tr>
           <td>${canEditForms ? `<input type="checkbox" class="fchk" data-id="${esc(f.id)}" />` : ""}</td>
           <td>${esc(f.business || "not given")}${msgBlock(f)}</td>
@@ -969,13 +969,19 @@ async function renderView() {
       });
       const fBtn = view.querySelector("#fApprove");
       const fChecks = Array.from(view.querySelectorAll(".fchk"));
+      const fAll = view.querySelector("#fAll");
       if (fBtn) {
         const syncBtn = () => {
           const n = fChecks.filter((c) => c.checked).length;
           fBtn.textContent = n ? `Approve ${n} selected` : "Approve selected";
           fBtn.disabled = n === 0;
+          if (fAll) {
+            fAll.checked = n > 0 && n === fChecks.length;
+            fAll.indeterminate = n > 0 && n < fChecks.length;
+          }
         };
         fChecks.forEach((c) => c.addEventListener("change", syncBtn));
+        if (fAll) fAll.addEventListener("change", () => { fChecks.forEach((c) => { c.checked = fAll.checked; }); syncBtn(); });
         fBtn.addEventListener("click", async () => {
           const ids = fChecks.filter((c) => c.checked).map((c) => c.dataset.id);
           if (!ids.length) return;
