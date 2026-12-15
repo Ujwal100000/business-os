@@ -63,7 +63,6 @@
 
 .grid { display: grid; gap: 14px; }
 .g4 { grid-template-columns: repeat(4, minmax(0,1fr)); }
-.g5 { grid-template-columns: repeat(5, minmax(0,1fr)); }
 .g3 { grid-template-columns: repeat(3, minmax(0,1fr)); }
 .g2 { grid-template-columns: repeat(2, minmax(0,1fr)); }
 .card { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 15px 16px; }
@@ -106,7 +105,7 @@ table.tbl tr:last-child td { border-bottom: 0; }
   .rail { position: static; height: auto; }
   .col2 { height: auto; position: static; border-right: 0; border-bottom: 1px solid var(--line); }
   .company-list { max-height: 240px; }
-  .g5, .g4, .g3, .g2 { grid-template-columns: 1fr 1fr; }
+  .g4, .g3, .g2 { grid-template-columns: 1fr 1fr; }
   .main { padding: 18px; }
 }
 
@@ -205,34 +204,5 @@ table.tbl tr:last-child td { border-bottom: 0; }
 tr.totrow td { font-weight: 650; background: #f8fafc; border-top: 1px solid var(--line); }
 @media (max-width: 900px) { .mboard { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); } }
 
-.kb-thumbs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin-top: 8px; }
-.kb-thumbs .kb-thumb { margin-top: 0; }
-.kb-thumbs .kb-thumb img { max-height: 74px; height: 74px; object-fit: cover; }
-.kb-more { display: flex; align-items: center; justify-content: center; height: 74px; border-radius: 8px; border: 1px solid #e3e8f0; background: #f4f6fa; color: #16294a; font-size: 11.5px; font-weight: 600; text-decoration: none; }
-.br-strip { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
-.br-strip[hidden] { display: none; }
-.br-strip-item { position: relative; }
-.br-strip-item img { max-height: 96px; max-width: 132px; border-radius: 8px; border: 1px solid #e3e8f0; display: block; object-fit: cover; }
-.br-strip-x { position: absolute; top: -6px; right: -6px; width: 20px; height: 20px; border-radius: 50%; border: 1px solid #dfe5ee; background: #fff; color: #7a2018; font-size: 13px; line-height: 1; cursor: pointer; padding: 0; }
-.br-strip-x:hover { background: #fdeceb; border-color: #e6b3ae; }
-
-/* Partner wave plan */
-.ptabs { display: inline-flex; background: #eef2f8; border-radius: 10px; padding: 3px; gap: 2px; margin-bottom: 16px; }
-.ptabs button { border: 0; background: none; font: inherit; font-size: 12.5px; padding: 6px 13px; border-radius: 8px; cursor: pointer; color: var(--muted); }
-.ptabs button.on { background: #fff; color: var(--navy); font-weight: 600; box-shadow: 0 1px 2px rgba(15,23,42,0.08); }
-.wavegrid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
-@media (max-width: 1120px) { .wavegrid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-.wavecard { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); padding: 15px 17px; cursor: pointer; text-align: left; font: inherit; box-shadow: var(--shadow); transition: border-color .15s, transform .15s; }
-.wavecard:hover { transform: translateY(-1px); border-color: #c7d3e6; }
-.wavecard.on { border-color: var(--navy); box-shadow: 0 0 0 1px var(--navy) inset, var(--shadow); }
-.wavecard .wk { font-size: 10.5px; letter-spacing: .09em; text-transform: uppercase; color: var(--muted); }
-.wavecard .wd { font-size: 12.5px; color: var(--navy); font-weight: 600; margin-top: 2px; }
-.wavecard .wn { font-size: 26px; font-weight: 650; color: var(--ink); line-height: 1.1; margin: 10px 0 1px; }
-.wavebar { height: 5px; border-radius: 3px; background: #eef2f8; margin-top: 11px; overflow: hidden; }
-.wavebar i { display: block; height: 100%; background: var(--green); }
-.brandchips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 9px; }
-.brandchips span { font-size: 10.5px; color: #475569; background: #f1f5f9; border-radius: 6px; padding: 2px 7px; }
-.mail { background: #fbfcfe; border: 1px solid var(--line); border-radius: 10px; padding: 13px 15px; }
-.mail-head { font-size: 12.5px; font-weight: 650; color: var(--navy); margin-bottom: 7px; }
-.mail-body { margin: 0; white-space: pre-wrap; font-family: inherit; font-size: 12.5px; color: #334155; line-height: 1.6; max-height: 300px; overflow: auto; }
-.mail-copy { margin-top: 11px; }
+/* Message that will be sent through a company form, shown under its name */
+.msgbox { margin-top: 5px; max-width: 560px; font-size: 12px; line-height: 1.45; color: var(--ink, #26324a); background: #f7f8fb; border-left: 2px solid var(--gold, #E0A44A); padding: 6px 8px; border-radius: 4px; white-space: normal; }
