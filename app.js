@@ -956,7 +956,7 @@ async function renderView() {
           <td class="mini">${esc(f.form_name || "")}<div class="mini">${f.direction === "outbound" ? "we submit" : "received"}</div></td>
           <td>${canEditForms ? `<select class="mini fstat" data-id="${esc(f.id)}">${FORM_STAGES.map((s) => `<option value="${esc(s)}"${(f.status || "New") === s ? " selected" : ""}>${esc(s)}</option>`).join("")}</select>` : `<span class="pill">${esc(f.status || "")}</span>`}</td>
           <td class="mini">${fDate(f.submitted_on || f.created_at)}</td>
-        </tr>`; }).join("")) : `<div class="empty">No forms in this tab yet.</div>`}</div>
+        </tr>`; })) : `<div class="empty">No forms in this tab yet.</div>`}</div>
         <div class="stat-sub">New is anything nobody has looked at, Reviewing means it is with you, Submitted means it went into the pipeline or the form was filed, Closed is done and Spam is a vendor pitch. Use the status menu to move a form.</div></div>`;
       view.querySelectorAll(".tab").forEach((el) => el.addEventListener("click", () => { state.formsStage = el.dataset.fstage; renderView(); }));
       view.querySelectorAll(".fstat").forEach((el) => el.addEventListener("change", async () => {
