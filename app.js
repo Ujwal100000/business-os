@@ -934,8 +934,8 @@ async function renderView() {
       const fCounts = {};
       forms.forEach((f) => { const s = f.status || "New"; fCounts[s] = (fCounts[s] || 0) + 1; });
       const fStages = FORM_STAGES.concat(Object.keys(fCounts).filter((s) => FORM_STAGES.indexOf(s) < 0));
-      const fActive = state.formsStage || "All";
-      const fList = fActive === "All" ? forms : forms.filter((f) => (f.status || "New") === fActive);
+      const fActive = state.formsStage || "New";
+      const fList = FORM_STAGES.indexOf(fActive) < 0 ? forms : forms.filter((f) => (f.status || "New") === fActive);
       const fSorted = fList.slice().sort((a, b) => String(b.submitted_on || b.created_at || "").localeCompare(String(a.submitted_on || a.created_at || "")));
       const fHref = (f) => (/^https?:\/\//.test(f.website) ? f.website : "https://" + f.website);
       const siteCell = (f) => (f.website ? `<a href="${esc(fHref(f))}" target="_blank" rel="noopener">${esc(f.website.replace(/^https?:\/\//, ""))}</a>` : "not given");
@@ -945,7 +945,7 @@ async function renderView() {
       const msgBlock = (f) => {
         const msg = f.message ? String(f.message) : "";
         if (!msg) return "";
-        return `<div class="msgbox">${esc(msg)}</div>`;
+        return `<div class="msgbox" title="Click to read the whole message">${esc(msg)}</div>`;
       };
       view.innerHTML = `<div class="grid g4">
         ${kpi("Forms on record", n0(forms.length), "Received and queued to send")}
@@ -953,7 +953,7 @@ async function renderView() {
         ${kpi("Approved to send", n0(fCounts["Approved"] || 0), "Approved, message goes out")}
         ${kpi("Submitted", n0(fCounts["Submitted"] || 0), "Form filled and sent")}
       </div>
-        <div class="sec"><div class="tabs">${["All"].concat(fStages).map((s) => `<button class="tab${s === fActive ? " on" : ""}" data-fstage="${esc(s)}">${esc(s)}${s === "All" ? " " + n0(forms.length) : " " + n0(fCounts[s] || 0)}</button>`).join("")}${canEditForms ? `<button class="tab" id="fAllBtn" type="button">Select all</button><button class="tab" id="fApprove" type="button" disabled>Approve selected</button>` : ""}</div>
+        <div class="sec"><div class="tabs">${fStages.map((s) => `<button class="tab${s === fActive ? " on" : ""}" data-fstage="${esc(s)}">${esc(s)} ${n0(fCounts[s] || 0)}</button>`).join("")}${canEditForms ? `<button class="tab" id="fAllBtn" type="button">Select all</button><button class="tab" id="fApprove" type="button" disabled>Approve selected</button>` : ""}</div>
         <div class="card">${fSorted.length ? table(["", "Company", "Website", "Contact", "Service", "Form", "Status", "Received"], fSorted.map((f) => {
           return `<tr>
           <td>${canEditForms ? `<input type="checkbox" class="fchk" data-id="${esc(f.id)}" />` : ""}</td>
@@ -973,6 +973,7 @@ async function renderView() {
       const fBtn = view.querySelector("#fApprove");
       const fChecks = Array.from(view.querySelectorAll(".fchk"));
       const fAll = view.querySelector("#fAllBtn");
+      view.querySelectorAll(".msgbox").forEach((el) => el.addEventListener("click", () => el.classList.toggle("open")));
       if (fBtn) {
         const syncBtn = () => {
           const n = fChecks.filter((c) => c.checked).length;
