@@ -950,9 +950,10 @@ async function renderView() {
         ${kpi("Approved to send", n0(fCounts["Approved"] || 0), "Approved, message goes out")}
         ${kpi("Submitted", n0(fCounts["Submitted"] || 0), "Form filled and sent")}
       </div>
-      <div class="sec"><div class="tabs">${["All"].concat(fStages).map((s) => `<button class="tab${s === fActive ? " on" : ""}" data-fstage="${esc(s)}">${esc(s)}${s === "All" ? " " + n0(forms.length) : " " + n0(fCounts[s] || 0)}</button>`).join("")}</div>
-        <div class="card">${fSorted.length ? table(["Company", "Website", "Contact", "Service", "Form", "Status", "Received"], fSorted.map((f) => {
+      <div class="sec"><div class="tabs">${["All"].concat(fStages).map((s) => `<button class="tab${s === fActive ? " on" : ""}" data-fstage="${esc(s)}">${esc(s)}${s === "All" ? " " + n0(forms.length) : " " + n0(fCounts[s] || 0)}</button>`).join("")}${canEditForms ? `<button class="tab" id="fApprove" type="button" disabled>Approve selected</button>` : ""}</div>
+        <div class="card">${fSorted.length ? table(["", "Company", "Website", "Contact", "Service", "Form", "Status", "Received"], fSorted.map((f) => {
           return `<tr>
+          <td>${canEditForms ? `<input type="checkbox" class="fchk" data-id="${esc(f.id)}" />` : ""}</td>
           <td>${esc(f.business || "not given")}${msgBlock(f)}</td>
           <td class="mini">${siteCell(f)}</td>
           <td class="mini">${contactCell(f)}</td>
@@ -962,7 +963,30 @@ async function renderView() {
           <td class="mini">${fDate(f.submitted_on || f.created_at)}</td>
         </tr>`; })) : `<div class="empty">No forms in this tab yet.</div>`}</div>
         <div class="stat-sub">New means nobody has looked at it, Reviewing means you are still deciding, Approved means you cleared it and the message below goes out through their form, Submitted means it was filled and sent, Closed is done, Spam is a vendor pitch. The message under each company is exactly what gets sent.</div></div>`;
-      view.querySelectorAll(".tab").forEach((el) => el.addEventListener("click", () => { state.formsStage = el.dataset.fstage; renderView(); }));
+      view.querySelectorAll(".tab").forEach((el) => {
+        if (!el.dataset.fstage) return;
+        el.addEventListener("click", () => { state.formsStage = el.dataset.fstage; renderView(); });
+      });
+      const fBtn = view.querySelector("#fApprove");
+      const fChecks = Array.from(view.querySelectorAll(".fchk"));
+      if (fBtn) {
+        const syncBtn = () => {
+          const n = fChecks.filter((c) => c.checked).length;
+          fBtn.textContent = n ? `Approve ${n} selected` : "Approve selected";
+          fBtn.disabled = n === 0;
+        };
+        fChecks.forEach((c) => c.addEventListener("change", syncBtn));
+        fBtn.addEventListener("click", async () => {
+          const ids = fChecks.filter((c) => c.checked).map((c) => c.dataset.id);
+          if (!ids.length) return;
+          const { error } = await db.from("forms").update({ status: "Approved", updated_at: new Date().toISOString() }).in("id", ids);
+          if (error) { toast(error.message); return; }
+          Object.keys(state.cache).forEach((k) => { if (k.indexOf("forms") === 0) delete state.cache[k]; });
+          toast(ids.length + " approved. The messages go out through their forms.");
+          await renderView();
+        });
+        syncBtn();
+      }
       view.querySelectorAll(".fstat").forEach((el) => el.addEventListener("change", async () => {
         const { error } = await db.from("forms").update({ status: el.value, updated_at: new Date().toISOString() }).eq("id", el.dataset.id);
         if (error) { toast(error.message); return; }
