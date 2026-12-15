@@ -945,7 +945,7 @@ async function renderView() {
       const msgBlock = (f) => {
         const msg = f.message ? String(f.message) : "";
         if (!msg) return "";
-        return `<div class="msgbox" title="Click to read the whole message">${esc(msg)}</div>`;
+        return `<div class="msgbox" title="Click to read the whole message">${esc(msg)}<button class="link-btn fcopy" type="button" data-copy="${esc(f.id)}">Copy message</button></div>`;
       };
       view.innerHTML = `<div class="grid g4">
         ${kpi("Forms on record", n0(forms.length), "Received and queued to send")}
@@ -961,7 +961,7 @@ async function renderView() {
           <td class="mini">${siteCell(f)}</td>
           <td class="mini">${contactCell(f)}</td>
           <td class="mini">${esc(f.service || "")}</td>
-          <td class="mini">${esc(f.form_name || "")}<div class="mini">${f.direction === "outbound" ? "we submit" : "received"}</div></td>
+          <td class="mini">${esc(f.form_name || "")}${f.direction === "outbound" ? `<div class="mini"><a href="${esc(f.form_url || fHref(f))}" target="_blank" rel="noopener">open form</a></div>` : `<div class="mini">received</div>`}</td>
           <td>${canEditForms ? `<select class="mini fstat" data-id="${esc(f.id)}">${FORM_STAGES.map((s) => `<option value="${esc(s)}"${(f.status || "New") === s ? " selected" : ""}>${esc(s)}</option>`).join("")}</select>` : `<span class="pill">${esc(f.status || "")}</span>`}</td>
           <td class="mini">${fDate(f.submitted_on || f.created_at)}</td>
         </tr>`; })) : `<div class="empty">No forms in this tab yet.</div>`}</div>
@@ -974,6 +974,12 @@ async function renderView() {
       const fChecks = Array.from(view.querySelectorAll(".fchk"));
       const fAll = view.querySelector("#fAllBtn");
       view.querySelectorAll(".msgbox").forEach((el) => el.addEventListener("click", () => el.classList.toggle("open")));
+      view.querySelectorAll(".fcopy").forEach((el) => el.addEventListener("click", async (ev) => {
+        ev.stopPropagation();
+        const row = forms.find((x) => String(x.id) === el.dataset.copy);
+        try { await navigator.clipboard.writeText(row && row.message ? String(row.message) : ""); toast("Message copied, paste it into their form."); }
+        catch (e) { toast("Copy blocked here, click the message and select the text."); }
+      }));
       if (fBtn) {
         const syncBtn = () => {
           const n = fChecks.filter((c) => c.checked).length;
