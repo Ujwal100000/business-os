@@ -206,3 +206,8 @@ tr.totrow td { font-weight: 650; background: #f8fafc; border-top: 1px solid var(
 
 /* Message that will be sent through a company form, shown under its name */
 .msgbox { margin-top: 5px; max-width: 560px; font-size: 12px; line-height: 1.45; color: var(--ink, #26324a); background: #f7f8fb; border-left: 2px solid var(--gold, #E0A44A); padding: 6px 8px; border-radius: 4px; white-space: normal; }
+
+/* Sales / Forms: readable message column and status picker at 100 rows */
+.tbl td.fmsg { min-width: 330px; }
+.tbl select.fstat { min-width: 118px; width: 118px; padding: 5px 6px; font-size: 12px; line-height: 1.2; border: 1px solid var(--line, #e3e7ef); border-radius: 7px; background: #fff; color: var(--ink, #26324a); font-family: inherit; }
+.tbl th input[type="checkbox"], .tbl td input[type="checkbox"] { width: 15px; height: 15px; margin: 0; cursor: pointer; }
