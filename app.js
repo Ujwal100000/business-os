@@ -899,7 +899,8 @@ async function renderView() {
       const lastSync = syncTimes.length ? syncTimes[syncTimes.length - 1] : null;
       const reachCell = (p) => (p.reach != null ? n0(p.reach) : p.platform === "facebook" ? "not exposed by Meta" : lastSync ? "not reported" : "not synced yet");
       const viewCell = (p) => (p.views != null ? n0(p.views) : /video|reel/i.test(p.content_type || "") ? (lastSync ? "not reported" : "not synced yet") : "no view metric");
-      const socialQueue = plan.filter((p) => String(p.cluster || "").toLowerCase() === "social").slice().sort((a, b) => String(a.created_at || "").localeCompare(String(b.created_at || "")));
+      const socialQueue = plan.filter((p) => /^social(\s|$)/i.test(String(p.cluster || "").trim())).slice().sort((a, b) => String(a.created_at || "").localeCompare(String(b.created_at || "")));
+      const platOf = (p) => { const c = String(p.cluster || "").toLowerCase(); return /fb|facebook/.test(c) ? "facebook" : /ig|insta/.test(c) ? "instagram" : null; };
       const sTab = state.socialTab || "live";
       const canEditSocial = state.myRole === "owner" || state.myRole === "admin";
       const tabLive = `<div class="grid g4">
@@ -918,27 +919,34 @@ async function renderView() {
         <div class="card">${sortedPosts.length ? table(["Channel", "Posted", "Type", "Post", "Likes", "Comments", "Reach", "Views"], sortedPosts.map((p) => `<tr><td class="mini">${esc(platName(p.platform))}</td><td class="mini">${fmtDate(p.posted_at)}</td><td class="mini">${esc(p.content_type || "")}</td><td>${p.url ? `<a href="${esc(p.url)}" target="_blank" rel="noopener">${esc((p.caption || "no text").slice(0, 90))}</a>` : esc((p.caption || "no text").slice(0, 90))}</td><td class="num">${n0(p.likes)}</td><td class="num">${n0(p.comments)}</td><td class="num">${reachCell(p)}</td><td class="num">${viewCell(p)}</td></tr>`)) : `<div class="empty">No posts read for this company yet.</div>`}</div></div>
       <div class="sec"><div class="card"><div class="mini">Reach and views are owner-only numbers, so they come from the account itself, through your own publisher (agiele-social), which asks Meta for them on a schedule. ${lastSync ? `Last pull ${fmtDate(lastSync)}.` : "Nothing pulled yet."} Two limits are Meta's, not ours: Facebook has retired post reach and impression metrics entirely, so Facebook rows can only show likes, comments and clicks, and an image post has no view figure at all, only reach. Followers, post count, dates, likes and comments are public and always show.</div></div></div>`;
       const sStage = (p) => { const s = p.stage || "Drafting"; return `<span class="pill ${s === "Published" ? "green" : s === "In review" ? "" : "amber"}">${esc(s)}</span>`; };
-      const schedCard = (p) => `<div class="card" style="display:flex;flex-direction:column;gap:8px">
-        <div class="sec-head" style="margin:0"><h3 style="margin:0;font-size:15px">${esc(p.title || "Untitled post")}</h3>${sStage(p)}</div>
-        ${p.url ? `<a href="${esc(p.url)}" target="_blank" rel="noopener"><img src="${esc(p.url)}" alt="Planned image for ${esc(p.title || "post")}" loading="lazy" style="width:100%;max-width:220px;border-radius:10px;display:block" /></a>` : `<div class="empty" style="padding:12px">No image attached yet</div>`}
-        ${p.notes ? `<div class="msgbox" style="max-height:110px;overflow:auto">${esc(p.notes)}</div>` : ""}
-        <div class="mini">${esc(p.target_query || "")}</div>
-        <div class="mini">Owner ${esc(p.owner || "not set")} · Created ${fmtDate(p.created_at)}</div>
-        ${canEditSocial && (p.stage || "Drafting") !== "Published" ? `<div style="display:flex;gap:8px;flex-wrap:wrap">${(p.stage || "Drafting") === "Drafting" ? `<button class="link-btn" type="button" data-spsched="${esc(p.id)}">Schedule</button>` : ""}<button class="link-btn" type="button" data-spmark="${esc(p.id)}">Mark posted</button></div>` : ""}
+      const schedCard = (p) => `<div class="card" style="display:flex;gap:16px;align-items:flex-start">
+        <div style="flex:0 0 240px">${p.url ? `<a href="${esc(p.url)}" target="_blank" rel="noopener"><img src="${esc(p.url)}" alt="Planned image for ${esc(p.title || "post")}" loading="lazy" style="width:240px;border-radius:10px;display:block" /></a>` : `<div class="empty" style="width:240px;padding:24px 12px;text-align:center">No image attached yet</div>`}</div>
+        <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:8px">
+          <div class="sec-head" style="margin:0"><h3 style="margin:0;font-size:15px">${esc(p.title || "Untitled post")}</h3>${sStage(p)}${platOf(p) ? `<span class="pill">${esc(platName(platOf(p)))}</span>` : ""}</div>
+          ${p.notes ? `<div class="msgbox" style="max-height:150px;overflow:auto">${esc(p.notes)}</div>` : ""}
+          <div class="mini">${esc(p.target_query || "")}</div>
+          <div class="mini">Owner ${esc(p.owner || "not set")} · Created ${fmtDate(p.created_at)}</div>
+          ${canEditSocial && (p.stage || "Drafting") !== "Published" ? `<div style="display:flex;gap:8px;flex-wrap:wrap">${(p.stage || "Drafting") === "Drafting" ? `<button class="link-btn" type="button" data-spsched="${esc(p.id)}">Approve</button>` : `<button class="link-btn" type="button" data-spmark="${esc(p.id)}">Mark posted</button>`}</div>` : ""}
+        </div>
       </div>`;
       const sScheduled = socialQueue.filter((p) => (p.stage || "Drafting") !== "Published");
       const sPosted = socialQueue.filter((p) => p.stage === "Published");
-      const tabScheduled = `<div class="grid g4">
+      const sDraft = socialQueue.filter((p) => (p.stage || "Drafting") === "Drafting");
+      const sIg = socialQueue.filter((p) => platOf(p) === "instagram");
+      const sFb = socialQueue.filter((p) => platOf(p) === "facebook");
+      const queueHtml = (list, emptyMsg, title) => `<div class="sec"><div class="sec-head"><h2>${title}</h2><span class="mini">${list.length ? n0(list.length) + " planned" : "nothing queued"}</span></div>
+        <div style="display:flex;flex-direction:column;gap:14px">${list.length ? list.map(schedCard).join("") : `<div class="card"><div class="empty">${emptyMsg}</div></div>`}</div>
+        <div class="stat-sub">Draft means waiting for your approval. Approve to schedule it, then Mark posted when it is live.</div></div>`;
+      const kpis = `<div class="grid g4">
         ${kpi("Scheduled", n0(sScheduled.length), "Queued and waiting to go out")}
-        ${kpi("In draft", n0(sScheduled.filter((p) => (p.stage || "Drafting") === "Drafting").length), "Need approval before scheduling")}
+        ${kpi("In draft", n0(sDraft.length), "Waiting for your approval")}
         ${kpi("Marked posted", n0(sPosted.length), "Moved to the live log")}
         ${kpi("Images attached", n0(socialQueue.filter((p) => p.url).length) + "/" + n0(socialQueue.length), "Planned assets uploaded")}
-      </div>
-      <div class="sec"><div class="sec-head"><h2>Scheduled queue</h2><span class="mini">${sScheduled.length ? n0(sScheduled.length) + " planned" : "nothing queued"}</span></div>
-        <div class="grid g3">${sScheduled.length ? sScheduled.map(schedCard).join("") : `<div class="card"><div class="empty">No social posts scheduled for this company yet.</div></div>`}</div>
-        <div class="stat-sub">Draft means waiting for approval, Scheduled means ready to post on the planned day. Mark posted when it is live, and it moves to the Live tab once your publisher reads it.</div></div>
-      ${sPosted.length ? `<div class="sec"><div class="sec-head"><h2>Marked posted</h2><span class="mini">${n0(sPosted.length)}</span></div><div class="grid g3">${sPosted.map(schedCard).join("")}</div></div>` : ""}`;
-      view.innerHTML = `<div class="tabs"><button class="tab${sTab === "live" ? " on" : ""}" type="button" data-socialtab="live">Live ${n0(socialPosts.length)}</button><button class="tab${sTab === "scheduled" ? " on" : ""}" type="button" data-socialtab="scheduled">Scheduled ${n0(sScheduled.length)}</button></div>` + (sTab === "scheduled" ? tabScheduled : tabLive);
+      </div>`;
+      const tabScheduled = kpis + queueHtml(sScheduled.filter((p) => (p.stage || "Drafting") !== "Drafting"), "Nothing approved and scheduled yet. Drafts wait for your approval.", "Scheduled queue") + (sDraft.length ? queueHtml(sDraft, "No drafts.", "Waiting for approval") : "") + (sPosted.length ? queueHtml(sPosted, "", "Marked posted") : "");
+      const tabIg = kpis + queueHtml(sIg, "No Instagram posts queued for this company yet.", "Instagram queue");
+      const tabFb = kpis + queueHtml(sFb, "No Facebook posts queued for this company yet.", "Facebook queue");
+      view.innerHTML = `<div class="tabs"><button class="tab${sTab === "live" ? " on" : ""}" type="button" data-socialtab="live">Live ${n0(socialPosts.length)}</button><button class="tab${sTab === "scheduled" ? " on" : ""}" type="button" data-socialtab="scheduled">Scheduled ${n0(sScheduled.length)}</button><button class="tab${sTab === "instagram" ? " on" : ""}" type="button" data-socialtab="instagram">Instagram ${n0(sIg.length)}</button><button class="tab${sTab === "facebook" ? " on" : ""}" type="button" data-socialtab="facebook">Facebook ${n0(sFb.length)}</button></div>` + (sTab === "scheduled" ? tabScheduled : sTab === "instagram" ? tabIg : sTab === "facebook" ? tabFb : tabLive);
       view.querySelectorAll("[data-socialtab]").forEach((b) => b.addEventListener("click", () => { state.socialTab = b.dataset.socialtab; renderView(); }));
       view.querySelectorAll("[data-spsched]").forEach((b) => b.addEventListener("click", async () => {
         const { error } = await db.from("content_plan").update({ stage: "In review", updated_at: new Date().toISOString() }).eq("id", b.dataset.spsched);
