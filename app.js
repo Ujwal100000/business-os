@@ -2341,7 +2341,11 @@ async function renderView() {
   }
 }
 
-boot();
+boot().catch((e) => {
+  const b = document.getElementById("boot");
+  if (b) b.textContent = "Could not load the workspace: " + (e && e.message ? e.message : e) + ". Refresh the page, and send this line if it repeats.";
+  console.error("boot failed", e);
+});
 
 /* A render error used to leave the page saying Loading with no clue why.
    Put the reason on screen instead. */
