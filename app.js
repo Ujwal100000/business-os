@@ -742,7 +742,7 @@ const ONBOARD_ADMIN_STEPS = [
   { title: "Send the sign in note", detail: "Send the invite note from Team: the login link, the work email and the first password." },
   { title: "Add them to the shared drive folders", detail: "Give the work email access to the Google Drive folders that role works in." },
   { title: "Collect headshot and payment details", detail: "Ask for the headshot and the payroll details on day one, and keep the file in the Agiele Finance drive folder, not in chat." },
-  { title: "Collect the contractor tax form", detail: "Under Contractor tax forms, create a form for the person: W-9 for anyone working in the United States, W-8BEN for anyone working from another country. Only that person can fill in and sign it, from their own login under Onboarding." },
+  { title: "Collect the tax form and Schedule C", detail: "Under Contractor forms, create a form for the person: W-9 for anyone working in the United States, W-8BEN for anyone working from another country. Also request Schedule C, the data processing and information security schedule, for anyone who will handle customer personal information. Only that person can read, fill in and sign, from their own login under Onboarding." },
 ];
 
 const ONBOARD_EMPLOYEE_STEPS = [
@@ -946,6 +946,28 @@ const TAX_FORMS = {
   },
 };
 
+/* Schedule C: the data processing and information security schedule. Not an IRS form:
+   the contractor reads it, signs it, and the signed PDF is filed with the record. */
+const SCHED_C_TEXT = {
+  head: "SCHEDULE C: DATA PROCESSING AND INFORMATION SECURITY",
+  paras: [
+    "A separate Data Processing and Information Security Schedule must be completed and accepted before the Contractor receives authorization to process sensitive customer personal information on the Company's behalf.",
+    "That schedule will specify the permitted data categories, processing purposes, access permissions, security requirements, breach reporting, data retention, deletion, and any permitted international transfers.",
+    "All customer information remains confidential and subject to Section 11 and Section 14 of this Agreement, whether or not the Contractor has been authorized to access sensitive information.",
+  ],
+};
+const SCHED_C_ACCEPT = "By signing below the Contractor accepts this Schedule C and agrees to process customer personal information only as it allows.";
+TAX_FORMS["SCHED-C"] = {
+  label: "Schedule C",
+  sub: "Data Processing and Information Security",
+  doc: true,
+  fields: [
+    { key: "name", label: "Name of the person signing", ph: "Full legal name", wide: true },
+    { key: "company", label: "Contractor company, if signing for one", ph: "Leave empty if signing as an individual", wide: true },
+    { key: "title", label: "Title, if signing for a company", ph: "Optional" },
+  ],
+};
+
 const taxFormFor = (country) => (country === "US" ? "W-9" : "W-8BEN");
 const taxCountryLabel = (code) => (TAX_COUNTRIES.find((c) => c[0] === code) || [code, code])[1];
 const taxStateLabel = (code) => (US_STATES.find((s) => s[0] === code) || [code, code])[1];
@@ -985,16 +1007,29 @@ function taxFormPanelHtml(rec, closable) {
   const mine = taxIsMine(rec);
   const canFill = mine && !locked;
   const place = taxPlace(rec);
+  const isDoc = !!def.doc;
   const today = new Date().toISOString().slice(0, 10);
   const att = String(rec.attachment_url || "");
   const head = `<div class="tf-head">
       <div>
         <div class="tf-title">${esc(rec.name || rec.email)} <span class="pill">${esc(def.label)}</span> <span class="pill ${locked ? "green" : "amber"}">${locked ? "signed" : "not signed yet"}</span></div>
-        <div class="mini">${esc(rec.email)} · works from ${esc(place)}</div>
+        <div class="mini">${esc(rec.email)}${isDoc ? " · " + esc(def.sub) : " · works from " + esc(place)}</div>
       </div>
       ${closable === false ? "" : `<button class="link-btn" type="button" data-tfclose>Close</button>`}
     </div>`;
-  const side = `<aside class="tf-side">
+  const side = isDoc
+    ? `<aside class="tf-side">
+        <div class="tf-sec">How it works</div>
+        <ul class="tf-ask"><li>Read Schedule C, then sign at the bottom of the page.</li><li>Signing builds a signed PDF of the schedule and files it with this record.</li><li>Only ${esc(rec.email)} can sign it.</li></ul>
+        <div class="tf-note">Schedule C covers data processing and information security for customer personal information. It sits alongside Sections 11 and 14 of the Agreement.</div>
+        <div class="tf-doc">
+          <div class="tf-l">Signed schedule</div>
+          <div class="mini" style="margin-top:6px">${mine ? "Sign on this page and the signed PDF is filed here. You can also upload a signed copy." : "The contractor signs on this page and the signed PDF is filed here. A signed copy can also be uploaded."}</div>
+          ${att ? `<div style="margin-top:8px"><button class="link-btn" type="button" data-tfopen="${esc(att.indexOf("storage:") === 0 ? att.slice(8) : "")}" data-tfhref="${esc(att)}">Signed Schedule C: open</button></div>` : ""}
+          ${canFill ? `<label class="btn btn-ghost" style="cursor:pointer;margin-top:8px">Upload signed PDF<input type="file" id="tfFile" accept="application/pdf,image/*" style="display:none" /></label>` : ""}
+        </div>
+      </aside>`
+    : `<aside class="tf-side">
         <div class="tf-sec">What to collect</div>
         <ul class="tf-ask">${def.ask.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>
         <div class="tf-note">${esc(def.rule)}</div>
@@ -1006,6 +1041,11 @@ function taxFormPanelHtml(rec, closable) {
           ${canFill ? `<label class="btn btn-ghost" style="cursor:pointer;margin-top:8px">Upload signed PDF<input type="file" id="tfFile" accept="application/pdf,image/*" style="display:none" /></label>` : ""}
         </div>
       </aside>`;
+  const docBody = `<div style="font-size:13.5px;line-height:1.58;color:#0f172a;background:#f7f9fc;border:1px solid #e2e8f0;border-radius:12px;padding:16px 18px;margin:8px 0 14px">
+        <div style="font-weight:700;letter-spacing:.02em;margin-bottom:10px">${esc(SCHED_C_TEXT.head)}</div>
+        ${SCHED_C_TEXT.paras.map((x, i) => `<p style="margin:0 0 10px">${i + 1}. ${esc(x)}</p>`).join("")}
+        <p style="margin:0;color:#475569">${esc(SCHED_C_ACCEPT)}</p>
+      </div>`;
 
   /* Not this person's form, or already signed: no inputs, no signature pad, no signing. */
   if (!canFill) {
@@ -1017,8 +1057,9 @@ function taxFormPanelHtml(rec, closable) {
           ? `<div class="tf-ownnote">This form is signed and locked, so the fields can no longer be changed.</div>`
           : `<div class="tf-ownnote">Only ${esc(rec.email)} can fill in and sign this form. They open Business OS with that email and find it at the top of Onboarding. You can create the form and follow its status here.</div>`}
         <div class="tf-sec">${esc(def.label)} <span class="mini" style="font-weight:400">${esc(def.sub)}</span></div>
+        ${isDoc ? docBody : ""}
         <div class="tf-grid">${def.fields.map((f) => taxFieldRoHtml(f, d[f.key] || (f.key === "state" ? rec.work_state : ""))).join("")}</div>
-        <div class="tf-roline">Services performed from ${esc(place)}: ${d.confirm_place ? "confirmed" : "not confirmed yet"}</div>
+        ${isDoc ? "" : `<div class="tf-roline">Services performed from ${esc(place)}: ${d.confirm_place ? "confirmed" : "not confirmed yet"}</div>`}
         <div class="tf-sig">
           <div class="tf-l">Signature</div>
           ${rec.signature_image ? `<img src="${esc(rec.signature_image)}" alt="Signature" class="tf-sigimg" />` : `<div class="tf-v blank">${locked ? "No signature image on file" : "Waiting for the signature"}</div>`}
@@ -1041,8 +1082,9 @@ function taxFormPanelHtml(rec, closable) {
     <div class="tf-two">
       <div>
         <div class="tf-sec">${esc(def.label)} <span class="mini" style="font-weight:400">${esc(def.sub)}</span></div>
+        ${isDoc ? docBody : ""}
         <div class="tf-grid">${def.fields.map((f) => taxFieldHtml(f, d[f.key] || (f.key === "state" ? rec.work_state : ""), false)).join("")}</div>
-        <label class="tf-check"><input type="checkbox" data-tf="confirm_place" ${d.confirm_place ? "checked" : ""} /><span>I confirm the services are physically performed from ${esc(place)}.</span></label>
+        ${isDoc ? "" : `<label class="tf-check"><input type="checkbox" data-tf="confirm_place" ${d.confirm_place ? "checked" : ""} /><span>I confirm the services are physically performed from ${esc(place)}.</span></label>`}
         <div class="tf-sig">
           <div class="tf-l">Signature</div>
           <canvas id="tfSig" class="tf-sigpad" width="520" height="130"></canvas>
@@ -1050,7 +1092,7 @@ function taxFormPanelHtml(rec, closable) {
             <label class="tf-f"><span class="tf-l">Signature name</span><input class="input" data-tf="signature_name" value="${esc(rec.signature_name || "")}" placeholder="Type your full name" /></label>
             <label class="tf-f"><span class="tf-l">Date signed</span><input class="input" data-tf="sign_date" type="date" value="${esc(String(rec.signed_at || today).slice(0, 10))}" /></label>
           </div>
-          <div class="mini" style="margin-top:8px">Draw your signature in the box with a mouse or finger, type your name, then sign. Signing fills in the IRS form with these answers and files it with your record. Only you can fill in and sign this form.</div>
+          <div class="mini" style="margin-top:8px">${isDoc ? "Draw your signature in the box with a mouse or finger, type your name, then sign. Signing builds the signed Schedule C PDF and files it with your record. Only you can sign it." : "Draw your signature in the box with a mouse or finger, type your name, then sign. Signing fills in the IRS form with these answers and files it with your record. Only you can fill in and sign this form."}</div>
         </div>
         <div class="tf-actions">
           <button class="btn btn-primary" type="button" data-tfsign>Sign and submit</button>
@@ -1066,6 +1108,17 @@ function taxFormPanelHtml(rec, closable) {
 function taxPrintHtml(rec, data) {
   const def = TAX_FORMS[rec.form_code] || TAX_FORMS["W-9"];
   const d = data || rec.data || {};
+  if (def.doc) {
+    const sig = rec.signature_image ? `<img src="${esc(rec.signature_image)}" alt="Signature" />` : "<div>-</div>";
+    return `<!doctype html><html><head><meta charset="utf-8"><title>Schedule C ${esc(rec.name || rec.email)}</title>
+<style>body{font-family:Inter,Arial,sans-serif;color:#0f172a;margin:36px;max-width:720px}h1{font-size:15px;margin:0 0 14px;letter-spacing:.02em}p{font-size:13px;line-height:1.55;margin:0 0 10px}.sig{margin-top:26px;font-size:13px}.sig img{height:64px;border-bottom:1px solid #0f172a;display:block;margin:6px 0}.note{margin-top:22px;font-size:11px;color:#64748b;line-height:1.5}table{width:100%;border-collapse:collapse;font-size:13px;margin-top:10px}th{text-align:left;width:40%;padding:8px 10px;background:#f7f9fc;border:1px solid #e2e8f0;font-weight:600}td{padding:8px 10px;border:1px solid #e2e8f0}</style></head><body>
+<h1>${esc(SCHED_C_TEXT.head)}</h1>
+${SCHED_C_TEXT.paras.map((x, i) => `<p>${i + 1}. ${esc(x)}</p>`).join("")}
+<p>${esc(SCHED_C_ACCEPT)}</p>
+<table><tr><th>Name</th><td>${esc(d.name || rec.name || "-")}</td></tr><tr><th>Company</th><td>${esc(d.company || "-")}</td></tr><tr><th>Title</th><td>${esc(d.title || "-")}</td></tr><tr><th>Email</th><td>${esc(rec.email)}</td></tr></table>
+<div class="sig"><div>Signature</div>${sig}<div>${esc(rec.signature_name || d.signature_name || "")}${rec.signed_at ? " · " + esc(new Date(rec.signed_at).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })) : ""}</div></div>
+<div class="note">Schedule C sits alongside Sections 11 and 14 of the Agreement.</div></body></html>`;
+  }
   const rows = def.fields.map((f) => {
     let v = d[f.key] || "";
     if (f.options) v = (f.options.find((o) => String(o[0]) === String(v)) || ["", ""])[1] || v;
@@ -1245,7 +1298,82 @@ async function buildW8benPdf(rec, data) {
   return new Blob([bytes], { type: "application/pdf" });
 }
 
+/* Builds the signed Schedule C PDF from scratch: the schedule text, then the signature block. */
+async function buildScheduleCPdf(rec, data) {
+  const L = await taxPdfScript();
+  const pdf = await L.PDFDocument.create();
+  const font = await pdf.embedFont(L.StandardFonts.Helvetica);
+  const bold = await pdf.embedFont(L.StandardFonts.HelveticaBold);
+  const page = pdf.addPage([612, 792]);
+  const ink = L.rgb(0.06, 0.09, 0.16);
+  const grey = L.rgb(0.39, 0.45, 0.55);
+  const M = 60, W = 612 - M * 2;
+  let y = 792 - 76;
+  const d = data || {};
+  const wrap = (text, f, size, width) => {
+    const words = String(text || "").split(/\s+/);
+    const lines = [];
+    let line = "";
+    words.forEach((w) => {
+      const t = line ? line + " " + w : w;
+      if (f.widthOfTextAtSize(t, size) > width && line) { lines.push(line); line = w; } else line = t;
+    });
+    if (line) lines.push(line);
+    return lines;
+  };
+  const para = (text, f, size, x0, width, color) => {
+    wrap(text, f, size, width).forEach((ln) => {
+      page.drawText(ln, { x: x0, y, size, font: f, color: color || ink });
+      y -= size * 1.45;
+    });
+  };
+  page.drawText("SCHEDULE C", { x: M, y, size: 14, font: bold, color: ink });
+  y -= 19;
+  page.drawText("DATA PROCESSING AND INFORMATION SECURITY", { x: M, y, size: 14, font: bold, color: ink });
+  y -= 12;
+  page.drawLine({ start: { x: M, y }, end: { x: 612 - M, y }, thickness: 1, color: L.rgb(0.79, 0.85, 0.93) });
+  y -= 28;
+  SCHED_C_TEXT.paras.forEach((t, i) => {
+    page.drawText((i + 1) + ".", { x: M, y, size: 11, font, color: ink });
+    para(t, font, 11, M + 18, W - 18);
+    y -= 10;
+  });
+  y -= 6;
+  para(SCHED_C_ACCEPT, bold, 11, M, W);
+  y -= 6;
+  para("Signed by " + String(d.name || rec.name || rec.email || "") + (d.company ? ", " + d.company : "") + (d.title ? " (" + d.title + ")" : "") + ".", font, 10, M, W, grey);
+  y -= 30;
+  /* signature and date lines */
+  const lw = 240, rx = M + W - lw;
+  page.drawLine({ start: { x: M, y }, end: { x: M + lw, y }, thickness: 0.9, color: ink });
+  page.drawLine({ start: { x: rx, y }, end: { x: 612 - M, y }, thickness: 0.9, color: ink });
+  const sig = rec && rec.signature_image ? await taxSigCrop(rec.signature_image) : null;
+  if (sig && sig.url) {
+    const png = await pdf.embedPng(taxPdfBytes(sig.url));
+    const maxW = 220, maxH = 28;
+    const k = Math.min(maxW / sig.w, maxH / sig.h);
+    page.drawImage(png, { x: M + 4, y: y + 5, width: sig.w * k, height: sig.h * k });
+  }
+  const when = rec && rec.signed_at ? new Date(rec.signed_at) : new Date();
+  const dateStr = String(when.getMonth() + 1).padStart(2, "0") + "/" + String(when.getDate()).padStart(2, "0") + "/" + when.getFullYear();
+  page.drawText(dateStr, { x: rx + 4, y: y + 8, size: 10, font, color: ink });
+  y -= 14;
+  page.drawText("Signature of Contractor", { x: M, y, size: 8.5, font, color: grey });
+  page.drawText("Date", { x: rx, y, size: 8.5, font, color: grey });
+  y -= 34;
+  page.drawText(String(rec.signature_name || d.signature_name || d.name || ""), { x: M, y, size: 10.5, font, color: ink });
+  page.drawText(String(rec.email || ""), { x: rx, y, size: 9.5, font, color: grey });
+  y -= 13;
+  page.drawText("Name of signer", { x: M, y, size: 8.5, font, color: grey });
+  page.drawText("Email", { x: rx, y, size: 8.5, font, color: grey });
+  page.drawText("Agiele Finance LLC", { x: M, y: 60, size: 8.5, font, color: grey });
+  page.drawText("Schedule C, Data Processing and Information Security", { x: M + 120, y: 60, size: 8.5, font, color: grey });
+  const bytes = await pdf.save();
+  return new Blob([bytes], { type: "application/pdf" });
+}
+
 async function buildTaxPdf(rec, data) {
+  if (String(rec.form_code || "W-9") === "SCHED-C") return await buildScheduleCPdf(rec, data);
   if (String(rec.form_code || "W-9") === "W-8BEN") return await buildW8benPdf(rec, data);
   return await buildW9Pdf(rec, data);
 }
@@ -1312,7 +1440,8 @@ function wireTaxForms(view, recs, team) {
       const { error } = await db.from("contractor_tax_forms").update(patch).eq("id", rec.id);
       if (error) { toast(error.message); return; }
       if (sign) {
-        toast("Filling in the IRS form...");
+        const sdef = TAX_FORMS[rec.form_code] || {};
+        toast(sdef.doc ? "Building the signed PDF..." : "Filling in the IRS form...");
         try {
           const filled = Object.assign({}, rec, patch);
           const blob = await buildTaxPdf(filled, data);
@@ -1327,7 +1456,7 @@ function wireTaxForms(view, recs, team) {
       dropTaxCache();
       taxSigDrawn = false;
       if (sign) state.taxOpen = null;
-      toast(sign ? "Signed. The filled IRS form is saved to the record." : "Draft saved.");
+      toast(sign ? ((TAX_FORMS[rec.form_code] || {}).doc ? "Signed. The signed Schedule C is saved to the record." : "Signed. The filled IRS form is saved to the record.") : "Draft saved.");
       await renderView();
     };
 
@@ -1390,7 +1519,7 @@ function wireTaxForms(view, recs, team) {
     const country = (cSel || {}).value || "US";
     const ws = country === "US" ? (sSel || {}).value || null : null;
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { toast("Add the contractor email."); return; }
-    if (recs.some((r) => String(r.email || "").toLowerCase() === email)) { toast("That person already has a tax form."); return; }
+    if (recs.some((r) => r.form_code !== "SCHED-C" && String(r.email || "").toLowerCase() === email)) { toast("That person already has a tax form."); return; }
     create.disabled = true;
     const { data, error } = await db.from("contractor_tax_forms").insert({
       workspace_id: state.workspace.id, email, name: name || null,
@@ -1402,6 +1531,24 @@ function wireTaxForms(view, recs, team) {
     dropTaxCache();
     state.taxOpen = data && data.id ? data.id : null;
     toast("Created " + (TAX_FORMS[taxFormFor(country)] || {}).label + " for " + email);
+    await renderView();
+  });
+  const scCreate = view.querySelector("#scCreate");
+  if (scCreate) scCreate.addEventListener("click", async () => {
+    const name = String((view.querySelector("#scName") || {}).value || "").trim();
+    const email = String((view.querySelector("#scEmail") || {}).value || "").trim().toLowerCase();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { toast("Add the contractor email."); return; }
+    if (recs.some((r) => r.form_code === "SCHED-C" && String(r.email || "").toLowerCase() === email)) { toast("That person already has a Schedule C."); return; }
+    scCreate.disabled = true;
+    const { data, error } = await db.from("contractor_tax_forms").insert({
+      workspace_id: state.workspace.id, email, name: name || null, form_code: "SCHED-C",
+      data: {}, created_by: state.user.email || null,
+    }).select().single();
+    scCreate.disabled = false;
+    if (error) { toast(error.message); return; }
+    dropTaxCache();
+    state.taxOpen = data && data.id ? data.id : null;
+    toast("Schedule C requested from " + email);
     await renderView();
   });
 }
@@ -1500,8 +1647,9 @@ async function renderOnboarding(view, team) {
   if (!isBoss) {
     const mine = byEmail(myEmail).filter((t) => t.side === "employee");
     const myTax = taxForms.filter((f) => String(f.email || "").toLowerCase() === myEmail);
+    const myDocs = myTax.some((f) => (TAX_FORMS[f.form_code] || {}).doc);
     const myTaxHtml = myTax.length
-      ? `<div class="sec"><div class="sec-head"><h2>Your tax form</h2><span class="mini">${myTax.every((f) => f.status === "signed") ? "signed" : "fill in and sign"}</span></div>${myTax.map((f) => taxFormPanelHtml(f, false)).join("")}<div class="stat-sub">Where you work decides the form. Fill in the fields, draw your signature, then sign. Your manager keeps the signed copy.</div></div>`
+      ? `<div class="sec"><div class="sec-head"><h2>${myDocs ? "Your forms to sign" : "Your tax form"}</h2><span class="mini">${myTax.every((f) => f.status === "signed") ? "signed" : "fill in and sign"}</span></div>${myTax.map((f) => taxFormPanelHtml(f, false)).join("")}<div class="stat-sub">${myDocs ? "Read each document, fill in the fields, draw your signature, then sign. Your manager keeps the signed copy." : "Where you work decides the form. Fill in the fields, draw your signature, then sign. Your manager keeps the signed copy."}</div></div>`
       : "";
     view.innerHTML = `<div class="sec"><div class="sec-head"><h2>Your onboarding</h2><span class="mini">${esc(progress(mine))}</span></div>
       ${mine.length
@@ -1562,14 +1710,17 @@ async function renderOnboarding(view, team) {
 
   const taxList = taxForms.slice().sort((a, b) => String(a.name || a.email).localeCompare(String(b.name || b.email)));
   const taxOpenRec = taxList.find((f) => f.id === state.taxOpen);
-  const taxCard = (f) => `<div class="card" style="display:flex;justify-content:space-between;gap:12px;align-items:center;margin-bottom:10px">
+  const taxCard = (f) => {
+    const fd = TAX_FORMS[f.form_code] || {};
+    return `<div class="card" style="display:flex;justify-content:space-between;gap:12px;align-items:center;margin-bottom:10px">
       <div>
-        <div style="font-weight:600">${esc(f.name || f.email)} <span class="pill">${esc((TAX_FORMS[f.form_code] || {}).label || f.form_code)}</span> <span class="pill ${f.status === "signed" ? "green" : "amber"}">${f.status === "signed" ? "signed" : "not signed"}</span></div>
-        <div class="mini">${esc(f.email)} · works from ${esc(taxPlace(f))}</div>
+        <div style="font-weight:600">${esc(f.name || f.email)} <span class="pill">${esc(fd.label || f.form_code)}</span> <span class="pill ${f.status === "signed" ? "green" : "amber"}">${f.status === "signed" ? "signed" : "not signed"}</span></div>
+        <div class="mini">${esc(f.email)}${fd.doc ? " · " + esc(fd.sub) : " · works from " + esc(taxPlace(f))}</div>
       </div>
-      <button class="link-btn" type="button" data-tfopenrec="${esc(f.id)}">${state.taxOpen === f.id ? "Hide form" : "Open form"}</button>
+      <button class="link-btn" type="button" data-tfopenrec="${esc(f.id)}">${state.taxOpen === f.id ? "Hide" : (fd.doc ? "Open schedule" : "Open form")}</button>
     </div>`;
-  const taxSecHtml = `<div class="sec"><div class="sec-head"><h2>Contractor tax forms</h2><span class="mini">Country picks the form: W-9 in the United States, W-8BEN everywhere else</span></div>
+  };
+  const taxSecHtml = `<div class="sec"><div class="sec-head"><h2>Contractor forms</h2><span class="mini">W-9 in the United States, W-8BEN everywhere else, plus Schedule C for anyone handling customer data</span></div>
       ${taxOpenRec ? taxFormPanelHtml(taxOpenRec) : ""}
       <div class="card">
         <div class="tf-add">
@@ -1580,6 +1731,14 @@ async function renderOnboarding(view, team) {
           <button class="btn btn-primary" type="button" id="tfCreate">Create form</button>
         </div>
         <div class="mini" style="margin-top:8px">Pick the country they work from. In the United States pick the state too: the form is a W-9 with a U.S. Taxpayer Identification Number. Anywhere else it is a W-8BEN. Only that person can fill in and sign the form: they open Business OS with their own email and find it at the top of Onboarding. You create the form here and follow its status.</div>
+      </div>
+      <div class="card">
+        <div class="tf-add">
+          <input class="input" id="scName" placeholder="Full name" />
+          <input class="input" id="scEmail" placeholder="name@email.com" />
+          <button class="btn btn-primary" type="button" id="scCreate">Request Schedule C</button>
+        </div>
+        <div class="mini" style="margin-top:8px">Schedule C is the data processing and information security schedule. Send it to anyone who will handle sensitive customer personal information: they open it at the top of Onboarding, read it, sign it, and the signed PDF is filed here. It sits alongside the tax form, so a person can have both.</div>
       </div>
       ${taxList.length ? taxList.map(taxCard).join("") : `<div class="empty">No contractor tax forms yet.</div>`}
     </div>`;
