@@ -1584,35 +1584,51 @@ async function renderOnboarding(view, team) {
     }
     const gk = stepGuideKey(t.title);
     const g = gk ? guideForKey(gk) : null;
-    const num = idx == null ? "" : `<span style="display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;background:#eef2f7;color:#16294A;font-size:12px;font-weight:700;flex:none">${idx + 1}</span>`;
+    const num = idx == null ? "" : `<span style="display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;background:#fff;border:1px solid #e2e8f0;color:#16294A;font-size:12px;font-weight:700;flex:none">${idx + 1}</span>`;
     const doneStyle = t.status === "done" ? "text-decoration:line-through;color:#94a3b8" : "";
-    return `<div style="padding:9px 0;border-top:1px solid #eef2f7">
-      <div style="display:flex;gap:10px;align-items:flex-start">
+    const open = !!(state.obOpen && state.obOpen[t.id]);
+    const canManage = canTick && isBoss;
+    return `<div style="border-top:1px solid rgba(0,0,0,.08)">
+      <div style="display:flex;gap:10px;align-items:flex-start;padding:9px 0">
         <input type="checkbox" data-obtick="${esc(t.id)}" ${t.status === "done" ? "checked" : ""} ${canTick ? "" : "disabled"} style="margin-top:3px;width:15px;height:15px;cursor:pointer;flex:none" />
         <div style="flex:1;min-width:0">
-          <button type="button" ${g ? `data-obopen="${esc(gk)}"` : "disabled"} style="all:unset;box-sizing:border-box;display:flex;gap:8px;align-items:center;width:100%;cursor:${g ? "pointer" : "default"}">
+          <button type="button" data-obtog="${esc(t.id)}" style="all:unset;box-sizing:border-box;display:flex;gap:8px;align-items:center;width:100%;cursor:pointer">
             ${num}
             <span style="font-weight:600;${doneStyle}">${esc(t.title)}</span>
-            ${g ? `<span class="mini" style="margin-left:auto;white-space:nowrap" data-obmore>How it should look &rsaquo;</span>` : ""}
+            ${t.detail ? "" : `<span class="mini" style="font-style:italic">no description</span>`}
+            <span class="mini" style="margin-left:auto;white-space:nowrap;flex:none">${open ? "Close" : "Open"} &#8250;</span>
           </button>
-          ${t.detail ? `<div class="mini" style="margin-top:4px">${linkify(t.detail)}</div>` : ""}
-          ${g ? `<div class="hide" data-obpanel style="margin-top:12px;border:1px solid #e6ebf3;border-radius:12px;padding:14px;background:#fbfcfe">
-            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:18px">
-              <div>
-                <div class="mini" style="text-transform:uppercase;letter-spacing:.04em;font-weight:600;margin-bottom:8px">Do this</div>
-                <ol style="margin:0;padding-left:18px;display:grid;gap:7px;font-size:14px;line-height:1.5">${g.steps.map((x) => `<li>${linkify(x)}</li>`).join("")}</ol>
+          ${open ? `<div style="margin-top:6px">
+            <div class="mini" style="line-height:1.55">${t.detail ? linkify(t.detail) : "No description yet. Use Edit to add one."}</div>
+            ${t.status === "done" && t.done_by ? `<div class="mini" style="margin-top:2px">Ticked by ${esc(t.done_by)}</div>` : ""}
+            ${g ? `<div style="margin-top:10px">
+              <button class="link-btn" type="button" data-obopen="${esc(gk)}"><span data-obmore>How it should look &rsaquo;</span></button>
+              <div class="hide" data-obpanel style="margin-top:10px;border:1px solid #e6ebf3;border-radius:12px;padding:14px;background:#fff">
+                <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:18px">
+                  <div>
+                    <div class="mini" style="text-transform:uppercase;letter-spacing:.04em;font-weight:600;margin-bottom:8px">Do this</div>
+                    <ol style="margin:0;padding-left:18px;display:grid;gap:7px;font-size:14px;line-height:1.5">${g.steps.map((x) => `<li>${linkify(x)}</li>`).join("")}</ol>
+                  </div>
+                  <div>
+                    <div class="mini" style="text-transform:uppercase;letter-spacing:.04em;font-weight:600;margin-bottom:8px">How it should look</div>
+                    ${g.preview}
+                  </div>
+                </div>
               </div>
-              <div>
-                <div class="mini" style="text-transform:uppercase;letter-spacing:.04em;font-weight:600;margin-bottom:8px">How it should look</div>
-                ${g.preview}
-              </div>
-            </div>
+            </div>` : ""}
+            ${canManage ? `<div style="display:flex;gap:14px;margin-top:10px"><button class="link-btn" type="button" data-obedit="${esc(t.id)}">Edit</button><button class="link-btn" type="button" data-obdel="${esc(t.id)}">Remove</button></div>` : ""}
           </div>` : ""}
-          ${t.status === "done" && t.done_by ? `<div class="mini" style="margin-top:2px">Ticked by ${esc(t.done_by)}</div>` : ""}
         </div>
-        ${canTick && isBoss ? `<div style="display:flex;flex-direction:column;gap:2px;align-items:flex-end;flex:none"><button class="link-btn" type="button" data-obedit="${esc(t.id)}" style="margin-top:2px">Edit</button><button class="link-btn" type="button" data-obdel="${esc(t.id)}">Remove</button></div>` : ""}
       </div>
     </div>`;
+  };
+
+  const wireObTog = () => {
+    view.querySelectorAll("[data-obtog]").forEach((b) => b.addEventListener("click", async () => {
+      state.obOpen = state.obOpen || {};
+      if (state.obOpen[b.dataset.obtog]) delete state.obOpen[b.dataset.obtog]; else state.obOpen[b.dataset.obtog] = 1;
+      await renderView();
+    }));
   };
 
   const wireOpens = () => {
@@ -1659,6 +1675,7 @@ async function renderOnboarding(view, team) {
     </div>${myTaxHtml}`;
     wireTicks();
     wireOpens();
+    wireObTog();
     wireTaxForms(view, myTax, team);
     return;
   }
@@ -1720,7 +1737,7 @@ async function renderOnboarding(view, team) {
       <button class="link-btn" type="button" data-tfopenrec="${esc(f.id)}">${state.taxOpen === f.id ? "Hide" : (fd.doc ? "Open schedule" : "Open form")}</button>
     </div>`;
   };
-  const taxSecHtml = `<div class="sec"><div class="sec-head"><h2>Contractor forms</h2><span class="mini">W-9 in the United States, W-8BEN everywhere else, plus Schedule C for anyone handling customer data</span></div>
+  const taxSecHtml = `<div class="sec"><div class="sec-head"><h2>Tax forms and Schedule C</h2><span class="mini">W-9 in the United States, W-8BEN everywhere else, Schedule C for anyone handling customer data</span></div>
       ${taxOpenRec ? taxFormPanelHtml(taxOpenRec) : ""}
       <div class="card">
         <div class="tf-add">
@@ -1742,26 +1759,43 @@ async function renderOnboarding(view, team) {
       </div>
       ${taxList.length ? taxList.map(taxCard).join("") : `<div class="empty">No contractor tax forms yet.</div>`}
     </div>`;
+  const tplSideActive = state.obTplSide === "employee" ? "employee" : "admin";
+  const tplRowHtml = (x, i) => `<div data-tplrow style="border-top:1px solid rgba(0,0,0,.07);margin-top:8px">
+      <div style="display:flex;gap:10px;align-items:center;padding:9px 0">
+        <button type="button" data-tpltog style="all:unset;box-sizing:border-box;flex:1;min-width:0;display:flex;gap:10px;align-items:center;cursor:pointer">
+          <span style="display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;background:#fff;border:1px solid #e2e8f0;color:#16294A;font-size:12px;font-weight:700;flex:none">${i + 1}</span>
+          <span style="flex:1;min-width:0;display:block">
+            <span style="display:block;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" data-tplprevtitle>${esc(x.title || "Untitled step")}</span>
+            <span class="mini" style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" data-tplprevdetail>${esc(x.detail || "No description")}</span>
+          </span>
+          <span class="mini" data-tpltoglbl style="flex:none;white-space:nowrap">Open &#8250;</span>
+        </button>
+        <button class="link-btn" type="button" data-tplrm style="flex:none">Remove</button>
+      </div>
+      <div class="hide" data-tplbody style="padding-bottom:12px">
+        <div style="display:grid;gap:6px">
+          <input class="input" data-tpltitle value="${esc(x.title)}" placeholder="Step title" />
+          <input class="input" data-tpldetail value="${esc(x.detail)}" placeholder="Description shown under the step" />
+        </div>
+      </div>
+    </div>`;
   const tplBlock = (side, label, steps) => {
     const adminSide = side === "admin";
     const bg = adminSide ? "#f3f7fc" : "#fbf7ee";
     const bd = adminSide ? "#c9d8ee" : "#ecd9b4";
     const ink = adminSide ? "#16294A" : "#8a5a12";
-    return `<div data-tplblock="${side}" style="background:${bg};border:1px solid ${bd};border-radius:14px;padding:14px 16px;margin-top:12px">
-      <div class="mini" style="text-transform:uppercase;letter-spacing:.04em;font-weight:600;color:${ink}">${label}</div>
-      <div data-tplrows>${steps.map((x) => `<div data-tplrow style="display:flex;gap:10px;align-items:flex-start;padding:9px 0;border-top:1px solid rgba(0,0,0,.07);margin-top:8px">
-          <div style="flex:1;min-width:0;display:grid;gap:6px">
-            <input class="input" data-tpltitle value="${esc(x.title)}" placeholder="Step title" />
-            <input class="input" data-tpldetail value="${esc(x.detail)}" placeholder="Description shown under the step" />
-          </div>
-          <button class="link-btn" type="button" data-tplrm style="margin-top:6px">Remove</button>
-        </div>`).join("")}</div>
+    return `<div data-tplblock="${side}" class="${side === tplSideActive ? "" : "hide"}" style="background:${bg};border:1px solid ${bd};border-radius:14px;padding:14px 16px;margin-top:12px">
+      <div class="mini" style="text-transform:uppercase;letter-spacing:.04em;font-weight:600;color:${ink}">${label} <span style="text-transform:none;letter-spacing:0;font-weight:400;color:#64748b">${steps.length} steps</span></div>
+      <div data-tplrows>${steps.map((x, i) => tplRowHtml(x, i)).join("")}</div>
       <button class="btn btn-ghost" type="button" data-tpladd="${side}" style="margin-top:10px">Add step</button>
     </div>`;
   };
-  const tplHtml = `<div class="sec"><div class="sec-head"><h2>Checklist template</h2><span class="mini">Used for every new person, and by Apply to everyone</span></div>
-      <div class="card">
+  const tplHtml = `<div class="sec"><div class="card">
         <div class="mini">Edit the standard steps once and save the template. Apply to everyone updates the title and description of matching steps on every existing checklist, adds steps people are missing, and keeps steps you added by hand.</div>
+        <div class="tabs" style="margin-top:12px;margin-bottom:0">
+          <button class="tab${tplSideActive === "admin" ? " on" : ""}" type="button" data-tpltab="admin">Admin steps ${n0(tplSteps("admin").length)}</button>
+          <button class="tab${tplSideActive === "employee" ? " on" : ""}" type="button" data-tpltab="employee">Employee steps ${n0(tplSteps("employee").length)}</button>
+        </div>
         ${tplBlock("admin", "Admin steps", tplSteps("admin"))}
         ${tplBlock("employee", "Employee steps", tplSteps("employee"))}
         <div style="display:flex;gap:10px;margin-top:14px;flex-wrap:wrap;align-items:center">
@@ -1770,6 +1804,8 @@ async function renderOnboarding(view, team) {
           <span class="mini" id="tplMsg"></span>
         </div>
       </div></div>`;
+  const obTabs = [["template", "Checklist template"], ["people", "People " + n0(people.length)], ["forms", "Contractor forms " + n0(taxList.length)]];
+  const obTab = obTabs.some((x) => x[0] === state.obTab) ? state.obTab : "template";
   view.innerHTML = `<div class="grid g4">
       ${kpi("Onboarding started", n0(started.length), started.length ? n0(finished.length) + " fully set up" : "No one started yet")}
       ${kpi("Admin steps left", n0(adminLeft), "The setup work on your side")}
@@ -1785,11 +1821,15 @@ async function renderOnboarding(view, team) {
         </div>
         <div id="obMsg" class="stat-sub" style="margin-top:10px">Adds the person to Team as an invited member and seeds the admin and employee checklists. Their sections and companies are set under Access. Nothing is emailed from this screen, so send the note that appears here.</div>
       </div></div>
-    ${tplHtml}
-    <div class="sec"><div class="sec-head"><h2>People</h2><span class="mini">Admin steps first, employee steps underneath, each on its own colour</span></div>
-      ${people.length ? people.map(personCard).join("") : `<div class="empty">No one on this plan yet.</div>`}
-      <div class="card"><div class="mini">Admin steps are yours to do. Employee steps are for the new hire to tick in their own login, under Onboarding. A member only ever sees their own employee list, never the admin side.</div></div>
-    </div>${taxSecHtml}`;
+    <div class="tabs">${obTabs.map((t) => `<button class="tab${obTab === t[0] ? " on" : ""}" type="button" data-obtab="${t[0]}">${esc(t[1])}</button>`).join("")}</div>
+    <div data-obtabpanel="template" class="${obTab === "template" ? "" : "hide"}">${tplHtml}</div>
+    <div data-obtabpanel="people" class="${obTab === "people" ? "" : "hide"}">
+      <div class="sec"><div class="sec-head"><h2>People</h2><span class="mini">Admin steps first, employee steps underneath, each on its own colour. Click a step to open it.</span></div>
+        ${people.length ? people.map(personCard).join("") : `<div class="empty">No one on this plan yet.</div>`}
+        <div class="card"><div class="mini">Admin steps are yours to do. Employee steps are for the new hire to tick in their own login, under Onboarding. A member only ever sees their own employee list, never the admin side.</div></div>
+      </div>
+    </div>
+    <div data-obtabpanel="forms" class="${obTab === "forms" ? "" : "hide"}">${taxSecHtml}</div>`;
 
   const seedFor = async (email) => {
     const seed = [];
@@ -1834,6 +1874,17 @@ async function renderOnboarding(view, team) {
     await renderView();
   }));
 
+  view.querySelectorAll("[data-obtab]").forEach((b) => b.addEventListener("click", () => {
+    state.obTab = b.dataset.obtab;
+    view.querySelectorAll("[data-obtab]").forEach((x) => x.classList.toggle("on", x.dataset.obtab === state.obTab));
+    view.querySelectorAll("[data-obtabpanel]").forEach((pn) => pn.classList.toggle("hide", pn.dataset.obtabpanel !== state.obTab));
+  }));
+  view.querySelectorAll("[data-tpltab]").forEach((b) => b.addEventListener("click", () => {
+    state.obTplSide = b.dataset.tpltab;
+    view.querySelectorAll("[data-tpltab]").forEach((x) => x.classList.toggle("on", x.dataset.tpltab === state.obTplSide));
+    view.querySelectorAll("[data-tplblock]").forEach((pn) => pn.classList.toggle("hide", pn.dataset.tplblock !== state.obTplSide));
+  }));
+  wireObTog();
   view.querySelectorAll("[data-obedit]").forEach((b) => b.addEventListener("click", () => { state.obEdit = b.dataset.obedit; renderView(); }));
   view.querySelectorAll("[data-obecancel]").forEach((b) => b.addEventListener("click", () => { state.obEdit = null; renderView(); }));
   view.querySelectorAll("[data-obesave]").forEach((b) => b.addEventListener("click", async () => {
@@ -1845,6 +1896,8 @@ async function renderOnboarding(view, team) {
     const { error } = await db.from("onboarding_tasks").update({ title, detail: detail || null, updated_at: new Date().toISOString() }).eq("id", b.dataset.obesave);
     b.disabled = false;
     if (error) { toast(error.message); return; }
+    state.obOpen = state.obOpen || {};
+    state.obOpen[b.dataset.obesave] = 1;
     state.obEdit = null;
     dropCache();
     toast("Step updated.");
@@ -1855,20 +1908,45 @@ async function renderOnboarding(view, team) {
     title: String((r.querySelector("[data-tpltitle]") || {}).value || "").trim(),
     detail: String((r.querySelector("[data-tpldetail]") || {}).value || "").trim(),
   })).filter((x) => x.title);
+  const wireTplRow = (row) => {
+    const body = row.querySelector("[data-tplbody]");
+    const lbl = row.querySelector("[data-tpltoglbl]");
+    const pt = row.querySelector("[data-tplprevtitle]");
+    const pd = row.querySelector("[data-tplprevdetail]");
+    const ti = row.querySelector("[data-tpltitle]");
+    const di = row.querySelector("[data-tpldetail]");
+    const tog = row.querySelector("[data-tpltog]");
+    if (tog && body) tog.addEventListener("click", () => {
+      const opening = body.classList.contains("hide");
+      body.classList.toggle("hide", !opening);
+      if (lbl) lbl.innerHTML = opening ? "Close &#8250;" : "Open &#8250;";
+    });
+    const sync = () => {
+      if (pt && ti) pt.textContent = ti.value.trim() || "Untitled step";
+      if (pd && di) pd.textContent = di.value.trim() || "No description";
+    };
+    if (ti) ti.addEventListener("input", sync);
+    if (di) di.addEventListener("input", sync);
+    const rm = row.querySelector("[data-tplrm]");
+    if (rm) rm.addEventListener("click", () => row.remove());
+  };
+  view.querySelectorAll("[data-tplrow]").forEach(wireTplRow);
   view.querySelectorAll("[data-tpladd]").forEach((b) => b.addEventListener("click", () => {
     const host = view.querySelector('[data-tplblock="' + b.dataset.tpladd + '"] [data-tplrows]');
     if (!host) return;
-    const row = document.createElement("div");
-    row.setAttribute("data-tplrow", "");
-    row.style.cssText = "display:flex;gap:10px;align-items:flex-start;padding:9px 0;border-top:1px solid rgba(0,0,0,.07);margin-top:8px";
-    row.innerHTML = '<div style="flex:1;min-width:0;display:grid;gap:6px"><input class="input" data-tpltitle placeholder="Step title" /><input class="input" data-tpldetail placeholder="Description shown under the step" /></div><button class="link-btn" type="button" data-tplrm style="margin-top:6px">Remove</button>';
+    const tmp = document.createElement("div");
+    tmp.innerHTML = tplRowHtml({ title: "", detail: "" }, host.querySelectorAll("[data-tplrow]").length);
+    const row = tmp.firstElementChild;
+    if (!row) return;
     host.appendChild(row);
-    const rm = row.querySelector("[data-tplrm]");
-    if (rm) rm.addEventListener("click", () => row.remove());
+    wireTplRow(row);
+    const body = row.querySelector("[data-tplbody]");
+    if (body) body.classList.remove("hide");
+    const lbl = row.querySelector("[data-tpltoglbl]");
+    if (lbl) lbl.innerHTML = "Close &#8250;";
     const ti = row.querySelector("[data-tpltitle]");
     if (ti) ti.focus();
   }));
-  view.querySelectorAll("[data-tplrm]").forEach((b) => b.addEventListener("click", () => { const r = b.closest("[data-tplrow]"); if (r) r.remove(); }));
 
   const tplSaveBtn = $("tplSave");
   const tplApplyBtn = $("tplApply");
