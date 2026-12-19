@@ -741,18 +741,17 @@ const ONBOARD_ADMIN_STEPS = [
   { title: "Set their access", detail: "On Team, pick the companies and sections the role needs. Sales only on one company is the usual choice for a sales seat." },
   { title: "Send the sign in note", detail: "Send the invite note from Team: the login link, the work email and the first password." },
   { title: "Add them to the shared drive folders", detail: "Give the work email access to the Google Drive folders that role works in." },
-  { title: "Collect headshot and payment details", detail: "Ask for the headshot and the payroll details on day one, and keep the file in the Agiele Finance drive folder, not in chat." },
   { title: "Collect the tax form and Schedule C", detail: "Under Contractor forms, create a form for the person: W-9 for anyone working in the United States, W-8BEN for anyone working from another country. Also request Schedule C, the data processing and information security schedule, for anyone who will handle customer personal information. Only that person can read, fill in and sign, from their own login under Onboarding." },
 ];
 
 const ONBOARD_EMPLOYEE_STEPS = [
-  { title: "Log in to your work email", detail: "Sign in at your work address, set your own password, and send one test mail to your manager. The Setup guide above walks through it." },
-  { title: "Add your work mail to your phone", detail: "iPhone: Settings, Mail, Accounts, Add Account, Google. Android: Gmail app, Add another account. Use the work address." },
+  { title: "Log in to your work email", detail: "Sign in at your work address and send one test mail to confirm it sends and receives." },
+  { title: "Sign in to Business OS", detail: "Open runbusinessos.vercel.app/login, sign in with your work email and confirm you can open the sections for your role." },
   { title: "Add the standard email signature", detail: "One per line, in this order: your name, your role, Agiele Finance, finance.agiele.com, your work email, (628) 800-6840, 3553 Tyco Dr, Riverside, CA 92501." },
-  { title: "Send your headshot", detail: "Plain wall, head and shoulders, face in the top half, square crop about 1000 by 1000, no filters. Send the file to your manager." },
-  { title: "Send your payment details", detail: "Name on the account, mailing address, bank name, routing or transit number, account number, plus a void cheque photo. Mail it to clientsuccess@agiele.com." },
-  { title: "Sign in to Business OS", detail: "Open runbusinessos.vercel.app/login with your work email and check you can open the sections your manager gave you." },
+  { title: "Add your work mail to your phone", detail: "Turn on the work account in your phone mail app so replies reach you." },
+  { title: "Download the contractor form and send it to clientsuccess@agiele.com", detail: "Download the form for where you work: W-9 if you are in the United States (runbusinessos.vercel.app/assets/forms/fw9.pdf), W-8BEN if you are outside the United States (runbusinessos.vercel.app/assets/forms/fw8ben.pdf). Fill it in, sign it, save it as a PDF and email it to clientsuccess@agiele.com. If a form card is waiting for you on this page, you can fill and sign it there instead." },
   { title: "Tell your manager you are set up", detail: "Reply to the onboarding mail once everything above is done." },
+  { title: "Sign in to https://app.getjuno.com/ using your company email address", detail: "Open app.getjuno.com in a browser, sign in with your company email address and the first password your manager shared, then set your own password." },
 ];
 
 /* ---------------- onboarding guide ---------------- */
@@ -1708,6 +1707,7 @@ async function renderOnboarding(view, team) {
     const adminT = mine.filter((t) => t.side === "admin");
     const empT = mine.filter((t) => t.side === "employee");
     const allDone = mine.length && mine.every((t) => t.status === "done");
+    const pOpen = !!(state.obPc && state.obPc[p.email]);
     return `<div class="card" style="margin-bottom:14px">
       <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap">
         <div>
@@ -1717,11 +1717,14 @@ async function renderOnboarding(view, team) {
         <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">${mine.length
           ? `<span class="pill ${allDone ? "green" : "amber"}">${esc(allDone ? "all steps done" : progress(mine))}</span>`
           : `<button class="btn btn-primary" type="button" data-obseed="${esc(tag)}">Start checklist</button>`}
-          <button class="link-btn" type="button" data-obacc>Set access</button></div>
+          <button class="link-btn" type="button" data-obacc>Set access</button>
+          ${mine.length ? `<button class="link-btn" type="button" data-obpc="${esc(p.email)}">${pOpen ? "Collapse steps &#8249;" : "Expand steps &#8250;"}</button>` : ""}</div>
       </div>
+      <div data-pcbody class="${pOpen ? "" : "hide"}">
       ${mine.length
         ? `${colBlock("Admin steps", "admin", adminT, tag)}${colBlock("Employee steps", "employee", empT, tag)}`
         : `<div class="mini" style="margin-top:10px">Start the checklist to add the standard admin and employee steps.</div>`}
+      </div>
     </div>`;
   };
 
@@ -1821,7 +1824,7 @@ async function renderOnboarding(view, team) {
         </div>
         <div id="obMsg" class="stat-sub" style="margin-top:10px">Adds the person to Team as an invited member and seeds the admin and employee checklists. Their sections and companies are set under Access. Nothing is emailed from this screen, so send the note that appears here.</div>
       </div></div>
-    <div class="tabs">${obTabs.map((t) => `<button class="tab${obTab === t[0] ? " on" : ""}" type="button" data-obtab="${t[0]}">${esc(t[1])}</button>`).join("")}</div>
+    <div class="tabs" style="margin:20px 0 22px">${obTabs.map((t) => `<button class="tab${obTab === t[0] ? " on" : ""}" type="button" data-obtab="${t[0]}">${esc(t[1])}</button>`).join("")}</div>
     <div data-obtabpanel="template" class="${obTab === "template" ? "" : "hide"}">${tplHtml}</div>
     <div data-obtabpanel="people" class="${obTab === "people" ? "" : "hide"}">
       <div class="sec"><div class="sec-head"><h2>People</h2><span class="mini">Admin steps first, employee steps underneath, each on its own colour. Click a step to open it.</span></div>
@@ -1885,6 +1888,16 @@ async function renderOnboarding(view, team) {
     view.querySelectorAll("[data-tplblock]").forEach((pn) => pn.classList.toggle("hide", pn.dataset.tplblock !== state.obTplSide));
   }));
   wireObTog();
+  view.querySelectorAll("[data-obpc]").forEach((b) => b.addEventListener("click", () => {
+    state.obPc = state.obPc || {};
+    const email = b.dataset.obpc;
+    const opening = !state.obPc[email];
+    if (opening) state.obPc[email] = 1; else delete state.obPc[email];
+    const card = b.closest(".card");
+    const body = card ? card.querySelector("[data-pcbody]") : null;
+    if (body) body.classList.toggle("hide", !opening);
+    b.innerHTML = opening ? "Collapse steps &#8249;" : "Expand steps &#8250;";
+  }));
   view.querySelectorAll("[data-obedit]").forEach((b) => b.addEventListener("click", () => { state.obEdit = b.dataset.obedit; renderView(); }));
   view.querySelectorAll("[data-obecancel]").forEach((b) => b.addEventListener("click", () => { state.obEdit = null; renderView(); }));
   view.querySelectorAll("[data-obesave]").forEach((b) => b.addEventListener("click", async () => {
