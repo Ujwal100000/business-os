@@ -1276,11 +1276,21 @@ function leadDetailHtml(lead, notes, docs) {
       <div class="mini">${esc(leadWhen(n.created_at))}${n.author ? " · " + esc(n.author) : ""}</div>
       <div class="ld-note">${linkify(n.body)}</div>
     </div>`;
-  const docRow = (d) => `<div class="ld-item ld-item-row">
-      <a href="${esc(leadLink(d.url))}" target="_blank" rel="noopener">${esc(d.label || d.url)}</a>
+  /* A document is either a link (https) or a file in the private lead-documents
+     bucket, stored as "storage:<path>" and opened with a short signed link. */
+  const docRow = (d) => {
+    const isFile = String(d.url || "").indexOf("storage:") === 0;
+    const path = isFile ? String(d.url).slice(8) : "";
+    const name = esc(d.label || (isFile ? path.split("/").pop() : d.url));
+    const openEl = isFile
+      ? `<button class="link-btn ld-doc-name" type="button" data-lddocopen="${esc(path)}">${name}</button>`
+      : `<a href="${esc(leadLink(d.url))}" target="_blank" rel="noopener">${name}</a>`;
+    return `<div class="ld-item ld-item-row">
+      ${openEl}
       <span class="mini" style="margin-left:auto;white-space:nowrap">${esc(day(d.created_at))}</span>
-      <button class="link-btn" type="button" data-lddocdel="${esc(d.id)}">Remove</button>
+      <button class="link-btn" type="button" data-lddocdel="${esc(d.id)}" data-lddocpath="${esc(path)}">Remove</button>
     </div>`;
+  };
   return `<div class="ld-head">
       <div>
         <h2 class="ld-title">${esc(lead.name || "Contact")}</h2>
@@ -1308,11 +1318,12 @@ function leadDetailHtml(lead, notes, docs) {
     <div class="ld-sec">
       <div class="ld-lab">Documents and links <span class="ld-count">${n0(docs.length)}</span></div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
-        <input class="input" id="ldDocLabel" placeholder="What it is, for example Void cheque" style="max-width:220px" />
-        <input class="input" id="ldDocUrl" placeholder="Link to the file or page" style="flex:1;min-width:180px" />
-        <button class="btn" type="button" id="ldDocAdd">Add</button>
+        <input class="input" id="ldDocLabel" placeholder="What it is, for example Void cheque" style="max-width:200px" />
+        <input class="input" id="ldDocUrl" placeholder="Link to the file or page" style="flex:1;min-width:150px" />
+        <button class="btn" type="button" id="ldDocAdd">Add link</button>
+        <label class="btn btn-ghost" style="cursor:pointer;margin:0">Upload file<input type="file" id="ldFile" style="display:none" /></label>
       </div>
-      <div style="margin-top:10px">${docs.length ? docs.map(docRow).join("") : `<div class="ld-item mini">Nothing yet. Add a link to anything the client sent, and the website above covers their site.</div>`}</div>
+      <div style="margin-top:10px">${docs.length ? docs.map(docRow).join("") : `<div class="ld-item mini">Nothing yet. Upload a file the client sent, or paste a link to it. The website above covers their site.</div>`}</div>
     </div>`;
 }
 
@@ -1382,9 +1393,31 @@ async function loadLeadPanel(id) {
     toast("Document added.");
     loadLeadPanel(id);
   });
+  const fileEl = panel.querySelector("#ldFile");
+  if (fileEl) fileEl.addEventListener("change", async (ev) => {
+    const f = ev.target.files && ev.target.files[0];
+    if (!f) return;
+    if (f.size > 10 * 1024 * 1024) { toast("That file is over 10 MB. Compress it or paste a link instead."); return; }
+    toast("Uploading " + f.name + "...");
+    const safe = String(f.name).replace(/[^A-Za-z0-9._-]+/g, "_");
+    const path = state.workspace.id + "/" + id + "/" + Date.now() + "-" + safe;
+    const { error: upErr } = await db.storage.from("lead-documents").upload(path, f, { upsert: false });
+    if (upErr) { toast(upErr.message); return; }
+    const label = (panel.querySelector("#ldDocLabel").value || "").trim() || f.name;
+    const { error: e2 } = await db.from("lead_documents").insert({ workspace_id: state.workspace.id, lead_id: id, label, url: "storage:" + path, added_by: state.user.email || null });
+    if (e2) { toast(e2.message); return; }
+    toast("File added.");
+    loadLeadPanel(id);
+  });
+  panel.querySelectorAll("[data-lddocopen]").forEach((b) => b.addEventListener("click", async () => {
+    const { data: signed, error: se } = await db.storage.from("lead-documents").createSignedUrl(b.dataset.lddocopen, 3600);
+    if (se || !signed) { toast(se ? se.message : "Could not open the file."); return; }
+    window.open(signed.signedUrl, "_blank", "noopener");
+  }));
   panel.querySelectorAll("[data-lddocdel]").forEach((b) => b.addEventListener("click", async () => {
     const { error: e2 } = await db.from("lead_documents").delete().eq("id", b.dataset.lddocdel);
     if (e2) { toast(e2.message); return; }
+    if (b.dataset.lddocpath) await db.storage.from("lead-documents").remove([b.dataset.lddocpath]);
     toast("Document removed.");
     loadLeadPanel(id);
   }));
