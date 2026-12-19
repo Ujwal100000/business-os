@@ -1106,7 +1106,7 @@ async function renderOnboarding(view, team) {
     const href = "mailto:" + email + "?subject=" + encodeURIComponent("You have been added to " + state.workspace.name + " on Business OS") + "&body=" + encodeURIComponent(note);
     box.innerHTML = `<div style="margin-bottom:8px">Started for ${esc(email)}. Nothing has been emailed yet. Send the note below.</div>
       <textarea class="input" id="obNote" rows="8" style="width:100%;max-width:640px;font-family:ui-monospace,monospace;font-size:12px">${esc(note)}</textarea>
-      <div style="display:flex;gap:10px;margin-top:8px;flex-wrap:wrap"><a class="btn" href="${esc(href)}">Open in mail app</a><button class="btn" id="obCopy" type="button">Copy note</button></div>`;
+      <div style="display:flex;gap:10px;margin-top:8px;flex-wrap:wrap"><a class="btn btn-ghost" href="${esc(href)}">Open in mail app</a><button class="btn" id="obCopy" type="button">Copy note</button></div>`;
     const cp = $("obCopy");
     if (cp) cp.addEventListener("click", async () => {
       const ta = $("obNote");
@@ -1296,7 +1296,7 @@ function leadDetailHtml(lead, notes, docs) {
         <h2 class="ld-title">${esc(lead.name || "Contact")}</h2>
         <div class="mini" id="ldSub">${site ? `<a href="${esc(leadLink(site))}" target="_blank" rel="noopener">${esc(site)}</a>` : "no website yet"} · ${esc(leadSourceLabel(lead))} lead${lead.vertical ? " · " + esc(lead.vertical) : ""}</div>
       </div>
-      ${lead.email ? `<a class="btn" href="mailto:${esc(lead.email)}">Email</a>` : ""}
+      ${lead.email ? `<a class="btn btn-ghost" href="mailto:${esc(lead.email)}">Email</a>` : ""}
     </div>
     <div class="ld-grid">
       ${cell("Contact", `<div>${esc(lead.contact_name || "not entered")}${lead.title ? `<div class="mini">${esc(lead.title)}</div>` : ""}</div>`)}
@@ -2049,7 +2049,7 @@ async function renderView() {
         if (!box) return;
         box.innerHTML = `<div style="margin-bottom:8px">Seat reserved for ${esc(email)}. Nothing has been emailed yet. Send the note below, or ask Juno to send it.</div>
           <textarea class="input" id="tmNote" rows="7" style="width:100%;max-width:640px;font-family:ui-monospace,monospace;font-size:12px">${esc(note)}</textarea>
-          <div style="display:flex;gap:10px;margin-top:8px;flex-wrap:wrap"><a class="btn" href="${esc(href)}">Open in mail app</a><button class="btn" id="tmCopy" type="button">Copy note</button></div>`;
+          <div style="display:flex;gap:10px;margin-top:8px;flex-wrap:wrap"><a class="btn btn-ghost" href="${esc(href)}">Open in mail app</a><button class="btn" id="tmCopy" type="button">Copy note</button></div>`;
         const cp = $("tmCopy");
         if (cp) cp.addEventListener("click", async () => {
           const ta = $("tmNote");
