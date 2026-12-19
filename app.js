@@ -28,9 +28,9 @@ const MODULES = [
     { key: "social", label: "Social posts" },
     { key: "blog-plan", label: "Blog Plan" },
   ] },
-  { key: "technology", label: "Technology", sub: [
-    { key: "tools", label: "Tools" },
+  { key: "technology", label: "Technology", noOverview: true, sub: [
     { key: "build", label: "Build" },
+    { key: "tools", label: "Tools" },
   ] },
   { key: "connections", label: "Connected accounts" },
   { key: "team", label: "Team" },
@@ -155,6 +155,8 @@ function route() {
     return;
   }
   state.module = modKeys.indexOf(parts[0]) >= 0 ? parts[0] : "overview";
+  const modSelf = MODULES.find((m) => m.key === state.module);
+  if (modSelf && modSelf.noOverview && (modSelf.sub || []).length) state.module = modSelf.sub[0].key;
   state.slug = parts[1] || (state.companies[0] ? state.companies[0].slug : null);
   renderCompanies();
   renderNav();
@@ -238,7 +240,9 @@ function renderNav() {
   $("moduleNav").querySelectorAll(".module-item").forEach((el) => {
     el.addEventListener("click", () => {
       const keep = state.slug || (state.companies[0] ? state.companies[0].slug : "");
-      location.hash = el.dataset.mod + "/" + keep;
+      const self = MODULES.find((m) => m.key === el.dataset.mod);
+      const target = self && self.noOverview && (self.sub || []).length ? self.sub[0].key : el.dataset.mod;
+      location.hash = target + "/" + keep;
     });
   });
   const modLabel = (NAV_ITEMS.find((x) => x.key === state.module) || {}).label || "Overview";
@@ -256,7 +260,7 @@ function renderSubNav(parent) {
   const self = MODULES.find((x) => x.key === state.module && x.sub);
   const owner = parent ? MODULES.find((x) => x.key === parent.key) : self || null;
   if (!owner) { el.innerHTML = ""; return; }
-  const tabs = [{ key: owner.key, label: owner.label + " overview" }].concat(owner.sub.filter((k) => moduleAllowed(k.key)));
+  const tabs = (owner.noOverview ? [] : [{ key: owner.key, label: owner.label + " overview" }]).concat(owner.sub.filter((k) => moduleAllowed(k.key)));
   el.innerHTML = tabs.map((k) => `<button class="subnav-tab${state.module === k.key ? " on" : ""}" data-mod="${k.key}">${k.label}</button>`).join("");
   el.querySelectorAll(".subnav-tab").forEach((b) => {
     b.addEventListener("click", () => {
@@ -737,15 +741,161 @@ const ONBOARD_ADMIN_STEPS = [
   { title: "Set their access", detail: "On Team, pick the companies and sections the role needs. Sales only on one company is the usual choice for a sales seat." },
   { title: "Send the sign in note", detail: "Send the invite note from Team: the login link, the work email and the first password." },
   { title: "Add them to the shared drive folders", detail: "Give the work email access to the Google Drive folders that role works in." },
+  { title: "Collect headshot and payment details", detail: "Ask for the headshot and the payroll details on day one, and keep the file in the Agiele Finance drive folder, not in chat." },
 ];
 
 const ONBOARD_EMPLOYEE_STEPS = [
-  { title: "Log in to your work email", detail: "Sign in at your work address and send one test mail to confirm it sends and receives." },
-  { title: "Sign in to Business OS", detail: "Open runbusinessos.vercel.app/login, sign in with your work email and confirm you can open the sections for your role." },
+  { title: "Log in to your work email", detail: "Sign in at your work address, set your own password, and send one test mail to your manager. The Setup guide above walks through it." },
+  { title: "Add your work mail to your phone", detail: "iPhone: Settings, Mail, Accounts, Add Account, Google. Android: Gmail app, Add another account. Use the work address." },
   { title: "Add the standard email signature", detail: "One per line, in this order: your name, your role, Agiele Finance, finance.agiele.com, your work email, (628) 800-6840, 3553 Tyco Dr, Riverside, CA 92501." },
-  { title: "Add your work mail to your phone", detail: "Turn on the work account in your phone mail app so replies reach you." },
+  { title: "Send your headshot", detail: "Plain wall, head and shoulders, face in the top half, square crop about 1000 by 1000, no filters. Send the file to your manager." },
+  { title: "Send your payment details", detail: "Name on the account, mailing address, bank name, routing or transit number, account number, plus a void cheque photo. Mail it to clientsuccess@agiele.com." },
+  { title: "Sign in to Business OS", detail: "Open runbusinessos.vercel.app/login with your work email and check you can open the sections your manager gave you." },
+  { title: "Read the Setup guide for your role", detail: "Pick each step in the Setup guide and compare your own setup with the picture on the right." },
   { title: "Tell your manager you are set up", detail: "Reply to the onboarding mail once everything above is done." },
 ];
+
+/* ---------------- onboarding guide ---------------- */
+/* Step by step instructions for a new hire, with a picture of the finished
+   result beside each one. The picker keeps one topic on screen at a time. */
+const ONBOARD_GUIDE = [
+  {
+    key: "email",
+    label: "Log in to your work email",
+    steps: [
+      "Your work address is firstname@agiele.com. Your manager sends it with the first password when your seat is opened.",
+      "Open the mail site in a browser and sign in with the work address and the first password.",
+      "Set a new password you keep to yourself, at least 12 characters. Do not reuse a personal one.",
+      "If it asks for a phone number for recovery, use your own mobile number.",
+      "Send one test mail to your manager to confirm it sends and receives.",
+    ],
+    preview: `<div style="border:1px solid #e2e8f0;border-radius:12px;padding:16px;background:#fff;max-width:300px">
+        <div style="font-weight:640;margin-bottom:10px">Sign in</div>
+        <div style="border:1px solid #dbe3ef;border-radius:8px;padding:8px 10px;margin-bottom:8px;font-size:13px">firstname@agiele.com</div>
+        <div style="border:1px solid #dbe3ef;border-radius:8px;padding:8px 10px;font-size:13px;color:#94a3b8">your new password</div>
+        <div style="margin-top:10px;background:#16294A;color:#fff;border-radius:8px;padding:8px;text-align:center;font-size:13px">Next</div>
+        <div class="mini" style="margin-top:10px">Work mail only. Never forward it to a personal address.</div>
+      </div>`,
+  },
+  {
+    key: "phone",
+    label: "Add your work mail to your phone",
+    steps: [
+      "iPhone: Settings, then Mail, then Accounts, then Add Account, then Google.",
+      "Android: open the Gmail app, tap your photo, then Add another account, then Google.",
+      "Sign in with the work address and the new password you set.",
+      "Allow mail and calendar when it asks. Leave contacts off unless your manager asked for it.",
+      "Send a mail from the phone to confirm the account is the work one.",
+    ],
+    preview: `<div style="border:1px solid #e2e8f0;border-radius:18px;padding:14px;background:#fff;max-width:220px">
+        <div style="height:150px;border-radius:10px;background:#f2f6fc;padding:12px;font-size:12px;line-height:1.9">
+          <div>Settings</div>
+          <div style="opacity:.55">Mail</div>
+          <div style="opacity:.55">Accounts</div>
+          <div style="font-weight:600">Add account</div>
+          <div style="font-weight:600">Google</div>
+        </div>
+        <div class="mini" style="margin-top:10px">Look for your work address under Accounts when you are done.</div>
+      </div>`,
+  },
+  {
+    key: "signature",
+    label: "Set your email signature",
+    steps: [
+      "In the work mailbox open Settings, then See all settings, then General.",
+      "Scroll to Signature, click Create new, name it Work.",
+      "Type the seven lines below exactly, one per line. No logo, no colours, no extra quotes.",
+      "Tick Work for new mails and for replies, then click Save changes at the bottom.",
+      "Mail yourself once to check it lands at the bottom of the message.",
+    ],
+    preview: `<div style="border:1px solid #e2e8f0;border-radius:12px;padding:16px;background:#fff;max-width:320px;font-size:13px;line-height:1.5">
+        <div style="font-weight:700">Your Name</div>
+        <div>Sales</div>
+        <div>Agiele Finance</div>
+        <div>finance.agiele.com</div>
+        <div>firstname@agiele.com</div>
+        <div>(628) 800-6840</div>
+        <div>3553 Tyco Dr, Riverside, CA 92501</div>
+      </div>`,
+  },
+  {
+    key: "headshot",
+    label: "Send your headshot",
+    steps: [
+      "Stand against a plain wall with nothing behind you, in a light that reaches your face from the front.",
+      "Head and shoulders in the frame, face in the top half, looking straight at the camera.",
+      "No sunglasses, no hat, no heavy filters or edits.",
+      "Crop to a square, about 1000 by 1000 pixels, save as JPG or PNG named firstname-headshot.",
+      "Send the file to your manager. It goes on your profile and your mail account.",
+    ],
+    preview: `<div style="display:flex;gap:14px;flex-wrap:wrap;align-items:flex-start">
+        <div style="width:150px;height:150px;border-radius:12px;border:1px solid #e2e8f0;background:#eef2f7;position:relative;overflow:hidden">
+          <div style="position:absolute;left:50%;top:30px;width:54px;height:54px;border-radius:50%;background:#c7d2e4;transform:translateX(-50%)"></div>
+          <div style="position:absolute;left:50%;top:92px;width:104px;height:72px;border-radius:52px 52px 0 0;background:#c7d2e4;transform:translateX(-50%)"></div>
+        </div>
+        <div class="mini" style="max-width:190px">Plain wall. Head and shoulders. Face in the top half. Square, sharp, no filters.</div>
+      </div>`,
+  },
+  {
+    key: "payment",
+    label: "Send your payment details",
+    steps: [
+      "For payroll we need the name on your bank account, your mailing address, the bank name, the routing or transit number and the account number.",
+      "Add a photo of a void cheque or a bank letter showing the same details.",
+      "Mail it to clientsuccess@agiele.com with the subject Payment details and your full name.",
+      "Never post these details in a group chat or in the app. Mail only.",
+      "Check the first pay slip against these numbers once payroll starts.",
+    ],
+    preview: `<div style="border:1px solid #e2e8f0;border-radius:12px;padding:16px;background:#fff;max-width:320px;font-size:13px">
+        <div style="font-weight:640;margin-bottom:10px">Payment details</div>
+        ${["Legal name", "Mailing address", "Bank name", "Routing or transit number", "Account number"].map((f) => `<div style="margin-bottom:8px"><div class="mini">${f}</div><div style="border:1px solid #dbe3ef;border-radius:8px;padding:6px 10px;color:#94a3b8">required</div></div>`).join("")}
+        <div class="mini">Plus one photo of a void cheque.</div>
+      </div>`,
+  },
+  {
+    key: "businessos",
+    label: "Sign in to Business OS",
+    steps: [
+      "Open runbusinessos.vercel.app/login and sign in with your work email and the password you chose.",
+      "You land inside Plan 99 with the companies your manager ticked for you.",
+      "You only see the sections you were given. If one is missing, ask your manager, they can add it on Team.",
+      "Open Onboarding and tick these steps as you finish them.",
+      "Do not share your login. Everyone gets their own seat.",
+    ],
+    preview: `<div style="border:1px solid #e2e8f0;border-radius:12px;padding:16px;background:#fff;max-width:300px">
+        <div style="font-weight:640;margin-bottom:10px">Business OS</div>
+        <div style="border:1px solid #dbe3ef;border-radius:8px;padding:8px 10px;margin-bottom:8px;font-size:13px">firstname@agiele.com</div>
+        <div style="border:1px solid #dbe3ef;border-radius:8px;padding:8px 10px;font-size:13px;color:#94a3b8">your password</div>
+        <div style="margin-top:10px;background:#16294A;color:#fff;border-radius:8px;padding:8px;text-align:center;font-size:13px">Sign in</div>
+        <div class="mini" style="margin-top:10px">Then you land on the sections ticked for your role.</div>
+      </div>`,
+  },
+];
+
+function onboardGuideHtml() {
+  return `<div class="sec"><div class="sec-head"><h2>Setup guide</h2><span class="mini">Pick a step to see the instructions and how it should look</span></div>
+      <div class="card">
+        <select class="input" id="obGuideSel" style="max-width:340px">${ONBOARD_GUIDE.map((g) => `<option value="${esc(g.key)}">${esc(g.label)}</option>`).join("")}</select>
+        ${ONBOARD_GUIDE.map((g, i) => `<div data-obg="${esc(g.key)}" style="display:${i === 0 ? "grid" : "none"};grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:20px;margin-top:16px">
+          <div>
+            <div class="mini" style="text-transform:uppercase;letter-spacing:.04em;font-weight:600;margin-bottom:8px">Do this</div>
+            <ol style="margin:0;padding-left:18px;display:grid;gap:7px;font-size:14px;line-height:1.5">${g.steps.map((s) => `<li>${esc(s)}</li>`).join("")}</ol>
+          </div>
+          <div>
+            <div class="mini" style="text-transform:uppercase;letter-spacing:.04em;font-weight:600;margin-bottom:8px">How it should look</div>
+            ${g.preview}
+          </div>
+        </div>`).join("")}
+      </div></div>`;
+}
+
+function wireOnboardGuide(view) {
+  const sel = view.querySelector("#obGuideSel");
+  if (!sel) return;
+  sel.addEventListener("change", () => {
+    view.querySelectorAll("[data-obg]").forEach((el) => { el.style.display = el.dataset.obg === sel.value ? "grid" : "none"; });
+  });
+}
 
 async function renderOnboarding(view, team) {
   const isBoss = state.myRole === "owner" || state.myRole === "admin";
@@ -787,13 +937,14 @@ async function renderOnboarding(view, team) {
   /* An employee sees their own list only, with no admin side and no way to add or remove steps. */
   if (!isBoss) {
     const mine = byEmail(myEmail).filter((t) => t.side === "employee");
-    view.innerHTML = `<div class="sec"><div class="sec-head"><h2>Your onboarding</h2><span class="mini">${esc(progress(mine))}</span></div>
+    view.innerHTML = onboardGuideHtml() + `<div class="sec"><div class="sec-head"><h2>Your onboarding</h2><span class="mini">${esc(progress(mine))}</span></div>
       ${mine.length
         ? `<div class="card">${mine.map((t) => stepRow(t, true)).join("")}</div>
            <div class="stat-sub">Tick each step as you finish it. Your manager handles the account setup, so those steps stay on their list.</div>`
         : `<div class="empty">Nothing on your list yet. Your manager will add the steps when your account is ready.</div>`}
     </div>`;
     wireTicks();
+    wireOnboardGuide(view);
     return;
   }
 
@@ -835,8 +986,8 @@ async function renderOnboarding(view, team) {
     </div>`;
   };
 
-  view.innerHTML = `<div class="grid g4">
-      ${kpi("In onboarding", n0(started.length), started.length ? n0(finished.length) + " fully set up" : "No one started yet")}
+  view.innerHTML = onboardGuideHtml() + `<div class="grid g4">
+      ${kpi("Onboarding started", n0(started.length), started.length ? n0(finished.length) + " fully set up" : "No one started yet")}
       ${kpi("Admin steps left", n0(adminLeft), "The setup work on your side")}
       ${kpi("Employee steps left", n0(empLeft), "What each person ticks off")}
       ${kpi("People on the team", n0(people.length), "Onboarded one at a time")}
@@ -896,6 +1047,7 @@ async function renderOnboarding(view, team) {
     await renderView();
   }));
 
+  wireOnboardGuide(view);
   const startBtn = $("obStart");
   if (startBtn) startBtn.addEventListener("click", async () => {
     const msgBox = $("obMsg");
@@ -1662,20 +1814,24 @@ async function renderView() {
       const all = await get("tech_stack", { workspace_id: state.workspace.id });
       const companyName = new Map(state.companies.map((x) => [x.id, x.name]));
       const norm = (v) => String(v || "").toLowerCase();
-      const spend = all.reduce((a, t) => a + Number(t.monthly_cost || 0), 0);
-      const inUse = all.filter((t) => norm(t.status) === "in use").length;
-      const planned = all.filter((t) => norm(t.status) === "planned").length;
-      const uncovered = all.filter((t) => !t.monthly_cost).length;
-      const rows = all.slice().sort((a, b) => String(companyName.get(a.company_id) || "").localeCompare(String(companyName.get(b.company_id) || "")) || String(a.category || "").localeCompare(String(b.category || "")));
-      view.innerHTML = `<div class="grid g4">
-        ${kpi("Tools tracked", n0(all.length), "Across " + n0(state.companies.length) + " companies")}
-        ${kpi("In use", n0(inUse), "Live right now")}
-        ${kpi("Planned", n0(planned), "Chosen, not live yet")}
-        ${kpi("Monthly cost", spend ? money(spend) : "not entered", uncovered ? n0(uncovered) + " tool" + (uncovered === 1 ? "" : "s") + " with no cost entered" : "Every tool has a cost")}
-      </div>
-      <div class="sec"><div class="sec-head"><h2>All tools</h2><span class="mini">Every tool recorded anywhere in ${esc(state.workspace.name)}</span></div>
-        <div class="card">${rows.length ? table(["Company", "Layer", "Tool", "Status", "Monthly cost"], rows.map((t) => `<tr><td>${esc(companyName.get(t.company_id) || "unassigned")}</td><td class="mini">${esc(t.category || "not entered")}</td><td>${esc(t.tool || "")}</td><td><span class="pill ${norm(t.status) === "in use" ? "green" : norm(t.status) === "planned" ? "amber" : ""}">${esc(t.status || "not entered")}</span></td><td class="num">${t.monthly_cost ? money(t.monthly_cost) : "not entered"}</td></tr>`), 4) : `<div class="empty">No tools recorded yet. Technology overview holds the stack per company.</div>`}</div>
-        <div class="stat-sub">Costs are monthly and stay empty until someone enters them, so the total only reflects what is actually known.</div></div>`;
+      /* One line per tool. The same tool recorded on several companies stays one row. */
+      const groups = new Map();
+      all.forEach((t) => {
+        const key = norm(t.tool);
+        const nm = companyName.get(t.company_id);
+        /* A person limited to some companies only sees tools used on those companies. */
+        if (!key || !nm) return;
+        let g = groups.get(key);
+        if (!g) { g = { tool: t.tool, layer: t.category || "not entered", live: false, planned: false, cos: new Set() }; groups.set(key, g); }
+        if (norm(t.status) === "in use") g.live = true;
+        else if (norm(t.status) === "planned") g.planned = true;
+        g.cos.add(nm);
+      });
+      const rows = Array.from(groups.values()).sort((a, b) => String(a.layer).localeCompare(String(b.layer)) || String(a.tool).localeCompare(String(b.tool)));
+      const multi = state.companies.length > 1;
+      const heads = multi ? ["Layer", "Tool", "Status", "Companies"] : ["Layer", "Tool", "Status"];
+      view.innerHTML = `<div class="sec"><div class="sec-head"><h2>Tools</h2><span class="mini">One row per tool</span></div>
+        <div class="card">${rows.length ? table(heads, rows.map((g) => `<tr><td class="mini">${esc(g.layer)}</td><td>${esc(g.tool)}</td><td><span class="pill ${g.live ? "green" : g.planned ? "amber" : ""}">${g.live ? "in use" : g.planned ? "planned" : "recorded"}</span></td>${multi ? `<td class="mini">${esc(Array.from(g.cos).join(", ") || "not assigned")}</td>` : ""}</tr>`), multi ? 4 : 3) : `<div class="empty">No tools recorded yet.</div>`}</div></div>`;
       break;
     }
 
@@ -1948,16 +2104,6 @@ async function renderView() {
       if (colAdd) colAdd.addEventListener("click", openRequestForm);
       break;
     }
-
-    case "technology":
-      view.innerHTML = `<div class="sec"><div class="sec-head"><h2>Stack</h2><span class="mini">Per company, not per workspace</span></div>
-        <div class="card">${tech.length ? table(["Layer", "Tool", "Status", "Cost"], tech.map((t) => `<tr><td>${esc(t.category)}</td><td>${esc(t.tool)}</td><td><span class="pill">${esc(t.status)}</span></td><td class="num">${t.monthly_cost ? money(t.monthly_cost) : "not entered"}</td></tr>`), 3) : `<div class="empty">No stack recorded for this company yet.</div>`}</div></div>
-        <div class="sec"><div class="sec-head"><h2>Site health</h2></div>
-        <div class="card">${(() => {
-          const s = (state.sites || []).find((x) => x.company_id === c.id);
-          return s ? table(["Site", "Status", "Impressions, 90 days"], [`<tr><td>${esc(s.name)}</td><td><span class="pill ${String(s.index_status || "").includes("indexed") ? "green" : "amber"}">${esc(s.index_status || "unknown")}</span></td><td class="num">${n0(s.impressions_90d)}</td></tr>`], 2) : `<div class="mini">No site tracked for this company.</div>`;
-        })()}</div></div>`;
-      break;
 
     default: {
       /* A failing data call must not leave the page on "Loading". */
