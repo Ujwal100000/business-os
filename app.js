@@ -742,6 +742,7 @@ const ONBOARD_ADMIN_STEPS = [
   { title: "Send the sign in note", detail: "Send the invite note from Team: the login link, the work email and the first password." },
   { title: "Add them to the shared drive folders", detail: "Give the work email access to the Google Drive folders that role works in." },
   { title: "Collect headshot and payment details", detail: "Ask for the headshot and the payroll details on day one, and keep the file in the Agiele Finance drive folder, not in chat." },
+  { title: "Collect the contractor tax form", detail: "Under Contractor tax forms, create a form for the person: W-9 for anyone working in the United States, W-8BEN for anyone working from another country. They fill and sign it in their own login." },
 ];
 
 const ONBOARD_EMPLOYEE_STEPS = [
@@ -893,12 +894,297 @@ const linkify = (raw) => esc(String(raw == null ? "" : raw)).replace(/([\w.+-]+@
   return `<a href="${esc(href)}" target="_blank" rel="noopener">${m}</a>`;
 });
 
+/* ---------------- contractor tax forms ---------------- */
+/* Where a contractor works from decides the form. United States: Form W-9, the
+   person certifies a U.S. Taxpayer Identification Number. Everywhere else:
+   Form W-8BEN, the person certifies foreign status. The official IRS PDF is
+   linked on every form and a signed copy can be uploaded beside it. */
+
+const US_STATES = [["AL","Alabama"],["AK","Alaska"],["AZ","Arizona"],["AR","Arkansas"],["CA","California"],["CO","Colorado"],["CT","Connecticut"],["DE","Delaware"],["FL","Florida"],["GA","Georgia"],["HI","Hawaii"],["ID","Idaho"],["IL","Illinois"],["IN","Indiana"],["IA","Iowa"],["KS","Kansas"],["KY","Kentucky"],["LA","Louisiana"],["ME","Maine"],["MD","Maryland"],["MA","Massachusetts"],["MI","Michigan"],["MN","Minnesota"],["MS","Mississippi"],["MO","Missouri"],["MT","Montana"],["NE","Nebraska"],["NV","Nevada"],["NH","New Hampshire"],["NJ","New Jersey"],["NM","New Mexico"],["NY","New York"],["NC","North Carolina"],["ND","North Dakota"],["OH","Ohio"],["OK","Oklahoma"],["OR","Oregon"],["PA","Pennsylvania"],["RI","Rhode Island"],["SC","South Carolina"],["SD","South Dakota"],["TN","Tennessee"],["TX","Texas"],["UT","Utah"],["VT","Vermont"],["VA","Virginia"],["WA","Washington"],["WV","West Virginia"],["WI","Wisconsin"],["WY","Wyoming"]];
+
+const TAX_COUNTRIES = [["US","United States"],["PH","Philippines"],["CA","Canada"],["GB","United Kingdom"],["AU","Australia"],["IN","India"],["AE","United Arab Emirates"],["SG","Singapore"],["NZ","New Zealand"],["ZA","South Africa"],["OTHER","Another country"]];
+
+const TAX_FORMS = {
+  "W-9": {
+    label: "Form W-9",
+    sub: "Request for Taxpayer Identification Number and Certification",
+    pdf: "https://www.irs.gov/pub/irs-pdf/fw9.pdf",
+    rule: "A U.S. person certifies their Taxpayer Identification Number. Keep the signed W-9 on file and issue Form 1099-NEC when required. Do not withhold federal income tax, Social Security or Medicare from genuine contractor pay. Backup withholding can apply in some circumstances.",
+    ask: ["Completed and signed IRS Form W-9.", "Full legal name and residential address.", "Taxpayer Identification Number (SSN or EIN).", "Preferred payment details.", "Confirmation of the state the services are performed from."],
+    fields: [
+      { key: "name", label: "Name (as shown on your income tax return)", ph: "Full legal name", wide: true },
+      { key: "business_name", label: "Business name, if any", ph: "Leave empty for a sole proprietor", wide: true },
+      { key: "classification", label: "Federal tax classification", wide: true, options: [["individual","Individual or sole proprietor"],["llc","LLC"],["c","C corporation"],["s","S corporation"],["partnership","Partnership"],["trust","Trust or estate"],["other","Other"]] },
+      { key: "tin_type", label: "TIN type", options: [["ssn","SSN"],["ein","EIN"]] },
+      { key: "tin", label: "Taxpayer Identification Number", ph: "9 digits" },
+      { key: "address", label: "Street address", ph: "Number and street", wide: true },
+      { key: "city", label: "City", ph: "City" },
+      { key: "state", label: "State", options: US_STATES },
+      { key: "zip", label: "ZIP code", ph: "12345" },
+    ],
+  },
+  "W-8BEN": {
+    label: "Form W-8BEN",
+    sub: "Certificate of Foreign Status of Beneficial Owner for United States Tax Withholding",
+    pdf: "https://www.irs.gov/pub/irs-pdf/fw8ben.pdf",
+    rule: "The W-8BEN documents foreign status; it does not mean no tax is payable anywhere. The IRS generally sources service income by where the services are physically performed, so the pay may be taxable where the person works. Do not deduct an assumed local percentage. Ask them to confirm their position with an accountant in their own country.",
+    ask: ["Completed and signed IRS Form W-8BEN.", "Full legal name and citizenship.", "Current residential address.", "Country of tax residence.", "Local tax identification number, if one was issued.", "UK tax identification details only if relevant to a treaty claim.", "Confirmation that all services are physically performed in the country they picked.", "Preferred international payment details."],
+    fields: [
+      { key: "name", label: "Name (as in your passport)", ph: "Full legal name", wide: true },
+      { key: "citizenship", label: "Country of citizenship", options: TAX_COUNTRIES },
+      { key: "res_country", label: "Country of residence", options: TAX_COUNTRIES },
+      { key: "res_address", label: "Permanent residence address", ph: "Number and street", wide: true },
+      { key: "res_city", label: "City or town", ph: "City" },
+      { key: "res_postal", label: "Postal code", ph: "Postal code" },
+      { key: "mail_address", label: "Mailing address, if different", ph: "Leave empty if the same", wide: true },
+      { key: "us_tin", label: "U.S. taxpayer identification number, if any", ph: "Leave empty if none" },
+      { key: "foreign_tin", label: "Foreign tax identifying number", ph: "Local tax ID, if one was issued" },
+      { key: "dob", label: "Date of birth", type: "date" },
+      { key: "treaty", label: "Claiming treaty benefits", options: [["no","No"],["yes","Yes"]] },
+      { key: "treaty_country", label: "Country of tax residence for the treaty claim", options: [["","Not claiming"]].concat(TAX_COUNTRIES) },
+    ],
+  },
+};
+
+const taxFormFor = (country) => (country === "US" ? "W-9" : "W-8BEN");
+const taxCountryLabel = (code) => (TAX_COUNTRIES.find((c) => c[0] === code) || [code, code])[1];
+const taxStateLabel = (code) => (US_STATES.find((s) => s[0] === code) || [code, code])[1];
+const taxPlace = (rec) => {
+  const country = taxCountryLabel(rec.work_country || "US");
+  return rec.work_country === "US" && rec.work_state ? taxStateLabel(rec.work_state) + ", " + country : country;
+};
+const dropTaxCache = () => { Object.keys(state.cache).forEach((k) => { if (k.indexOf("contractor_tax_forms") === 0) delete state.cache[k]; }); };
+
+/* true once the signature pad has ink; the pad itself lives in the DOM */
+let taxSigDrawn = false;
+
+function taxFieldHtml(f, val, locked) {
+  const dis = locked ? " disabled" : "";
+  let inner;
+  if (f.options) {
+    inner = `<select class="input" data-tf="${f.key}"${dis}>${f.options.map((o) => `<option value="${esc(o[0])}"${String(val || "") === String(o[0]) ? " selected" : ""}>${esc(o[1])}</option>`).join("")}</select>`;
+  } else {
+    inner = `<input class="input" data-tf="${f.key}" type="${f.type || "text"}" value="${esc(val || "")}" placeholder="${esc(f.ph || "")}"${dis} />`;
+  }
+  return `<label class="tf-f${f.wide ? " wide" : ""}"><span class="tf-l">${esc(f.label)}</span>${inner}</label>`;
+}
+
+function taxFormPanelHtml(rec, closable) {
+  const def = TAX_FORMS[rec.form_code] || TAX_FORMS["W-9"];
+  const d = rec.data || {};
+  const locked = rec.status === "signed";
+  const place = taxPlace(rec);
+  const today = new Date().toISOString().slice(0, 10);
+  const att = String(rec.attachment_url || "");
+  return `<div class="card tf-panel" data-tfpanel="${esc(rec.id)}">
+    <div class="tf-head">
+      <div>
+        <div class="tf-title">${esc(rec.name || rec.email)} <span class="pill">${esc(def.label)}</span> <span class="pill ${locked ? "green" : "amber"}">${locked ? "signed" : "not signed yet"}</span></div>
+        <div class="mini">${esc(rec.email)} · works from ${esc(place)}</div>
+      </div>
+      ${closable === false ? "" : `<button class="link-btn" type="button" data-tfclose>Close</button>`}
+    </div>
+    <div class="tf-two">
+      <div>
+        <div class="tf-sec">${esc(def.label)} <span class="mini" style="font-weight:400">${esc(def.sub)}</span></div>
+        <div class="tf-grid">${def.fields.map((f) => taxFieldHtml(f, d[f.key] || (f.key === "state" ? rec.work_state : ""), locked)).join("")}</div>
+        <label class="tf-check"><input type="checkbox" data-tf="confirm_place" ${d.confirm_place ? "checked" : ""} ${locked ? "disabled" : ""} /><span>I confirm the services are physically performed from ${esc(place)}.</span></label>
+        <div class="tf-sig">
+          <div class="tf-l">Signature</div>
+          ${locked && rec.signature_image ? `<img src="${esc(rec.signature_image)}" alt="Signature" class="tf-sigimg" />` : `<canvas id="tfSig" class="tf-sigpad" width="520" height="130"></canvas>`}
+          <div class="tf-grid" style="margin-top:10px">
+            <label class="tf-f"><span class="tf-l">Signature name</span><input class="input" data-tf="signature_name" value="${esc(rec.signature_name || "")}" placeholder="Type your full name" ${locked ? "disabled" : ""} /></label>
+            <label class="tf-f"><span class="tf-l">Date signed</span><input class="input" data-tf="sign_date" type="date" value="${esc(String(rec.signed_at || today).slice(0, 10))}" ${locked ? "disabled" : ""} /></label>
+          </div>
+          ${locked
+            ? `<div class="mini" style="margin-top:8px">Signed ${esc(new Date(rec.signed_at).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" }))}.</div>`
+            : `<div class="mini" style="margin-top:8px">Draw your signature in the box with a mouse or finger, type your name, then sign.</div>`}
+        </div>
+        <div class="tf-actions">
+          ${locked ? "" : `<button class="btn btn-primary" type="button" data-tfsign>Sign and submit</button><button class="btn btn-ghost" type="button" data-tfsave>Save draft</button>`}
+          <button class="btn btn-ghost" type="button" data-tfprint>Print filled form</button>
+        </div>
+      </div>
+      <aside class="tf-side">
+        <div class="tf-sec">What to collect</div>
+        <ul class="tf-ask">${def.ask.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>
+        <div class="tf-note">${esc(def.rule)}</div>
+        <div class="tf-doc">
+          <div class="tf-l">Official form</div>
+          <a href="${esc(def.pdf)}" target="_blank" rel="noopener">IRS ${esc(def.label)} (PDF)</a>
+          <div class="mini" style="margin-top:6px">Open the IRS PDF, or fill and sign the copy on this page. Both stay with this record.</div>
+          ${att ? `<div style="margin-top:8px"><button class="link-btn" type="button" data-tfopen="${esc(att.indexOf("storage:") === 0 ? att.slice(8) : "")}" data-tfhref="${esc(att)}">Signed copy: open</button></div>` : ""}
+          ${locked ? "" : `<label class="btn btn-ghost" style="cursor:pointer;margin-top:8px">Upload signed PDF<input type="file" id="tfFile" accept="application/pdf,image/*" style="display:none" /></label>`}
+        </div>
+      </aside>
+    </div>
+  </div>`;
+}
+
+function taxPrintHtml(rec, data) {
+  const def = TAX_FORMS[rec.form_code] || TAX_FORMS["W-9"];
+  const d = data || rec.data || {};
+  const rows = def.fields.map((f) => {
+    let v = d[f.key] || "";
+    if (f.options) v = (f.options.find((o) => String(o[0]) === String(v)) || ["", ""])[1] || v;
+    return `<tr><th>${esc(f.label)}</th><td>${esc(v || "-")}</td></tr>`;
+  }).join("");
+  return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(def.label)} ${esc(rec.name || rec.email)}</title>
+<style>body{font-family:Inter,Arial,sans-serif;color:#0f172a;margin:36px;max-width:720px}h1{font-size:20px;margin:0 0 4px}p.sub{color:#64748b;font-size:12px;margin:0 0 20px}table{width:100%;border-collapse:collapse;font-size:13px}th{text-align:left;width:40%;padding:8px 10px;background:#f7f9fc;border:1px solid #e2e8f0;font-weight:600}td{padding:8px 10px;border:1px solid #e2e8f0}.sig{margin-top:24px;font-size:13px}.sig img{height:64px;border-bottom:1px solid #0f172a;display:block;margin:6px 0}.note{margin-top:22px;font-size:11px;color:#64748b;line-height:1.5}</style></head><body>
+<h1>${esc(def.label)} record</h1><p class="sub">${esc(def.sub)} · works from ${esc(taxPlace(rec))} · ${esc(rec.email)}</p>
+<table>${rows}<tr><th>Services performed from</th><td>${esc(taxPlace(rec))}${d.confirm_place ? " (confirmed)" : ""}</td></tr></table>
+<div class="sig"><div>Signature</div>${rec.signature_image ? `<img src="${esc(rec.signature_image)}" alt="Signature" />` : "<div>-</div>"}
+<div>${esc(rec.signature_name || d.signature_name || "")}${rec.signed_at ? " · " + esc(new Date(rec.signed_at).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })) : ""}</div></div>
+<div class="note">${esc(def.rule)} Official form: ${esc(def.pdf)}</div></body></html>`;
+}
+
+function wireTaxForms(view, recs, team) {
+  const byId = (id) => recs.find((r) => r.id === id);
+
+  view.querySelectorAll("[data-tfopenrec]").forEach((b) => b.addEventListener("click", async () => {
+    state.taxOpen = state.taxOpen === b.dataset.tfopenrec ? null : b.dataset.tfopenrec;
+    taxSigDrawn = false;
+    await renderView();
+  }));
+  view.querySelectorAll("[data-tfclose]").forEach((b) => b.addEventListener("click", async () => {
+    state.taxOpen = null; taxSigDrawn = false; await renderView();
+  }));
+
+  view.querySelectorAll("[data-tfpanel]").forEach((panel) => {
+    const rec = byId(panel.dataset.tfpanel);
+    if (!rec) return;
+    const collect = () => {
+      const out = {};
+      panel.querySelectorAll("[data-tf]").forEach((el) => { out[el.dataset.tf] = el.type === "checkbox" ? el.checked : el.value; });
+      return out;
+    };
+
+    const cvs = panel.querySelector("#tfSig");
+    if (cvs) {
+      const ctx = cvs.getContext("2d");
+      ctx.lineWidth = 2.2; ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.strokeStyle = "#0f172a";
+      let drawing = false, last = null;
+      const pos = (e) => { const r = cvs.getBoundingClientRect(); return { x: (e.clientX - r.left) * (cvs.width / r.width), y: (e.clientY - r.top) * (cvs.height / r.height) }; };
+      cvs.addEventListener("pointerdown", (e) => {
+        drawing = true; taxSigDrawn = true;
+        try { cvs.setPointerCapture(e.pointerId); } catch (err) {}
+        last = pos(e);
+        ctx.beginPath(); ctx.arc(last.x, last.y, 1.1, 0, Math.PI * 2); ctx.fill();
+        e.preventDefault();
+      });
+      cvs.addEventListener("pointermove", (e) => {
+        if (!drawing) return;
+        const p = pos(e);
+        ctx.beginPath(); ctx.moveTo(last.x, last.y); ctx.lineTo(p.x, p.y); ctx.stroke();
+        last = p;
+      });
+      const stop = () => { drawing = false; };
+      cvs.addEventListener("pointerup", stop);
+      cvs.addEventListener("pointercancel", stop);
+    }
+
+    const save = async (sign) => {
+      const data = collect();
+      const sigName = String(data.signature_name || "").trim();
+      if (sign) {
+        if (!String(data.name || "").trim()) { toast("Add the legal name first."); return; }
+        if (!sigName) { toast("Type the signature name."); return; }
+        if (!taxSigDrawn && !rec.signature_image) { toast("Draw the signature in the box."); return; }
+      }
+      const patch = { data, signature_name: sigName || null, updated_at: new Date().toISOString() };
+      if (cvs && taxSigDrawn) patch.signature_image = cvs.toDataURL("image/png");
+      if (sign) { patch.status = "signed"; patch.signed_at = new Date().toISOString(); }
+      const { error } = await db.from("contractor_tax_forms").update(patch).eq("id", rec.id);
+      if (error) { toast(error.message); return; }
+      dropTaxCache();
+      taxSigDrawn = false;
+      if (sign) state.taxOpen = null;
+      toast(sign ? "Signed and saved." : "Draft saved.");
+      await renderView();
+    };
+
+    const signBtn = panel.querySelector("[data-tfsign]");
+    if (signBtn) signBtn.addEventListener("click", () => save(true));
+    const saveBtn = panel.querySelector("[data-tfsave]");
+    if (saveBtn) saveBtn.addEventListener("click", () => save(false));
+
+    const printBtn = panel.querySelector("[data-tfprint]");
+    if (printBtn) printBtn.addEventListener("click", () => {
+      const live = Object.assign({}, rec, { data: collect(), signature_name: String((panel.querySelector('[data-tf="signature_name"]') || {}).value || rec.signature_name || "") });
+      const url = URL.createObjectURL(new Blob([taxPrintHtml(live)], { type: "text/html" }));
+      window.open(url, "_blank", "noopener");
+    });
+
+    const openAtt = panel.querySelector("[data-tfopen]");
+    if (openAtt) openAtt.addEventListener("click", async () => {
+      const p = openAtt.dataset.tfopen;
+      if (!p) { window.open(openAtt.dataset.tfhref, "_blank", "noopener"); return; }
+      const { data: signed, error } = await db.storage.from("contractor-forms").createSignedUrl(p, 3600);
+      if (error || !signed) { toast(error ? error.message : "Could not open the file."); return; }
+      window.open(signed.signedUrl, "_blank", "noopener");
+    });
+
+    const fileEl = panel.querySelector("#tfFile");
+    if (fileEl) fileEl.addEventListener("change", async (ev) => {
+      const f = ev.target.files && ev.target.files[0];
+      if (!f) return;
+      if (f.size > 10 * 1024 * 1024) { toast("That file is over 10 MB. Compress it first."); return; }
+      toast("Uploading " + f.name + "...");
+      const safe = String(f.name).replace(/[^A-Za-z0-9._-]+/g, "_");
+      const path = state.workspace.id + "/contractor/" + rec.id + "/" + Date.now() + "-" + safe;
+      const { error: upErr } = await db.storage.from("contractor-forms").upload(path, f, { upsert: false });
+      if (upErr) { toast(upErr.message); return; }
+      const { error: e2 } = await db.from("contractor_tax_forms").update({ attachment_url: "storage:" + path, updated_at: new Date().toISOString() }).eq("id", rec.id);
+      if (e2) { toast(e2.message); return; }
+      dropTaxCache();
+      toast("Signed copy attached.");
+      await renderView();
+    });
+  });
+
+  const cSel = view.querySelector("#tfCountry");
+  const sSel = view.querySelector("#tfState");
+  if (cSel && sSel) {
+    const sync = () => { sSel.classList.toggle("hide", cSel.value !== "US"); };
+    cSel.addEventListener("change", sync);
+    sync();
+  }
+  const emEl = view.querySelector("#tfEmail");
+  const nmEl = view.querySelector("#tfName");
+  if (emEl && nmEl) emEl.addEventListener("change", () => {
+    const hit = (team || []).find((t) => String(t.email || "").toLowerCase() === String(emEl.value || "").trim().toLowerCase());
+    if (hit && !nmEl.value) nmEl.value = hit.name || "";
+  });
+  const create = view.querySelector("#tfCreate");
+  if (create) create.addEventListener("click", async () => {
+    const name = String((view.querySelector("#tfName") || {}).value || "").trim();
+    const email = String((view.querySelector("#tfEmail") || {}).value || "").trim().toLowerCase();
+    const country = (cSel || {}).value || "US";
+    const ws = country === "US" ? (sSel || {}).value || null : null;
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { toast("Add the contractor email."); return; }
+    if (recs.some((r) => String(r.email || "").toLowerCase() === email)) { toast("That person already has a tax form."); return; }
+    create.disabled = true;
+    const { data, error } = await db.from("contractor_tax_forms").insert({
+      workspace_id: state.workspace.id, email, name: name || null,
+      work_country: country, work_state: ws, form_code: taxFormFor(country),
+      data: {}, created_by: state.user.email || null,
+    }).select().single();
+    create.disabled = false;
+    if (error) { toast(error.message); return; }
+    dropTaxCache();
+    state.taxOpen = data && data.id ? data.id : null;
+    toast("Created " + (TAX_FORMS[taxFormFor(country)] || {}).label + " for " + email);
+    await renderView();
+  });
+}
+
 async function renderOnboarding(view, team) {
   const isBoss = state.myRole === "owner" || state.myRole === "admin";
   const myEmail = String(state.user.email || "").toLowerCase();
   const rows = await get("onboarding_tasks", { workspace_id: state.workspace.id }, { column: "position", asc: true });
   const tasks = rows.slice().sort((a, b) => (Number(a.position || 0) - Number(b.position || 0)) || String(a.created_at || "").localeCompare(String(b.created_at || "")));
   const dropCache = () => { Object.keys(state.cache).forEach((k) => { if (k.indexOf("onboarding_tasks") === 0) delete state.cache[k]; }); };
+  const taxForms = await get("contractor_tax_forms", { workspace_id: state.workspace.id });
   const byEmail = (email) => tasks.filter((t) => String(t.email || "").toLowerCase() === String(email || "").toLowerCase());
   const progress = (list) => (list.length ? list.filter((t) => t.status === "done").length + " of " + list.length + " done" : "no steps yet");
   const tagOf = (email) => String(email || "").replace(/[^a-zA-Z0-9@._-]/g, "");
@@ -968,14 +1254,19 @@ async function renderOnboarding(view, team) {
   /* An employee sees their own list only, with no admin side and no way to add or remove steps. */
   if (!isBoss) {
     const mine = byEmail(myEmail).filter((t) => t.side === "employee");
+    const myTax = taxForms.filter((f) => String(f.email || "").toLowerCase() === myEmail);
+    const myTaxHtml = myTax.length
+      ? `<div class="sec"><div class="sec-head"><h2>Your tax form</h2><span class="mini">${myTax.every((f) => f.status === "signed") ? "signed" : "fill in and sign"}</span></div>${myTax.map((f) => taxFormPanelHtml(f, false)).join("")}<div class="stat-sub">Where you work decides the form. Fill in the fields, draw your signature, then sign. Your manager keeps the signed copy.</div></div>`
+      : "";
     view.innerHTML = `<div class="sec"><div class="sec-head"><h2>Your onboarding</h2><span class="mini">${esc(progress(mine))}</span></div>
       ${mine.length
         ? `<div class="card">${mine.map((t, i) => stepRow(t, true, i)).join("")}</div>
            <div class="stat-sub">Work down the list one step at a time. Click a step to see the instructions and how it should look, then tick it when it is done. Your manager handles the account setup, so those steps stay on their list.</div>`
         : `<div class="empty">Nothing on your list yet. Your manager will add the steps when your account is ready.</div>`}
-    </div>`;
+    </div>${myTaxHtml}`;
     wireTicks();
     wireOpens();
+    wireTaxForms(view, myTax, team);
     return;
   }
 
@@ -1017,6 +1308,29 @@ async function renderOnboarding(view, team) {
     </div>`;
   };
 
+  const taxList = taxForms.slice().sort((a, b) => String(a.name || a.email).localeCompare(String(b.name || b.email)));
+  const taxOpenRec = taxList.find((f) => f.id === state.taxOpen);
+  const taxCard = (f) => `<div class="card" style="display:flex;justify-content:space-between;gap:12px;align-items:center;margin-bottom:10px">
+      <div>
+        <div style="font-weight:600">${esc(f.name || f.email)} <span class="pill">${esc((TAX_FORMS[f.form_code] || {}).label || f.form_code)}</span> <span class="pill ${f.status === "signed" ? "green" : "amber"}">${f.status === "signed" ? "signed" : "not signed"}</span></div>
+        <div class="mini">${esc(f.email)} · works from ${esc(taxPlace(f))}</div>
+      </div>
+      <button class="link-btn" type="button" data-tfopenrec="${esc(f.id)}">${state.taxOpen === f.id ? "Hide form" : "Open form"}</button>
+    </div>`;
+  const taxSecHtml = `<div class="sec"><div class="sec-head"><h2>Contractor tax forms</h2><span class="mini">Country picks the form: W-9 in the United States, W-8BEN everywhere else</span></div>
+      ${taxOpenRec ? taxFormPanelHtml(taxOpenRec) : ""}
+      <div class="card">
+        <div class="tf-add">
+          <input class="input" id="tfName" placeholder="Full name" />
+          <input class="input" id="tfEmail" placeholder="name@email.com" />
+          <select class="input" id="tfCountry">${TAX_COUNTRIES.map((c) => `<option value="${esc(c[0])}">${esc(c[1])}</option>`).join("")}</select>
+          <select class="input" id="tfState">${US_STATES.map((s) => `<option value="${esc(s[0])}">${esc(s[1])}</option>`).join("")}</select>
+          <button class="btn btn-primary" type="button" id="tfCreate">Create form</button>
+        </div>
+        <div class="mini" style="margin-top:8px">Pick the country they work from. In the United States pick the state too: the form is a W-9 with a U.S. Taxpayer Identification Number. Anywhere else it is a W-8BEN. The person fills and signs it in their own login under Onboarding, or here with you.</div>
+      </div>
+      ${taxList.length ? taxList.map(taxCard).join("") : `<div class="empty">No contractor tax forms yet.</div>`}
+    </div>`;
   view.innerHTML = `<div class="grid g4">
       ${kpi("Onboarding started", n0(started.length), started.length ? n0(finished.length) + " fully set up" : "No one started yet")}
       ${kpi("Admin steps left", n0(adminLeft), "The setup work on your side")}
@@ -1035,7 +1349,7 @@ async function renderOnboarding(view, team) {
     <div class="sec"><div class="sec-head"><h2>People</h2><span class="mini">Admin steps and employee steps side by side</span></div>
       ${people.length ? people.map(personCard).join("") : `<div class="empty">No one on this plan yet.</div>`}
       <div class="card"><div class="mini">Admin steps are yours to do. Employee steps are for the new hire to tick in their own login, under Onboarding. A member only ever sees their own employee list, never the admin side.</div></div>
-    </div>`;
+    </div>${taxSecHtml}`;
 
   const seedFor = async (email) => {
     const seed = [];
@@ -1117,6 +1431,7 @@ async function renderOnboarding(view, team) {
   });
 
   wireTicks();
+  wireTaxForms(view, taxForms, team);
 }
 
 
