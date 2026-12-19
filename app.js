@@ -1001,8 +1001,8 @@ function taxFormPanelHtml(rec, closable) {
         <div class="tf-doc">
           <div class="tf-l">Official form</div>
           <a href="${esc(def.pdf)}" target="_blank" rel="noopener">IRS ${esc(def.label)} (PDF)</a>
-          <div class="mini" style="margin-top:6px">${mine ? "Open the IRS PDF, or fill and sign the copy on this page. Both stay with this record." : "The contractor opens the IRS PDF, or signs the copy on this page and uploads it."}</div>
-          ${att ? `<div style="margin-top:8px"><button class="link-btn" type="button" data-tfopen="${esc(att.indexOf("storage:") === 0 ? att.slice(8) : "")}" data-tfhref="${esc(att)}">Signed copy: open</button></div>` : ""}
+          <div class="mini" style="margin-top:6px">${mine ? "Open the IRS PDF, or fill and sign on this page. Signing builds the filled IRS form and files it with this record." : "The contractor signs on this page and the filled IRS form is filed with this record. A signed copy can also be uploaded."}</div>
+          ${att ? `<div style="margin-top:8px"><button class="link-btn" type="button" data-tfopen="${esc(att.indexOf("storage:") === 0 ? att.slice(8) : "")}" data-tfhref="${esc(att)}">Signed IRS form: open</button></div>` : ""}
           ${canFill ? `<label class="btn btn-ghost" style="cursor:pointer;margin-top:8px">Upload signed PDF<input type="file" id="tfFile" accept="application/pdf,image/*" style="display:none" /></label>` : ""}
         </div>
       </aside>`;
@@ -1050,7 +1050,7 @@ function taxFormPanelHtml(rec, closable) {
             <label class="tf-f"><span class="tf-l">Signature name</span><input class="input" data-tf="signature_name" value="${esc(rec.signature_name || "")}" placeholder="Type your full name" /></label>
             <label class="tf-f"><span class="tf-l">Date signed</span><input class="input" data-tf="sign_date" type="date" value="${esc(String(rec.signed_at || today).slice(0, 10))}" /></label>
           </div>
-          <div class="mini" style="margin-top:8px">Draw your signature in the box with a mouse or finger, type your name, then sign. Only you can fill in and sign this form.</div>
+          <div class="mini" style="margin-top:8px">Draw your signature in the box with a mouse or finger, type your name, then sign. Signing fills in the IRS form with these answers and files it with your record. Only you can fill in and sign this form.</div>
         </div>
         <div class="tf-actions">
           <button class="btn btn-primary" type="button" data-tfsign>Sign and submit</button>
@@ -1078,6 +1078,127 @@ function taxPrintHtml(rec, data) {
 <div class="sig"><div>Signature</div>${rec.signature_image ? `<img src="${esc(rec.signature_image)}" alt="Signature" />` : "<div>-</div>"}
 <div>${esc(rec.signature_name || d.signature_name || "")}${rec.signed_at ? " · " + esc(new Date(rec.signed_at).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })) : ""}</div></div>
 <div class="note">${esc(def.rule)} Official form: ${esc(def.pdf)}</div></body></html>`;
+}
+
+/* Fills the official IRS Form W-9 with the contractor's answers and their drawn signature. */
+const taxPdfScript = () => new Promise((res, rej) => {
+  if (window.PDFLib) { res(window.PDFLib); return; }
+  const s = document.createElement("script");
+  s.src = "/assets/vendor/pdf-lib.min.js";
+  s.onload = () => res(window.PDFLib);
+  s.onerror = () => rej(new Error("The PDF library could not load."));
+  document.head.appendChild(s);
+});
+
+const taxPdfBytes = (dataUrl) => {
+  const b64 = String(dataUrl || "").split(",")[1] || "";
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+};
+
+/* Trims the empty canvas around the drawn signature so it sits at a sensible size on the form. */
+const taxSigCrop = (dataUrl) => new Promise((res) => {
+  const img = new Image();
+  img.onload = () => {
+    try {
+      const c = document.createElement("canvas");
+      c.width = img.width; c.height = img.height;
+      const ctx = c.getContext("2d");
+      ctx.drawImage(img, 0, 0);
+      const d = ctx.getImageData(0, 0, c.width, c.height).data;
+      let x0 = c.width, y0 = c.height, x1 = -1, y1 = -1;
+      for (let y = 0; y < c.height; y++) {
+        for (let x = 0; x < c.width; x++) {
+          if (d[(y * c.width + x) * 4 + 3] > 20) {
+            if (x < x0) x0 = x; if (x > x1) x1 = x;
+            if (y < y0) y0 = y; if (y > y1) y1 = y;
+          }
+        }
+      }
+      if (x1 < 0) { res({ url: dataUrl, w: c.width, h: c.height }); return; }
+      const p = 6;
+      x0 = Math.max(0, x0 - p); y0 = Math.max(0, y0 - p);
+      x1 = Math.min(c.width - 1, x1 + p); y1 = Math.min(c.height - 1, y1 + p);
+      const w = x1 - x0 + 1, h = y1 - y0 + 1;
+      const out = document.createElement("canvas");
+      out.width = w; out.height = h;
+      out.getContext("2d").drawImage(c, x0, y0, w, h, 0, 0, w, h);
+      res({ url: out.toDataURL("image/png"), w, h });
+    } catch (e) { res({ url: dataUrl, w: img.width, h: img.height }); }
+  };
+  img.onerror = () => res(null);
+  img.src = dataUrl;
+});
+
+async function buildTaxPdf(rec, data) {
+  if (String(rec.form_code || "W-9") !== "W-9") return null;
+  const L = await taxPdfScript();
+  const res = await fetch("/assets/forms/fw9.pdf");
+  if (!res.ok) throw new Error("The IRS form template could not load.");
+  const pdf = await L.PDFDocument.load(await res.arrayBuffer());
+  const form = pdf.getForm();
+  const P = "topmostSubform[0].Page1[0].";
+  const tx = (name, val) => {
+    const v = String(val == null ? "" : val).trim();
+    if (!v) return;
+    try { form.getTextField(P + name).setText(v); } catch (e) {}
+  };
+  const tick = (name) => { try { form.getCheckBox(P + name).check(); } catch (e) {} };
+
+  tx("f1_01[0]", data.name);
+  tx("f1_02[0]", data.business_name);
+  const cls = {
+    individual: "Boxes3a-b_ReadOrder[0].c1_1[0]",
+    c: "Boxes3a-b_ReadOrder[0].c1_1[1]",
+    s: "Boxes3a-b_ReadOrder[0].c1_1[2]",
+    partnership: "Boxes3a-b_ReadOrder[0].c1_1[3]",
+    trust: "Boxes3a-b_ReadOrder[0].c1_1[4]",
+    llc: "Boxes3a-b_ReadOrder[0].c1_1[5]",
+    other: "Boxes3a-b_ReadOrder[0].c1_1[6]",
+  }[String(data.classification || "").toLowerCase()];
+  if (cls) tick(cls);
+
+  const digits = String(data.tin || "").replace(/\D/g, "");
+  if (digits) {
+    if (String(data.tin_type || "ssn").toLowerCase() === "ein") {
+      tx("f1_14[0]", digits.slice(0, 2));
+      tx("f1_15[0]", digits.slice(2));
+    } else {
+      tx("f1_11[0]", digits.slice(0, 3));
+      tx("f1_12[0]", digits.slice(3, 5));
+      tx("f1_13[0]", digits.slice(5));
+    }
+  }
+  tx("Address_ReadOrder[0].f1_07[0]", data.address);
+  const csz = [data.city, data.state, data.zip].map((x) => String(x || "").trim()).filter(Boolean).join(" ");
+  const line6 = (data.city ? String(data.city).trim() : "") + (data.state ? ", " + String(data.state).trim() : "") + (data.zip ? " " + String(data.zip).trim() : "");
+  tx("Address_ReadOrder[0].f1_08[0]", line6 || csz);
+
+  form.flatten();
+
+  const page = pdf.getPages()[0];
+  const font = await pdf.embedFont(L.StandardFonts.Helvetica);
+  const sig = rec && rec.signature_image ? await taxSigCrop(rec.signature_image) : null;
+  if (sig && sig.url) {
+    const png = await pdf.embedPng(taxPdfBytes(sig.url));
+    const maxW = 230, maxH = 19;
+    const k = Math.min(maxW / sig.w, maxH / sig.h);
+    page.drawImage(png, { x: 140, y: 194, width: sig.w * k, height: sig.h * k });
+  }
+  const when = rec && rec.signed_at ? new Date(rec.signed_at) : new Date();
+  const dateStr = (when.getMonth() + 1) + "/" + when.getDate() + "/" + when.getFullYear();
+  page.drawText(dateStr, { x: 414, y: 199, size: 10, font, color: L.rgb(0.06, 0.09, 0.16) });
+
+  for (let i = pdf.getPageCount() - 1; i >= 1; i--) pdf.removePage(i);
+  try {
+    const acro = pdf.catalog.lookup(L.PDFName.of("AcroForm"), L.PDFDict);
+    if (acro) acro.delete(L.PDFName.of("XFA"));
+  } catch (e) {}
+
+  const bytes = await pdf.save();
+  return new Blob([bytes], { type: "application/pdf" });
 }
 
 function wireTaxForms(view, recs, team) {
@@ -1141,10 +1262,23 @@ function wireTaxForms(view, recs, team) {
       if (sign) { patch.status = "signed"; patch.signed_at = new Date().toISOString(); }
       const { error } = await db.from("contractor_tax_forms").update(patch).eq("id", rec.id);
       if (error) { toast(error.message); return; }
+      if (sign) {
+        toast("Filling in the IRS form...");
+        try {
+          const filled = Object.assign({}, rec, patch);
+          const blob = await buildTaxPdf(filled, data);
+          if (blob) {
+            const fp = state.workspace.id + "/contractor/" + rec.id + "/" + Date.now() + "-signed-" + String(filled.form_code || "W-9").replace(/[^A-Za-z0-9]+/g, "") + ".pdf";
+            const up = await db.storage.from("contractor-forms").upload(fp, blob, { contentType: "application/pdf", upsert: false });
+            if (up.error) toast("The filled PDF could not be saved: " + up.error.message);
+            else await db.from("contractor_tax_forms").update({ attachment_url: "storage:" + fp, updated_at: new Date().toISOString() }).eq("id", rec.id);
+          }
+        } catch (e) { toast("The filled PDF could not be built: " + (e && e.message ? e.message : e)); }
+      }
       dropTaxCache();
       taxSigDrawn = false;
       if (sign) state.taxOpen = null;
-      toast(sign ? "Signed and saved." : "Draft saved.");
+      toast(sign ? "Signed. The filled IRS form is saved to the record." : "Draft saved.");
       await renderView();
     };
 
