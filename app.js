@@ -1416,8 +1416,25 @@ async function renderOnboarding(view, team) {
   const byEmail = (email) => tasks.filter((t) => String(t.email || "").toLowerCase() === String(email || "").toLowerCase());
   const progress = (list) => (list.length ? list.filter((t) => t.status === "done").length + " of " + list.length + " done" : "no steps yet");
   const tagOf = (email) => String(email || "").replace(/[^a-zA-Z0-9@._-]/g, "");
+  const tplRow = isBoss ? ((await get("onboarding_template", { workspace_id: state.workspace.id })) || [])[0] : null;
+  const tplSteps = (side) => {
+    const key = side === "admin" ? "admin_steps" : "employee_steps";
+    const saved = tplRow && Array.isArray(tplRow[key]) ? tplRow[key] : null;
+    const base = saved && saved.length ? saved : (side === "admin" ? ONBOARD_ADMIN_STEPS : ONBOARD_EMPLOYEE_STEPS);
+    return base.map((x) => ({ title: String(x.title || "").trim(), detail: String(x.detail || "").trim() })).filter((x) => x.title);
+  };
 
   const stepRow = (t, canTick, idx) => {
+    if (isBoss && state.obEdit === t.id) {
+      return `<div style="padding:10px 0;border-top:1px solid #eef2f7" data-obeditrow="${esc(t.id)}">
+        <input class="input" data-obetitle value="${esc(t.title || "")}" placeholder="Step title" style="width:100%" />
+        <textarea class="input" data-obedetail rows="2" placeholder="Description shown under the step" style="width:100%;margin-top:6px">${esc(t.detail || "")}</textarea>
+        <div style="display:flex;gap:8px;margin-top:8px">
+          <button class="btn btn-primary" type="button" data-obesave="${esc(t.id)}">Save step</button>
+          <button class="btn btn-ghost" type="button" data-obecancel>Cancel</button>
+        </div>
+      </div>`;
+    }
     const gk = stepGuideKey(t.title);
     const g = gk ? guideForKey(gk) : null;
     const num = idx == null ? "" : `<span style="display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;background:#eef2f7;color:#16294A;font-size:12px;font-weight:700;flex:none">${idx + 1}</span>`;
@@ -1446,7 +1463,7 @@ async function renderOnboarding(view, team) {
           </div>` : ""}
           ${t.status === "done" && t.done_by ? `<div class="mini" style="margin-top:2px">Ticked by ${esc(t.done_by)}</div>` : ""}
         </div>
-        ${canTick && isBoss ? `<button class="link-btn" type="button" data-obdel="${esc(t.id)}" style="margin-top:2px">Remove</button>` : ""}
+        ${canTick && isBoss ? `<div style="display:flex;flex-direction:column;gap:2px;align-items:flex-end;flex:none"><button class="link-btn" type="button" data-obedit="${esc(t.id)}" style="margin-top:2px">Edit</button><button class="link-btn" type="button" data-obdel="${esc(t.id)}">Remove</button></div>` : ""}
       </div>
     </div>`;
   };
@@ -1504,14 +1521,21 @@ async function renderOnboarding(view, team) {
   const started = people.filter((p) => byEmail(p.email).length);
   const finished = started.filter((p) => byEmail(p.email).every((t) => t.status === "done")).length;
 
-  const colBlock = (label, side, list, tag) => `<div>
-      <div class="mini" style="text-transform:uppercase;letter-spacing:.04em;font-weight:600">${label} <span style="text-transform:none;letter-spacing:0;font-weight:400">${esc(progress(list))}</span></div>
-      ${list.length ? list.map((t, i) => stepRow(t, true, i)).join("") : `<div class="mini" style="padding:8px 0;border-top:1px solid #eef2f7">No steps yet.</div>`}
-      <div style="display:flex;gap:6px;margin-top:8px">
-        <input class="input" data-obnew="${esc(tag)}:${side}" placeholder="Add a step" style="flex:1;min-width:0" />
+  const colBlock = (label, side, list, tag) => {
+    const adminSide = side === "admin";
+    const bg = adminSide ? "#f3f7fc" : "#fbf7ee";
+    const bd = adminSide ? "#c9d8ee" : "#ecd9b4";
+    const ink = adminSide ? "#16294A" : "#8a5a12";
+    return `<div style="background:${bg};border:1px solid ${bd};border-radius:14px;padding:14px 16px;margin-top:14px">
+      <div class="mini" style="text-transform:uppercase;letter-spacing:.04em;font-weight:600;color:${ink}">${label} <span style="text-transform:none;letter-spacing:0;font-weight:400;color:#64748b">${esc(progress(list))}</span></div>
+      ${list.length ? list.map((t, i) => stepRow(t, true, i)).join("") : `<div class="mini" style="padding:8px 0;border-top:1px solid rgba(0,0,0,.06)">No steps yet.</div>`}
+      <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
+        <input class="input" data-obnew="${esc(tag)}:${side}" placeholder="Step title" style="flex:1;min-width:180px;background:#fff" />
+        <input class="input" data-obnewd="${esc(tag)}:${side}" placeholder="Description (optional)" style="flex:2;min-width:220px;background:#fff" />
         <button class="btn" type="button" data-obadd="${esc(tag)}:${side}">Add</button>
       </div>
     </div>`;
+  };
 
   const personCard = (p) => {
     const mine = byEmail(p.email);
@@ -1531,7 +1555,7 @@ async function renderOnboarding(view, team) {
           <button class="link-btn" type="button" data-obacc>Set access</button></div>
       </div>
       ${mine.length
-        ? `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:18px;margin-top:14px">${colBlock("Admin steps", "admin", adminT, tag)}${colBlock("Employee steps", "employee", empT, tag)}</div>`
+        ? `${colBlock("Admin steps", "admin", adminT, tag)}${colBlock("Employee steps", "employee", empT, tag)}`
         : `<div class="mini" style="margin-top:10px">Start the checklist to add the standard admin and employee steps.</div>`}
     </div>`;
   };
@@ -1559,6 +1583,34 @@ async function renderOnboarding(view, team) {
       </div>
       ${taxList.length ? taxList.map(taxCard).join("") : `<div class="empty">No contractor tax forms yet.</div>`}
     </div>`;
+  const tplBlock = (side, label, steps) => {
+    const adminSide = side === "admin";
+    const bg = adminSide ? "#f3f7fc" : "#fbf7ee";
+    const bd = adminSide ? "#c9d8ee" : "#ecd9b4";
+    const ink = adminSide ? "#16294A" : "#8a5a12";
+    return `<div data-tplblock="${side}" style="background:${bg};border:1px solid ${bd};border-radius:14px;padding:14px 16px;margin-top:12px">
+      <div class="mini" style="text-transform:uppercase;letter-spacing:.04em;font-weight:600;color:${ink}">${label}</div>
+      <div data-tplrows>${steps.map((x) => `<div data-tplrow style="display:flex;gap:10px;align-items:flex-start;padding:9px 0;border-top:1px solid rgba(0,0,0,.07);margin-top:8px">
+          <div style="flex:1;min-width:0;display:grid;gap:6px">
+            <input class="input" data-tpltitle value="${esc(x.title)}" placeholder="Step title" />
+            <input class="input" data-tpldetail value="${esc(x.detail)}" placeholder="Description shown under the step" />
+          </div>
+          <button class="link-btn" type="button" data-tplrm style="margin-top:6px">Remove</button>
+        </div>`).join("")}</div>
+      <button class="btn btn-ghost" type="button" data-tpladd="${side}" style="margin-top:10px">Add step</button>
+    </div>`;
+  };
+  const tplHtml = `<div class="sec"><div class="sec-head"><h2>Checklist template</h2><span class="mini">Used for every new person, and by Apply to everyone</span></div>
+      <div class="card">
+        <div class="mini">Edit the standard steps once and save the template. Apply to everyone updates the title and description of matching steps on every existing checklist, adds steps people are missing, and keeps steps you added by hand.</div>
+        ${tplBlock("admin", "Admin steps", tplSteps("admin"))}
+        ${tplBlock("employee", "Employee steps", tplSteps("employee"))}
+        <div style="display:flex;gap:10px;margin-top:14px;flex-wrap:wrap;align-items:center">
+          <button class="btn btn-primary" type="button" id="tplSave">Save as template</button>
+          <button class="btn btn-ghost" type="button" id="tplApply">Apply to everyone</button>
+          <span class="mini" id="tplMsg"></span>
+        </div>
+      </div></div>`;
   view.innerHTML = `<div class="grid g4">
       ${kpi("Onboarding started", n0(started.length), started.length ? n0(finished.length) + " fully set up" : "No one started yet")}
       ${kpi("Admin steps left", n0(adminLeft), "The setup work on your side")}
@@ -1574,15 +1626,16 @@ async function renderOnboarding(view, team) {
         </div>
         <div id="obMsg" class="stat-sub" style="margin-top:10px">Adds the person to Team as an invited member and seeds the admin and employee checklists. Their sections and companies are set under Access. Nothing is emailed from this screen, so send the note that appears here.</div>
       </div></div>
-    <div class="sec"><div class="sec-head"><h2>People</h2><span class="mini">Admin steps and employee steps side by side</span></div>
+    ${tplHtml}
+    <div class="sec"><div class="sec-head"><h2>People</h2><span class="mini">Admin steps first, employee steps underneath, each on its own colour</span></div>
       ${people.length ? people.map(personCard).join("") : `<div class="empty">No one on this plan yet.</div>`}
       <div class="card"><div class="mini">Admin steps are yours to do. Employee steps are for the new hire to tick in their own login, under Onboarding. A member only ever sees their own employee list, never the admin side.</div></div>
     </div>${taxSecHtml}`;
 
   const seedFor = async (email) => {
     const seed = [];
-    ONBOARD_ADMIN_STEPS.forEach((s, i) => seed.push({ workspace_id: state.workspace.id, email, side: "admin", title: s.title, detail: s.detail, position: i }));
-    ONBOARD_EMPLOYEE_STEPS.forEach((s, i) => seed.push({ workspace_id: state.workspace.id, email, side: "employee", title: s.title, detail: s.detail, position: i }));
+    tplSteps("admin").forEach((s, i) => seed.push({ workspace_id: state.workspace.id, email, side: "admin", title: s.title, detail: s.detail || null, position: i }));
+    tplSteps("employee").forEach((s, i) => seed.push({ workspace_id: state.workspace.id, email, side: "employee", title: s.title, detail: s.detail || null, position: i }));
     return await db.from("onboarding_tasks").insert(seed);
   };
 
@@ -1602,11 +1655,13 @@ async function renderOnboarding(view, team) {
     const email = parts[0];
     const side = parts[1];
     const input = view.querySelector('[data-obnew="' + b.dataset.obadd + '"]');
+    const dinput = view.querySelector('[data-obnewd="' + b.dataset.obadd + '"]');
     const title = ((input && input.value) || "").trim();
+    const detail = ((dinput && dinput.value) || "").trim();
     if (!title) { toast("Write the step first."); return; }
     b.disabled = true;
     const pos = byEmail(email).filter((t) => t.side === side).length;
-    const { error } = await db.from("onboarding_tasks").insert({ workspace_id: state.workspace.id, email, side, title, position: pos });
+    const { error } = await db.from("onboarding_tasks").insert({ workspace_id: state.workspace.id, email, side, title, detail: detail || null, position: pos });
     b.disabled = false;
     if (error) { toast(error.message); return; }
     dropCache();
@@ -1619,6 +1674,104 @@ async function renderOnboarding(view, team) {
     dropCache();
     await renderView();
   }));
+
+  view.querySelectorAll("[data-obedit]").forEach((b) => b.addEventListener("click", () => { state.obEdit = b.dataset.obedit; renderView(); }));
+  view.querySelectorAll("[data-obecancel]").forEach((b) => b.addEventListener("click", () => { state.obEdit = null; renderView(); }));
+  view.querySelectorAll("[data-obesave]").forEach((b) => b.addEventListener("click", async () => {
+    const row = b.closest("[data-obeditrow]");
+    const title = String((row.querySelector("[data-obetitle]") || {}).value || "").trim();
+    const detail = String((row.querySelector("[data-obedetail]") || {}).value || "").trim();
+    if (!title) { toast("Write the step first."); return; }
+    b.disabled = true;
+    const { error } = await db.from("onboarding_tasks").update({ title, detail: detail || null, updated_at: new Date().toISOString() }).eq("id", b.dataset.obesave);
+    b.disabled = false;
+    if (error) { toast(error.message); return; }
+    state.obEdit = null;
+    dropCache();
+    toast("Step updated.");
+    await renderView();
+  }));
+
+  const collectTpl = (side) => Array.from(view.querySelectorAll('[data-tplblock="' + side + '"] [data-tplrow]')).map((r) => ({
+    title: String((r.querySelector("[data-tpltitle]") || {}).value || "").trim(),
+    detail: String((r.querySelector("[data-tpldetail]") || {}).value || "").trim(),
+  })).filter((x) => x.title);
+  view.querySelectorAll("[data-tpladd]").forEach((b) => b.addEventListener("click", () => {
+    const host = view.querySelector('[data-tplblock="' + b.dataset.tpladd + '"] [data-tplrows]');
+    if (!host) return;
+    const row = document.createElement("div");
+    row.setAttribute("data-tplrow", "");
+    row.style.cssText = "display:flex;gap:10px;align-items:flex-start;padding:9px 0;border-top:1px solid rgba(0,0,0,.07);margin-top:8px";
+    row.innerHTML = '<div style="flex:1;min-width:0;display:grid;gap:6px"><input class="input" data-tpltitle placeholder="Step title" /><input class="input" data-tpldetail placeholder="Description shown under the step" /></div><button class="link-btn" type="button" data-tplrm style="margin-top:6px">Remove</button>';
+    host.appendChild(row);
+    const rm = row.querySelector("[data-tplrm]");
+    if (rm) rm.addEventListener("click", () => row.remove());
+    const ti = row.querySelector("[data-tpltitle]");
+    if (ti) ti.focus();
+  }));
+  view.querySelectorAll("[data-tplrm]").forEach((b) => b.addEventListener("click", () => { const r = b.closest("[data-tplrow]"); if (r) r.remove(); }));
+
+  const tplSaveBtn = $("tplSave");
+  const tplApplyBtn = $("tplApply");
+  const tplMsgEl = $("tplMsg");
+  const saveTpl = async (adminSteps, empSteps) => await db.from("onboarding_template").upsert({
+    workspace_id: state.workspace.id, admin_steps: adminSteps, employee_steps: empSteps,
+    updated_by: state.user.email || null, updated_at: new Date().toISOString(),
+  });
+  if (tplSaveBtn) tplSaveBtn.addEventListener("click", async () => {
+    const a = collectTpl("admin"), e = collectTpl("employee");
+    if (!a.length && !e.length) { if (tplMsgEl) tplMsgEl.textContent = "Add at least one step first."; return; }
+    tplSaveBtn.disabled = true;
+    const { error } = await saveTpl(a, e);
+    tplSaveBtn.disabled = false;
+    if (error) { if (tplMsgEl) tplMsgEl.textContent = error.message; toast(error.message); return; }
+    Object.keys(state.cache).forEach((k) => { if (k.indexOf("onboarding_template") === 0) delete state.cache[k]; });
+    toast("Template saved. New people get these steps.");
+    await renderView();
+  });
+  if (tplApplyBtn) tplApplyBtn.addEventListener("click", async () => {
+    const a = collectTpl("admin"), e = collectTpl("employee");
+    if (!a.length && !e.length) { if (tplMsgEl) tplMsgEl.textContent = "Add at least one step first."; return; }
+    tplApplyBtn.disabled = true;
+    if (tplMsgEl) tplMsgEl.textContent = "Applying to everyone...";
+    const saved = await saveTpl(a, e);
+    if (saved.error) { tplApplyBtn.disabled = false; if (tplMsgEl) tplMsgEl.textContent = saved.error.message; return; }
+    const targets = people.filter((p) => byEmail(p.email).length);
+    const plan = { admin: a, employee: e };
+    let added = 0, changed = 0;
+    for (const p of targets) {
+      for (const side of ["admin", "employee"]) {
+        const theirs = byEmail(p.email).filter((t) => t.side === side);
+        const used = {};
+        let pos = 0;
+        for (const st of plan[side]) {
+          const m = theirs.find((t) => !used[t.id] && String(t.title || "").trim().toLowerCase() === st.title.toLowerCase());
+          if (m) {
+            used[m.id] = 1;
+            const det = st.detail || null;
+            if (m.title !== st.title || (m.detail || null) !== det || Number(m.position || 0) !== pos) {
+              await db.from("onboarding_tasks").update({ title: st.title, detail: det, position: pos, updated_at: new Date().toISOString() }).eq("id", m.id);
+              changed++;
+            }
+          } else {
+            await db.from("onboarding_tasks").insert({ workspace_id: state.workspace.id, email: p.email, side, title: st.title, detail: st.detail || null, position: pos });
+            added++;
+          }
+          pos++;
+        }
+        for (const t of theirs) {
+          if (!used[t.id] && Number(t.position || 0) < pos) {
+            await db.from("onboarding_tasks").update({ position: pos }).eq("id", t.id);
+            pos++;
+          }
+        }
+      }
+    }
+    tplApplyBtn.disabled = false;
+    Object.keys(state.cache).forEach((k) => { if (k.indexOf("onboarding_tasks") === 0 || k.indexOf("onboarding_template") === 0) delete state.cache[k]; });
+    toast("Applied to " + targets.length + " people: " + added + " steps added, " + changed + " updated.");
+    await renderView();
+  });
 
   wireOpens();
   const startBtn = $("obStart");
