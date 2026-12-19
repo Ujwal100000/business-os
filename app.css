@@ -315,3 +315,7 @@ tr.totrow td { font-weight: 650; background: #f8fafc; border-top: 1px solid var(
 .tf-add .input { height: 34px; font-size: 12.5px; }
 @media (max-width: 1100px) { .tf-two { grid-template-columns: 1fr; } .tf-side { border-left: 0; padding-left: 0; border-top: 1px solid var(--line); padding-top: 14px; } }
 .tf-add .input { flex: 1 1 150px; max-width: 210px; min-width: 0; }
+.tf-v { font-size: 13.5px; color: var(--ink); padding: 6px 0 4px; min-height: 22px; overflow-wrap: anywhere; }
+.tf-v.blank { color: #94a3b8; font-style: normal; }
+.tf-ownnote { font-size: 12.5px; color: #16294A; background: #f4f7fb; border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 12px; margin-bottom: 14px; line-height: 1.5; }
+.tf-roline { font-size: 12.5px; color: var(--muted); margin-top: 14px; }
