@@ -178,12 +178,15 @@ function renderCompanies() {
   $("companyList").querySelectorAll(".company-item").forEach((el) => {
     el.addEventListener("click", () => { location.hash = state.module + "/" + el.dataset.slug; });
   });
+  const addCo = $("addCompanyBtn");
+  if (addCo) addCo.classList.toggle("hide", !state.isBoss);
 }
 
 /* ---------------- add company ---------------- */
 const slugify = (s) => String(s || "").toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60);
 
 function openCompanyModal() {
+  if (!state.isBoss) return;
   $("cAlert").classList.remove("show");
   $("companyForm").reset();
   $("companyModal").classList.remove("hide");
@@ -202,6 +205,7 @@ $("companyForm").addEventListener("submit", async (e) => {
   const industry = $("cIndustry").value.trim();
   const fail = (m) => { $("cAlert").textContent = m; $("cAlert").classList.add("show"); };
   if (!name) return;
+  if (!state.isBoss) return fail("Only an owner or admin can add a company.");
   if (!state.workspace) return fail("Create your workspace first.");
   let slug = slugify(name) || "company";
   let n = 2;
