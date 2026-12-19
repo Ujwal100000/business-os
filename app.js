@@ -1043,7 +1043,7 @@ function taxFormPanelHtml(rec, closable) {
       </aside>`;
   const docBody = `<div style="font-size:13.5px;line-height:1.58;color:#0f172a;background:#f7f9fc;border:1px solid #e2e8f0;border-radius:12px;padding:16px 18px;margin:8px 0 14px">
         <div style="font-weight:700;letter-spacing:.02em;margin-bottom:10px">${esc(SCHED_C_TEXT.head)}</div>
-        ${SCHED_C_TEXT.paras.map((x, i) => `<p style="margin:0 0 10px">${i + 1}. ${esc(x)}</p>`).join("")}
+        <ul style="margin:0 0 12px;padding-left:26px">${SCHED_C_TEXT.paras.map((x) => `<li style="margin-bottom:10px;padding-left:4px">${esc(x)}</li>`).join("")}</ul>
         <p style="margin:0;color:#475569">${esc(SCHED_C_ACCEPT)}</p>
       </div>`;
 
@@ -1113,7 +1113,7 @@ function taxPrintHtml(rec, data) {
     return `<!doctype html><html><head><meta charset="utf-8"><title>Schedule C ${esc(rec.name || rec.email)}</title>
 <style>body{font-family:Inter,Arial,sans-serif;color:#0f172a;margin:36px;max-width:720px}h1{font-size:15px;margin:0 0 14px;letter-spacing:.02em}p{font-size:13px;line-height:1.55;margin:0 0 10px}.sig{margin-top:26px;font-size:13px}.sig img{height:64px;border-bottom:1px solid #0f172a;display:block;margin:6px 0}.note{margin-top:22px;font-size:11px;color:#64748b;line-height:1.5}table{width:100%;border-collapse:collapse;font-size:13px;margin-top:10px}th{text-align:left;width:40%;padding:8px 10px;background:#f7f9fc;border:1px solid #e2e8f0;font-weight:600}td{padding:8px 10px;border:1px solid #e2e8f0}</style></head><body>
 <h1>${esc(SCHED_C_TEXT.head)}</h1>
-${SCHED_C_TEXT.paras.map((x, i) => `<p>${i + 1}. ${esc(x)}</p>`).join("")}
+<ul style="margin:0 0 12px;padding-left:26px">${SCHED_C_TEXT.paras.map((x) => `<li style="margin-bottom:10px;padding-left:4px">${esc(x)}</li>`).join("")}</ul>
 <p>${esc(SCHED_C_ACCEPT)}</p>
 <table><tr><th>Name</th><td>${esc(d.name || rec.name || "-")}</td></tr><tr><th>Company</th><td>${esc(d.company || "-")}</td></tr><tr><th>Title</th><td>${esc(d.title || "-")}</td></tr><tr><th>Email</th><td>${esc(rec.email)}</td></tr></table>
 <div class="sig"><div>Signature</div>${sig}<div>${esc(rec.signature_name || d.signature_name || "")}${rec.signed_at ? " · " + esc(new Date(rec.signed_at).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })) : ""}</div></div>
@@ -1333,9 +1333,9 @@ async function buildScheduleCPdf(rec, data) {
   y -= 12;
   page.drawLine({ start: { x: M, y }, end: { x: 612 - M, y }, thickness: 1, color: L.rgb(0.79, 0.85, 0.93) });
   y -= 28;
-  SCHED_C_TEXT.paras.forEach((t, i) => {
-    page.drawText((i + 1) + ".", { x: M, y, size: 11, font, color: ink });
-    para(t, font, 11, M + 18, W - 18);
+  SCHED_C_TEXT.paras.forEach((t) => {
+    page.drawCircle({ x: M + 5, y: y + 3.4, size: 1.7, color: ink });
+    para(t, font, 11, M + 20, W - 20);
     y -= 10;
   });
   y -= 6;
