@@ -212,3 +212,31 @@ tr.totrow td { font-weight: 650; background: #f8fafc; border-top: 1px solid var(
 .tbl td.fmsg { min-width: 250px; }
 .tbl select.fstat { min-width: 118px; width: 118px; padding: 5px 6px; font-size: 12px; line-height: 1.2; border: 1px solid var(--line, #e3e7ef); border-radius: 7px; background: #fff; color: var(--ink, #26324a); font-family: inherit; }
 .tbl th input[type="checkbox"], .tbl td input[type="checkbox"] { width: 15px; height: 15px; margin: 0; cursor: pointer; }
+
+/* Prospect pipeline: company list left, full record right */
+.split { display: grid; grid-template-columns: 330px minmax(0, 1fr); gap: 16px; align-items: start; }
+.split-list { padding: 12px; position: sticky; top: 12px; }
+.lead-list { max-height: 62vh; overflow: auto; margin-top: 10px; padding-right: 2px; }
+.lead-row { display: flex; gap: 10px; align-items: center; width: 100%; text-align: left; padding: 9px 8px; border: 0; border-top: 1px solid #eef2f7; background: none; cursor: pointer; border-radius: 8px; font: inherit; color: inherit; }
+.lead-row:first-child { border-top: 0; }
+.lead-row:hover { background: #f6f8fb; }
+.lead-row.on { background: #f1f5ff; box-shadow: inset 3px 0 0 #16294a; }
+.lead-row-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.lead-row-name { font-weight: 600; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.split-detail { min-height: 440px; }
+.ld-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 18px; }
+.ld-title { margin: 0 0 4px; font-size: 22px; line-height: 1.2; }
+.ld-head .btn { white-space: nowrap; text-decoration: none; }
+.ld-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 16px 18px; }
+.ld-wide { grid-column: 1 / -1; }
+.ld-lab { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; font-weight: 700; color: var(--muted, #6b7280); margin-bottom: 5px; }
+.ld-count { font-weight: 400; letter-spacing: 0; text-transform: none; margin-left: 3px; }
+.ld-sec { margin-top: 24px; }
+.ld-item { border-top: 1px solid #eef2f7; padding: 9px 0; }
+.ld-item-row { display: flex; gap: 10px; align-items: center; }
+.ld-note { white-space: pre-wrap; font-size: 14px; margin-top: 3px; }
+@media (max-width: 900px) {
+  .split { grid-template-columns: 1fr; }
+  .split-list { position: static; }
+  .lead-list { max-height: 38vh; }
+}
