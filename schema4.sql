@@ -25,14 +25,16 @@ create policy onboarding_read on public.onboarding_tasks for select
     or lower(email) = lower(coalesce(auth.jwt() ->> 'email', ''))
   ));
 
--- Owners and admins write anything. A member may only tick their own employee steps.
-drop policy if exists onboarding_write on public.onboarding_tasks;
-create policy onboarding_write on public.onboarding_tasks for all
-  using (public.is_ws_admin(workspace_id) or (
-    lower(email) = lower(coalesce(auth.jwt() ->> 'email', '')) and side = 'employee'
-  ))
-  with check (public.is_ws_admin(workspace_id) or (
-    lower(email) = lower(coalesce(auth.jwt() ->> 'email', '')) and side = 'employee'
-  ));
+-- Owners and admins add, edit and remove steps for anyone.
+drop policy if exists onboarding_admin on public.onboarding_tasks;
+create policy onboarding_admin on public.onboarding_tasks for all
+  using (public.is_ws_admin(workspace_id))
+  with check (public.is_ws_admin(workspace_id));
+
+-- A member may only tick their own employee steps, nothing else.
+drop policy if exists onboarding_self on public.onboarding_tasks;
+create policy onboarding_self on public.onboarding_tasks for update
+  using (public.is_member(workspace_id) and lower(email) = lower(coalesce(auth.jwt() ->> 'email', '')) and side = 'employee')
+  with check (public.is_member(workspace_id) and lower(email) = lower(coalesce(auth.jwt() ->> 'email', '')) and side = 'employee');
 
 grant all on public.onboarding_tasks to authenticated;
