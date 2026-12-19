@@ -1243,21 +1243,9 @@ async function renderAccess(view, team) {
   wireAccSave(view);
 }
 
-/* ---------------- lead detail ---------------- */
-/* One prospect opened from the pipeline: contact details, stage, last contact
-   date, website, notes and updates, and the documents the client has sent. */
-function leadModalEl() {
-  let el = document.getElementById("leadModal");
-  if (!el) {
-    el = document.createElement("div");
-    el.id = "leadModal";
-    el.className = "modal hide";
-    el.addEventListener("click", (e) => { if (e.target.id === "leadModal") el.classList.add("hide"); });
-    document.body.appendChild(el);
-  }
-  return el;
-}
-
+/* ---------------- lead record (right-hand panel) ---------------- */
+/* The pipeline is a split view: the company list on the left, the full record
+   for the chosen company on the right. Nothing opens in a pop-up. */
 const leadWhen = (iso) => {
   if (!iso) return "";
   const d = new Date(iso);
@@ -1265,123 +1253,147 @@ const leadWhen = (iso) => {
   return d.toLocaleString(undefined, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
 };
 const leadLink = (u) => (/^https?:\/\//i.test(u) ? u : "https://" + u);
+const leadToday = () => { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
 
-async function openLead(id) {
-  const el = leadModalEl();
+const leadRowHtml = (l, on) => `<button type="button" class="lead-row${on ? " on" : ""}" data-leadrow="${esc(l.id)}">
+    <span class="lead-row-main"><span class="lead-row-name">${esc(l.name)}</span><span class="mini">${esc(l.company || "")}${l.contacted_on ? " · last " + esc(l.contacted_on) : ""}</span></span>
+    <span class="pill">${esc(l.stage || "")}</span>
+  </button>`;
+
+function leadDetailHtml(lead, notes, docs) {
+  const site = lead.website || lead.company || "";
+  const stages = LEAD_STAGES.concat(lead.stage && LEAD_STAGES.indexOf(lead.stage) < 0 ? [lead.stage] : []);
+  const stageNow = lead.stage || "Sourced";
+  const cell = (label, inner, wide) => `<div class="ld-cell${wide ? " ld-wide" : ""}"><div class="ld-lab">${label}</div>${inner}</div>`;
+  const day = (iso) => leadWhen(iso).split(",")[0];
+  const noteRow = (n) => `<div class="ld-item">
+      <div class="mini">${esc(leadWhen(n.created_at))}${n.author ? " · " + esc(n.author) : ""}</div>
+      <div class="ld-note">${linkify(n.body)}</div>
+    </div>`;
+  const docRow = (d) => `<div class="ld-item ld-item-row">
+      <a href="${esc(leadLink(d.url))}" target="_blank" rel="noopener">${esc(d.label || d.url)}</a>
+      <span class="mini" style="margin-left:auto;white-space:nowrap">${esc(day(d.created_at))}</span>
+      <button class="link-btn" type="button" data-lddocdel="${esc(d.id)}">Remove</button>
+    </div>`;
+  return `<div class="ld-head">
+      <div>
+        <h2 class="ld-title">${esc(lead.name || "Contact")}</h2>
+        <div class="mini" id="ldSub">${site ? `<a href="${esc(leadLink(site))}" target="_blank" rel="noopener">${esc(site)}</a>` : "no website yet"} · ${esc(leadSourceLabel(lead))} lead${lead.vertical ? " · " + esc(lead.vertical) : ""}</div>
+      </div>
+      ${lead.email ? `<a class="btn" href="mailto:${esc(lead.email)}">Email</a>` : ""}
+    </div>
+    <div class="ld-grid">
+      ${cell("Contact", `<div>${esc(lead.contact_name || "not entered")}${lead.title ? `<div class="mini">${esc(lead.title)}</div>` : ""}</div>`)}
+      ${cell("Email", lead.email ? `<a href="mailto:${esc(lead.email)}">${esc(lead.email)}</a>` : `<span class="mini">not entered</span>`)}
+      ${cell("Phone", lead.phone ? `<a href="tel:${esc(lead.phone)}">${esc(lead.phone)}</a>` : `<span class="mini">not entered</span>`)}
+      ${cell("Stage", `<select class="input" id="ldStage" style="width:100%">${stages.map((s) => `<option ${s === stageNow ? "selected" : ""}>${esc(s)}</option>`).join("")}</select>`)}
+      ${cell("Last contact", `<div style="display:flex;gap:6px;align-items:center"><input class="input" type="date" id="ldContact" value="${esc(lead.contacted_on || "")}" style="max-width:165px" /><button class="btn" type="button" id="ldToday">Today</button></div>`)}
+      ${cell("Website", `<div style="display:flex;gap:6px"><input class="input" id="ldWeb" placeholder="example.com" value="${esc(site)}" style="min-width:0" /><button class="btn" type="button" id="ldWebSave">Save</button></div>`)}
+      ${cell("Next action", `<div style="display:flex;gap:6px"><input class="input" id="ldNext" placeholder="What happens next" value="${esc(lead.next_action || "")}" style="min-width:0" /><button class="btn" type="button" id="ldNextSave">Save</button></div>`, true)}
+    </div>
+
+    <div class="ld-sec">
+      <div class="ld-lab">Notes and updates <span class="ld-count">${n0(notes.length)}</span></div>
+      <textarea class="input" id="ldNote" rows="3" placeholder="What was said, what they asked for, what happens next" style="width:100%;margin-top:8px"></textarea>
+      <div style="margin-top:8px"><button class="btn btn-primary" type="button" id="ldNoteAdd">Add note</button></div>
+      <div style="margin-top:10px">${notes.length ? notes.map(noteRow).join("") : `<div class="ld-item mini">No notes yet. Add the first one above.</div>`}</div>
+    </div>
+
+    <div class="ld-sec">
+      <div class="ld-lab">Documents and links <span class="ld-count">${n0(docs.length)}</span></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+        <input class="input" id="ldDocLabel" placeholder="What it is, for example Void cheque" style="max-width:220px" />
+        <input class="input" id="ldDocUrl" placeholder="Link to the file or page" style="flex:1;min-width:180px" />
+        <button class="btn" type="button" id="ldDocAdd">Add</button>
+      </div>
+      <div style="margin-top:10px">${docs.length ? docs.map(docRow).join("") : `<div class="ld-item mini">Nothing yet. Add a link to anything the client sent, and the website above covers their site.</div>`}</div>
+    </div>`;
+}
+
+async function loadLeadPanel(id) {
+  const panel = document.getElementById("leadPanel");
+  if (!panel) return;
   const { data: lead, error } = await db.from("leads").select("*").eq("id", id).maybeSingle();
-  if (error || !lead) { toast(error ? error.message : "That contact could not be opened."); return; }
+  if (error || !lead) { panel.innerHTML = `<div class="empty">That contact could not be opened.</div>`; return; }
   const [notesRes, docsRes] = await Promise.all([
     db.from("lead_notes").select("*").eq("lead_id", id).order("created_at", { ascending: false }),
     db.from("lead_documents").select("*").eq("lead_id", id).order("created_at", { ascending: false }),
   ]);
   const notes = notesRes.data || [];
   const docs = docsRes.data || [];
-  const site = lead.website || lead.company || "";
-  const field = (label, inner) => `<div><div class="mini" style="text-transform:uppercase;letter-spacing:.04em;font-weight:600;margin-bottom:4px">${label}</div>${inner}</div>`;
-  const stages = LEAD_STAGES.concat(lead.stage && LEAD_STAGES.indexOf(lead.stage) < 0 ? [lead.stage] : []);
-  const stageNow = lead.stage || "Sourced";
-  const noteRow = (n) => `<div style="border-top:1px solid #eef2f7;padding:8px 0">
-      <div class="mini">${esc(leadWhen(n.created_at))}${n.author ? " · " + esc(n.author) : ""}</div>
-      <div style="white-space:pre-wrap;font-size:14px;margin-top:3px">${linkify(n.body)}</div>
-    </div>`;
-  const docRow = (d) => `<div style="display:flex;gap:10px;align-items:center;border-top:1px solid #eef2f7;padding:8px 0">
-      <a href="${esc(leadLink(d.url))}" target="_blank" rel="noopener">${esc(d.label || d.url)}</a>
-      <span class="mini" style="margin-left:auto;white-space:nowrap">${esc(leadWhen(d.created_at).split(",")[0])}</span>
-      <button class="link-btn" type="button" data-lddocdel="${esc(d.id)}">Remove</button>
-    </div>`;
+  panel.innerHTML = leadDetailHtml(lead, notes, docs);
 
-  el.innerHTML = `<div class="modal-card" style="max-width:760px;width:100%;max-height:88vh;overflow:auto">
-      <div style="display:flex;justify-content:space-between;gap:12px;align-items:flex-start">
-        <div>
-          <h3>${esc(lead.name || "Contact")}</h3>
-          <p class="muted">${site ? `<a href="${esc(leadLink(site))}" target="_blank" rel="noopener">${esc(site)}</a>` : "no website yet"} · ${esc(leadSourceLabel(lead))} lead${lead.vertical ? " · " + esc(lead.vertical) : ""}</p>
-        </div>
-        <button class="link-btn" type="button" data-ldclose>Close</button>
-      </div>
-      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px">
-        ${field("Contact", `<div>${esc(lead.contact_name || "not entered")}${lead.title ? `<div class="mini">${esc(lead.title)}</div>` : ""}</div>`)}
-        ${field("Email", lead.email ? `<a href="mailto:${esc(lead.email)}">${esc(lead.email)}</a>` : `<span class="mini">not entered</span>`)}
-        ${field("Phone", lead.phone ? `<a href="tel:${esc(lead.phone)}">${esc(lead.phone)}</a>` : `<span class="mini">not entered</span>`)}
-        ${field("Stage", `<select class="input" id="ldStage" style="width:100%">${stages.map((s) => `<option ${s === stageNow ? "selected" : ""}>${esc(s)}</option>`).join("")}</select>`)}
-        ${field("Last contact", `<div style="display:flex;gap:6px;align-items:center"><input class="input" type="date" id="ldContact" value="${esc(lead.contacted_on || "")}" style="max-width:165px" /><button class="btn" type="button" id="ldToday">Today</button></div>`)}
-        ${field("Website", `<div style="display:flex;gap:6px"><input class="input" id="ldWeb" placeholder="example.com" value="${esc(site)}" style="min-width:0" /><button class="btn" type="button" id="ldWebSave">Save</button></div>`)}
-      </div>
-      ${field("Next action", `<div style="display:flex;gap:6px;margin-top:14px"><input class="input" id="ldNext" placeholder="What happens next" value="${esc(lead.next_action || "")}" style="min-width:0" /><button class="btn" type="button" id="ldNextSave">Save</button></div>`)}
-
-      <div style="margin-top:22px">
-        <div class="mini" style="text-transform:uppercase;letter-spacing:.04em;font-weight:600">Notes and updates <span style="text-transform:none;letter-spacing:0;font-weight:400">${n0(notes.length)}</span></div>
-        <textarea class="input" id="ldNote" rows="3" placeholder="What was said, what they asked for, what happens next" style="width:100%;margin-top:8px"></textarea>
-        <div style="margin-top:8px"><button class="btn btn-primary" type="button" id="ldNoteAdd">Add note</button></div>
-        <div style="margin-top:10px">${notes.length ? notes.map(noteRow).join("") : `<div class="mini" style="padding:8px 0;border-top:1px solid #eef2f7">No notes yet. Add the first one above.</div>`}</div>
-      </div>
-
-      <div style="margin-top:22px">
-        <div class="mini" style="text-transform:uppercase;letter-spacing:.04em;font-weight:600">Documents and links <span style="text-transform:none;letter-spacing:0;font-weight:400">${n0(docs.length)}</span></div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
-          <input class="input" id="ldDocLabel" placeholder="What it is, for example Void cheque" style="max-width:220px" />
-          <input class="input" id="ldDocUrl" placeholder="Link to the file or page" style="flex:1;min-width:180px" />
-          <button class="btn" type="button" id="ldDocAdd">Add</button>
-        </div>
-        <div style="margin-top:10px">${docs.length ? docs.map(docRow).join("") : `<div class="mini" style="padding:8px 0;border-top:1px solid #eef2f7">Nothing yet. Add a link to anything the client sent, and the website above covers their site.</div>`}</div>
-      </div>
-    </div>`;
-
-  el.classList.remove("hide");
-  const box = el.querySelector(".modal-card");
+  const refreshRow = async () => {
+    const { data: fresh } = await db.from("leads").select("*").eq("id", id).maybeSingle();
+    const row = document.querySelector(`[data-leadrow="${id}"]`);
+    if (fresh && row) row.outerHTML = leadRowHtml(fresh, row.classList.contains("on"));
+  };
   const save = async (patch, msg) => {
     const { error: e2 } = await db.from("leads").update(patch).eq("id", id);
     if (e2) { toast(e2.message); return false; }
     toast(msg);
-    renderView();
+    await refreshRow();
     return true;
   };
-  box.querySelector("[data-ldclose]").addEventListener("click", () => el.classList.add("hide"));
-  box.querySelector("#ldStage").addEventListener("change", async (ev) => {
-    await save({ stage: ev.target.value }, "Stage changed to " + ev.target.value + ".");
-    openLead(id);
+
+  panel.querySelector("#ldStage").addEventListener("change", async (ev) => {
+    const le = document.getElementById("leadList");
+    state.pipelineScroll = le ? le.scrollTop : 0;
+    if (await save({ stage: ev.target.value }, "Stage changed to " + ev.target.value + ".")) renderView();
   });
-  box.querySelector("#ldContact").addEventListener("change", async (ev) => {
+  panel.querySelector("#ldContact").addEventListener("change", async (ev) => {
     await save({ contacted_on: ev.target.value || null }, ev.target.value ? "Last contact saved." : "Last contact cleared.");
   });
-  box.querySelector("#ldToday").addEventListener("click", async () => {
-    const d0 = new Date();
-    const today = d0.getFullYear() + "-" + String(d0.getMonth() + 1).padStart(2, "0") + "-" + String(d0.getDate()).padStart(2, "0");
-    if (await save({ contacted_on: today }, "Last contact set to today.")) openLead(id);
+  panel.querySelector("#ldToday").addEventListener("click", async (ev) => {
+    const today = leadToday();
+    if (await save({ contacted_on: today }, "Last contact set to today.")) {
+      const inp = panel.querySelector("#ldContact");
+      if (inp) inp.value = today;
+    }
   });
-  box.querySelector("#ldWebSave").addEventListener("click", () => save({ website: (box.querySelector("#ldWeb").value || "").trim() || null }, "Website saved."));
-  box.querySelector("#ldNextSave").addEventListener("click", () => save({ next_action: (box.querySelector("#ldNext").value || "").trim() || null }, "Next action saved."));
-  box.querySelector("#ldNoteAdd").addEventListener("click", async (ev) => {
-    const body = (box.querySelector("#ldNote").value || "").trim();
+  panel.querySelector("#ldWebSave").addEventListener("click", async () => {
+    if (await save({ website: (panel.querySelector("#ldWeb").value || "").trim() || null }, "Website saved.")) loadLeadPanel(id);
+  });
+  panel.querySelector("#ldNextSave").addEventListener("click", async () => {
+    await save({ next_action: (panel.querySelector("#ldNext").value || "").trim() || null }, "Next action saved.");
+  });
+  panel.querySelector("#ldNoteAdd").addEventListener("click", async (ev) => {
+    const body = (panel.querySelector("#ldNote").value || "").trim();
     if (!body) { toast("Write the note first."); return; }
     ev.target.disabled = true;
     const { error: e2 } = await db.from("lead_notes").insert({ workspace_id: state.workspace.id, lead_id: id, body, author: state.user.email || null });
-    ev.target.disabled = false;
-    if (e2) { toast(e2.message); return; }
+    if (e2) { ev.target.disabled = false; toast(e2.message); return; }
     toast("Note added.");
-    openLead(id);
+    loadLeadPanel(id);
   });
-  box.querySelector("#ldDocAdd").addEventListener("click", async (ev) => {
-    const url = (box.querySelector("#ldDocUrl").value || "").trim();
-    const label = (box.querySelector("#ldDocLabel").value || "").trim() || null;
+  panel.querySelector("#ldDocAdd").addEventListener("click", async (ev) => {
+    const url = (panel.querySelector("#ldDocUrl").value || "").trim();
+    const label = (panel.querySelector("#ldDocLabel").value || "").trim() || null;
     if (!url) { toast("Add the link first."); return; }
     ev.target.disabled = true;
     const { error: e2 } = await db.from("lead_documents").insert({ workspace_id: state.workspace.id, lead_id: id, label, url: leadLink(url), added_by: state.user.email || null });
-    ev.target.disabled = false;
-    if (e2) { toast(e2.message); return; }
+    if (e2) { ev.target.disabled = false; toast(e2.message); return; }
     toast("Document added.");
-    openLead(id);
+    loadLeadPanel(id);
   });
-  box.querySelectorAll("[data-lddocdel]").forEach((b) => b.addEventListener("click", async () => {
+  panel.querySelectorAll("[data-lddocdel]").forEach((b) => b.addEventListener("click", async () => {
     const { error: e2 } = await db.from("lead_documents").delete().eq("id", b.dataset.lddocdel);
     if (e2) { toast(e2.message); return; }
     toast("Document removed.");
-    openLead(id);
+    loadLeadPanel(id);
   }));
 }
 
 document.addEventListener("click", (e) => {
   const b = e.target.closest ? e.target.closest("[data-lead]") : null;
-  if (b) openLead(b.dataset.lead);
+  if (!b) return;
+  state.pipelineStage = "All";
+  state.leadQ = "";
+  state.leadId = b.dataset.lead;
+  const slug = state.slug || (state.companies[0] ? state.companies[0].slug : "");
+  const target = "pipeline/" + slug;
+  if ((location.hash || "").replace(/^#\/?/, "") === target) renderView();
+  else location.hash = target;
 });
 
 async function renderView() {
@@ -1647,6 +1659,13 @@ async function renderView() {
       /* The sheet that feeds this pipeline, so the list and the board never
          drift apart. Hidden when no list is linked. */
       const src = c.prospect_url ? `<div class="card" style="margin-bottom:12px"><div class="mini">Source list</div><div style="margin-top:6px"><a href="${esc(c.prospect_url)}" target="_blank" rel="noopener">Open the prospect sheet</a></div>${c.prospect_note ? `<div class="mini" style="margin-top:6px">${esc(c.prospect_note)}</div>` : ""}</div>` : "";
+      /* Selection lives in the address, so a refresh or a shared link keeps the
+         same company open on the right. */
+      const hp = (location.hash || "").replace(/^#\/?/, "").split("/").filter(Boolean);
+      if (hp[0] === "pipeline" && hp[2]) state.leadId = hp[2];
+      const qv = (state.leadQ || "").trim().toLowerCase();
+      const hit = (l) => !qv || [l.name, l.company, l.contact_name, l.email].some((v) => String(v || "").toLowerCase().indexOf(qv) >= 0);
+      const shown = list.filter(hit);
       view.innerHTML = `<div class="grid g4">
         ${kpi("Contacts", n0(pipeline.length), "Outbound and SEO leads for " + c.name)}
         ${kpi("Working stages", n0(stages.filter((s) => stageCounts[s]).length), "Stages with contacts")}
@@ -1654,9 +1673,35 @@ async function renderView() {
         ${kpi("With phone", n0(pipeline.filter((l) => l.phone).length), "")}
       </div>
       ${src}<div class="sec"><div class="tabs">${["All"].concat(stages).map((s) => `<button class="tab${s === active ? " on" : ""}" data-stage="${esc(s)}">${esc(s)}${s === "All" ? " " + n0(pipeline.length) : " " + n0(stageCounts[s] || 0)}</button>`).join("")}</div>
-        <div class="card">${list.length ? table(["Company", "Contact", "Stage", "Last contact", "Source"], list.slice(0, 300).map((l) => `<tr><td><button class="link-btn" type="button" data-lead="${esc(l.id)}" style="font-weight:600;text-align:left">${esc(l.name)}</button><div class="mini">${esc(l.company || "")}</div></td><td>${esc(l.contact_name || l.next_action || "")}${l.title ? `<div class="mini">${esc(l.title)}</div>` : ""}${l.email ? `<div class="mini">${esc(l.email)}</div>` : ""}</td><td><span class="pill">${esc(l.stage || "")}</span></td><td class="mini">${l.contacted_on ? esc(l.contacted_on) : "no date"}</td><td class="mini">${esc(leadSourceLabel(l))}</td></tr>`), 99) : `<div class="empty">Nothing in this stage.</div>`}
-        ${list.length > 300 ? `<div class="mini" style="margin-top:10px">Showing the first 300 of ${n0(list.length)}.</div>` : ""}</div></div>`;
+        <div class="split">
+          <div class="card split-list">
+            <input class="input" id="leadSearch" placeholder="Search company or contact" value="${esc(state.leadQ || "")}" style="width:100%" />
+            <div class="lead-list" id="leadList">${shown.length ? shown.slice(0, 300).map((l) => leadRowHtml(l, l.id === state.leadId)).join("") : `<div class="mini" style="padding:12px 4px">${list.length ? "No match." : "Nothing in this stage."}</div>`}</div>
+            ${shown.length > 300 ? `<div class="mini" style="margin-top:8px">Showing the first 300 of ${n0(shown.length)}. Search narrows it.</div>` : ""}
+          </div>
+          <div class="card split-detail" id="leadPanel"><div class="empty">Pick a company on the left to open its full record: contact details, last contact date, notes and documents.</div></div>
+        </div></div>`;
+      const listEl = view.querySelector("#leadList");
+      const searchEl = view.querySelector("#leadSearch");
+      if (state.pipelineScroll) { listEl.scrollTop = state.pipelineScroll; state.pipelineScroll = 0; }
+      const selectLead = (id) => {
+        state.leadId = id;
+        listEl.querySelectorAll(".lead-row").forEach((r) => r.classList.toggle("on", r.dataset.leadrow === id));
+        try { history.replaceState(null, "", "#/pipeline/" + state.slug + "/" + id); } catch (err) { /* ignore */ }
+        loadLeadPanel(id);
+      };
+      listEl.addEventListener("click", (e) => {
+        const b = e.target.closest ? e.target.closest("[data-leadrow]") : null;
+        if (b) selectLead(b.dataset.leadrow);
+      });
+      searchEl.addEventListener("input", () => {
+        state.leadQ = searchEl.value;
+        const q2 = searchEl.value.trim().toLowerCase();
+        const rows = list.filter((l) => !q2 || [l.name, l.company, l.contact_name, l.email].some((v) => String(v || "").toLowerCase().indexOf(q2) >= 0));
+        listEl.innerHTML = rows.length ? rows.slice(0, 300).map((l) => leadRowHtml(l, l.id === state.leadId)).join("") : `<div class="mini" style="padding:12px 4px">${list.length ? "No match." : "Nothing in this stage."}</div>`;
+      });
       view.querySelectorAll(".tab").forEach((el) => el.addEventListener("click", () => { state.pipelineStage = el.dataset.stage; renderView(); }));
+      if (state.leadId) loadLeadPanel(state.leadId);
       break;
     }
 
