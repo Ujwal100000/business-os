@@ -241,3 +241,26 @@ tr.totrow td { font-weight: 650; background: #f8fafc; border-top: 1px solid var(
   .lead-list { max-height: 38vh; }
 }
 .ld-row-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Pipeline split view: compact type so the record fits the right side at a glance */
+.split { grid-template-columns: 300px minmax(0, 1fr); gap: 14px; }
+.split-list { padding: 10px; }
+.split-detail { padding: 14px 16px; min-height: 380px; }
+.lead-row { padding: 7px 7px; gap: 8px; }
+.lead-row-name { font-size: 13px; }
+.lead-list .mini { font-size: 11.5px; }
+.ld-head { margin-bottom: 12px; }
+.ld-title { font-size: 17px; margin: 0 0 1px; }
+.split-detail .mini { font-size: 11.5px; }
+.split-detail a { font-size: 12.5px; }
+.ld-grid { gap: 10px 14px; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+.ld-lab { font-size: 10px; margin-bottom: 3px; }
+.split-detail .input, .split-detail select, .split-detail textarea { height: 32px; font-size: 12.5px; padding: 0 9px; border-radius: 8px; }
+.split-detail textarea { height: auto; padding: 7px 9px; line-height: 1.45; }
+.split-detail .btn { height: 32px; padding: 0 11px; font-size: 12px; border-radius: 8px; }
+.ld-sec { margin-top: 16px; }
+.ld-item { padding: 7px 0; }
+.ld-note { font-size: 12.5px; }
+.ld-doc-name { margin: 0; color: var(--navy); font-size: 12.5px; font-weight: 600; text-align: left; }
+.ld-doc-name:hover { text-decoration: underline; }
+.ld-item-row .link-btn { margin-top: 0; }
