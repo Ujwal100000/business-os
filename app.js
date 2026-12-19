@@ -1080,7 +1080,7 @@ function taxPrintHtml(rec, data) {
 <div class="note">${esc(def.rule)} Official form: ${esc(def.pdf)}</div></body></html>`;
 }
 
-/* Fills the official IRS Form W-9 with the contractor's answers and their drawn signature. */
+/* Fills the official IRS form (W-9 or W-8BEN) with the contractor's answers and their drawn signature. */
 const taxPdfScript = () => new Promise((res, rej) => {
   if (window.PDFLib) { res(window.PDFLib); return; }
   const s = document.createElement("script");
@@ -1132,8 +1132,7 @@ const taxSigCrop = (dataUrl) => new Promise((res) => {
   img.src = dataUrl;
 });
 
-async function buildTaxPdf(rec, data) {
-  if (String(rec.form_code || "W-9") !== "W-9") return null;
+async function buildW9Pdf(rec, data) {
   const L = await taxPdfScript();
   const res = await fetch("/assets/forms/fw9.pdf");
   if (!res.ok) throw new Error("The IRS form template could not load.");
@@ -1199,6 +1198,56 @@ async function buildTaxPdf(rec, data) {
 
   const bytes = await pdf.save();
   return new Blob([bytes], { type: "application/pdf" });
+}
+
+async function buildW8benPdf(rec, data) {
+  const L = await taxPdfScript();
+  const res = await fetch("/assets/forms/fw8ben.pdf");
+  if (!res.ok) throw new Error("The IRS form template could not load.");
+  const pdf = await L.PDFDocument.load(await res.arrayBuffer());
+  const form = pdf.getForm();
+  const P = "topmostSubform[0].Page1[0].";
+  const tx = (name, val) => {
+    const v = String(val == null ? "" : val).trim();
+    if (!v) return;
+    try { form.getTextField(P + name).setText(v); } catch (e) {}
+  };
+  tx("f_1[0]", data.name);
+  const cn = (c) => (!c || c === "OTHER" ? "" : taxCountryLabel(c));
+  tx("f_2[0]", cn(data.citizenship));
+  tx("f_3[0]", data.res_address);
+  tx("f_4[0]", [data.res_city, data.res_postal].map((x) => String(x || "").trim()).filter(Boolean).join(" "));
+  tx("f_5[0]", cn(data.res_country));
+  tx("f_6[0]", data.mail_address);
+  tx("f_9[0]", data.us_tin);
+  tx("f_10[0]", data.foreign_tin);
+  const dob = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(data.dob || ""));
+  if (dob) tx("f_12[0]", dob[2] + "-" + dob[3] + "-" + dob[1]);
+  if (String(data.treaty || "") === "yes" && data.treaty_country) tx("f_13[0]", cn(data.treaty_country));
+
+  /* The signature box on this form is a signature field, which pdf-lib cannot flatten, so it is removed and the drawn signature is stamped on the page. */
+  try { form.removeField(P + "f_20[0]"); } catch (e) {}
+  tx("f_21[0]", rec.signature_name || data.signature_name);
+  const when = rec.signed_at ? new Date(rec.signed_at) : new Date();
+  const mm = String(when.getMonth() + 1).padStart(2, "0");
+  const dd = String(when.getDate()).padStart(2, "0");
+  tx("Date[0]", mm + "-" + dd + "-" + when.getFullYear());
+
+  const page = pdf.getPages()[0];
+  const sig = rec && rec.signature_image ? await taxSigCrop(rec.signature_image) : null;
+  if (sig && sig.url) {
+    const png = await pdf.embedPng(taxPdfBytes(sig.url));
+    const maxW = 310, maxH = 17;
+    const k = Math.min(maxW / sig.w, maxH / sig.h);
+    page.drawImage(png, { x: 110, y: 70, width: sig.w * k, height: sig.h * k });
+  }
+  const bytes = await pdf.save();
+  return new Blob([bytes], { type: "application/pdf" });
+}
+
+async function buildTaxPdf(rec, data) {
+  if (String(rec.form_code || "W-9") === "W-8BEN") return await buildW8benPdf(rec, data);
+  return await buildW9Pdf(rec, data);
 }
 
 function wireTaxForms(view, recs, team) {
