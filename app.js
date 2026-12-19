@@ -742,7 +742,7 @@ const ONBOARD_ADMIN_STEPS = [
   { title: "Send the sign in note", detail: "Send the invite note from Team: the login link, the work email and the first password." },
   { title: "Add them to the shared drive folders", detail: "Give the work email access to the Google Drive folders that role works in." },
   { title: "Collect headshot and payment details", detail: "Ask for the headshot and the payroll details on day one, and keep the file in the Agiele Finance drive folder, not in chat." },
-  { title: "Collect the contractor tax form", detail: "Under Contractor tax forms, create a form for the person: W-9 for anyone working in the United States, W-8BEN for anyone working from another country. They fill and sign it in their own login." },
+  { title: "Collect the contractor tax form", detail: "Under Contractor tax forms, create a form for the person: W-9 for anyone working in the United States, W-8BEN for anyone working from another country. Only that person can fill in and sign it, from their own login under Onboarding." },
 ];
 
 const ONBOARD_EMPLOYEE_STEPS = [
@@ -953,6 +953,8 @@ const taxPlace = (rec) => {
   const country = taxCountryLabel(rec.work_country || "US");
   return rec.work_country === "US" && rec.work_state ? taxStateLabel(rec.work_state) + ", " + country : country;
 };
+/* true only for the person the form is for; everyone else sees it read only */
+const taxIsMine = (rec) => String(rec.email || "").toLowerCase() === String((state.user && state.user.email) || "").toLowerCase();
 const dropTaxCache = () => { Object.keys(state.cache).forEach((k) => { if (k.indexOf("contractor_tax_forms") === 0) delete state.cache[k]; }); };
 
 /* true once the signature pad has ink; the pad itself lives in the DOM */
@@ -969,54 +971,94 @@ function taxFieldHtml(f, val, locked) {
   return `<label class="tf-f${f.wide ? " wide" : ""}"><span class="tf-l">${esc(f.label)}</span>${inner}</label>`;
 }
 
+/* Read-only display of one field, used when the viewer is not the person the form belongs to. */
+function taxFieldRoHtml(f, val) {
+  let v = val == null ? "" : String(val);
+  if (f.options && v) v = (f.options.find((o) => String(o[0]) === String(v)) || ["", v])[1] || v;
+  return `<div class="tf-f${f.wide ? " wide" : ""}"><div class="tf-l">${esc(f.label)}</div><div class="tf-v${v ? "" : " blank"}">${esc(v || "Not filled in yet")}</div></div>`;
+}
+
 function taxFormPanelHtml(rec, closable) {
   const def = TAX_FORMS[rec.form_code] || TAX_FORMS["W-9"];
   const d = rec.data || {};
   const locked = rec.status === "signed";
+  const mine = taxIsMine(rec);
+  const canFill = mine && !locked;
   const place = taxPlace(rec);
   const today = new Date().toISOString().slice(0, 10);
   const att = String(rec.attachment_url || "");
-  return `<div class="card tf-panel" data-tfpanel="${esc(rec.id)}">
-    <div class="tf-head">
+  const head = `<div class="tf-head">
       <div>
         <div class="tf-title">${esc(rec.name || rec.email)} <span class="pill">${esc(def.label)}</span> <span class="pill ${locked ? "green" : "amber"}">${locked ? "signed" : "not signed yet"}</span></div>
         <div class="mini">${esc(rec.email)} · works from ${esc(place)}</div>
       </div>
       ${closable === false ? "" : `<button class="link-btn" type="button" data-tfclose>Close</button>`}
-    </div>
-    <div class="tf-two">
-      <div>
-        <div class="tf-sec">${esc(def.label)} <span class="mini" style="font-weight:400">${esc(def.sub)}</span></div>
-        <div class="tf-grid">${def.fields.map((f) => taxFieldHtml(f, d[f.key] || (f.key === "state" ? rec.work_state : ""), locked)).join("")}</div>
-        <label class="tf-check"><input type="checkbox" data-tf="confirm_place" ${d.confirm_place ? "checked" : ""} ${locked ? "disabled" : ""} /><span>I confirm the services are physically performed from ${esc(place)}.</span></label>
-        <div class="tf-sig">
-          <div class="tf-l">Signature</div>
-          ${locked && rec.signature_image ? `<img src="${esc(rec.signature_image)}" alt="Signature" class="tf-sigimg" />` : `<canvas id="tfSig" class="tf-sigpad" width="520" height="130"></canvas>`}
-          <div class="tf-grid" style="margin-top:10px">
-            <label class="tf-f"><span class="tf-l">Signature name</span><input class="input" data-tf="signature_name" value="${esc(rec.signature_name || "")}" placeholder="Type your full name" ${locked ? "disabled" : ""} /></label>
-            <label class="tf-f"><span class="tf-l">Date signed</span><input class="input" data-tf="sign_date" type="date" value="${esc(String(rec.signed_at || today).slice(0, 10))}" ${locked ? "disabled" : ""} /></label>
-          </div>
-          ${locked
-            ? `<div class="mini" style="margin-top:8px">Signed ${esc(new Date(rec.signed_at).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" }))}.</div>`
-            : `<div class="mini" style="margin-top:8px">Draw your signature in the box with a mouse or finger, type your name, then sign.</div>`}
-        </div>
-        <div class="tf-actions">
-          ${locked ? "" : `<button class="btn btn-primary" type="button" data-tfsign>Sign and submit</button><button class="btn btn-ghost" type="button" data-tfsave>Save draft</button>`}
-          <button class="btn btn-ghost" type="button" data-tfprint>Print filled form</button>
-        </div>
-      </div>
-      <aside class="tf-side">
+    </div>`;
+  const side = `<aside class="tf-side">
         <div class="tf-sec">What to collect</div>
         <ul class="tf-ask">${def.ask.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>
         <div class="tf-note">${esc(def.rule)}</div>
         <div class="tf-doc">
           <div class="tf-l">Official form</div>
           <a href="${esc(def.pdf)}" target="_blank" rel="noopener">IRS ${esc(def.label)} (PDF)</a>
-          <div class="mini" style="margin-top:6px">Open the IRS PDF, or fill and sign the copy on this page. Both stay with this record.</div>
+          <div class="mini" style="margin-top:6px">${mine ? "Open the IRS PDF, or fill and sign the copy on this page. Both stay with this record." : "The contractor opens the IRS PDF, or signs the copy on this page and uploads it."}</div>
           ${att ? `<div style="margin-top:8px"><button class="link-btn" type="button" data-tfopen="${esc(att.indexOf("storage:") === 0 ? att.slice(8) : "")}" data-tfhref="${esc(att)}">Signed copy: open</button></div>` : ""}
-          ${locked ? "" : `<label class="btn btn-ghost" style="cursor:pointer;margin-top:8px">Upload signed PDF<input type="file" id="tfFile" accept="application/pdf,image/*" style="display:none" /></label>`}
+          ${canFill ? `<label class="btn btn-ghost" style="cursor:pointer;margin-top:8px">Upload signed PDF<input type="file" id="tfFile" accept="application/pdf,image/*" style="display:none" /></label>` : ""}
         </div>
-      </aside>
+      </aside>`;
+
+  /* Not this person's form, or already signed: no inputs, no signature pad, no signing. */
+  if (!canFill) {
+    return `<div class="card tf-panel" data-tfpanel="${esc(rec.id)}">
+    ${head}
+    <div class="tf-two">
+      <div>
+        ${mine
+          ? `<div class="tf-ownnote">This form is signed and locked, so the fields can no longer be changed.</div>`
+          : `<div class="tf-ownnote">Only ${esc(rec.email)} can fill in and sign this form. They open Business OS with that email and find it at the top of Onboarding. You can create the form and follow its status here.</div>`}
+        <div class="tf-sec">${esc(def.label)} <span class="mini" style="font-weight:400">${esc(def.sub)}</span></div>
+        <div class="tf-grid">${def.fields.map((f) => taxFieldRoHtml(f, d[f.key] || (f.key === "state" ? rec.work_state : ""))).join("")}</div>
+        <div class="tf-roline">Services performed from ${esc(place)}: ${d.confirm_place ? "confirmed" : "not confirmed yet"}</div>
+        <div class="tf-sig">
+          <div class="tf-l">Signature</div>
+          ${rec.signature_image ? `<img src="${esc(rec.signature_image)}" alt="Signature" class="tf-sigimg" />` : `<div class="tf-v blank">${locked ? "No signature image on file" : "Waiting for the signature"}</div>`}
+          <div class="tf-grid" style="margin-top:10px">
+            <div class="tf-f"><div class="tf-l">Signature name</div><div class="tf-v${rec.signature_name || d.signature_name ? "" : " blank"}">${esc(rec.signature_name || d.signature_name || "Not signed yet")}</div></div>
+            <div class="tf-f"><div class="tf-l">Date signed</div><div class="tf-v${rec.signed_at ? "" : " blank"}">${esc(rec.signed_at ? new Date(rec.signed_at).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" }) : "Not signed yet")}</div></div>
+          </div>
+          ${locked && rec.signed_at ? `<div class="mini" style="margin-top:8px">Signed ${esc(new Date(rec.signed_at).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" }))}.</div>` : ""}
+        </div>
+        <div class="tf-actions"><button class="btn btn-ghost" type="button" data-tfprint>Print filled form</button></div>
+      </div>
+      ${side}
+    </div>
+  </div>`;
+  }
+
+  /* The person the form belongs to, not signed yet: the only place the form can be filled and signed. */
+  return `<div class="card tf-panel" data-tfpanel="${esc(rec.id)}">
+    ${head}
+    <div class="tf-two">
+      <div>
+        <div class="tf-sec">${esc(def.label)} <span class="mini" style="font-weight:400">${esc(def.sub)}</span></div>
+        <div class="tf-grid">${def.fields.map((f) => taxFieldHtml(f, d[f.key] || (f.key === "state" ? rec.work_state : ""), false)).join("")}</div>
+        <label class="tf-check"><input type="checkbox" data-tf="confirm_place" ${d.confirm_place ? "checked" : ""} /><span>I confirm the services are physically performed from ${esc(place)}.</span></label>
+        <div class="tf-sig">
+          <div class="tf-l">Signature</div>
+          <canvas id="tfSig" class="tf-sigpad" width="520" height="130"></canvas>
+          <div class="tf-grid" style="margin-top:10px">
+            <label class="tf-f"><span class="tf-l">Signature name</span><input class="input" data-tf="signature_name" value="${esc(rec.signature_name || "")}" placeholder="Type your full name" /></label>
+            <label class="tf-f"><span class="tf-l">Date signed</span><input class="input" data-tf="sign_date" type="date" value="${esc(String(rec.signed_at || today).slice(0, 10))}" /></label>
+          </div>
+          <div class="mini" style="margin-top:8px">Draw your signature in the box with a mouse or finger, type your name, then sign. Only you can fill in and sign this form.</div>
+        </div>
+        <div class="tf-actions">
+          <button class="btn btn-primary" type="button" data-tfsign>Sign and submit</button>
+          <button class="btn btn-ghost" type="button" data-tfsave>Save draft</button>
+          <button class="btn btn-ghost" type="button" data-tfprint>Print filled form</button>
+        </div>
+      </div>
+      ${side}
     </div>
   </div>`;
 }
@@ -1053,8 +1095,10 @@ function wireTaxForms(view, recs, team) {
   view.querySelectorAll("[data-tfpanel]").forEach((panel) => {
     const rec = byId(panel.dataset.tfpanel);
     if (!rec) return;
+    const mine = taxIsMine(rec);
     const collect = () => {
       const out = {};
+      if (!mine) return Object.assign({}, rec.data || {});
       panel.querySelectorAll("[data-tf]").forEach((el) => { out[el.dataset.tf] = el.type === "checkbox" ? el.checked : el.value; });
       return out;
     };
@@ -1084,6 +1128,7 @@ function wireTaxForms(view, recs, team) {
     }
 
     const save = async (sign) => {
+      if (!mine) { toast("Only the person this form belongs to can fill it in and sign."); return; }
       const data = collect();
       const sigName = String(data.signature_name || "").trim();
       if (sign) {
@@ -1110,7 +1155,7 @@ function wireTaxForms(view, recs, team) {
 
     const printBtn = panel.querySelector("[data-tfprint]");
     if (printBtn) printBtn.addEventListener("click", () => {
-      const live = Object.assign({}, rec, { data: collect(), signature_name: String((panel.querySelector('[data-tf="signature_name"]') || {}).value || rec.signature_name || "") });
+      const live = mine ? Object.assign({}, rec, { data: collect(), signature_name: String((panel.querySelector('[data-tf="signature_name"]') || {}).value || rec.signature_name || "") }) : rec;
       const url = URL.createObjectURL(new Blob([taxPrintHtml(live)], { type: "text/html" }));
       window.open(url, "_blank", "noopener");
     });
@@ -1125,7 +1170,7 @@ function wireTaxForms(view, recs, team) {
     });
 
     const fileEl = panel.querySelector("#tfFile");
-    if (fileEl) fileEl.addEventListener("change", async (ev) => {
+    if (fileEl && mine) fileEl.addEventListener("change", async (ev) => {
       const f = ev.target.files && ev.target.files[0];
       if (!f) return;
       if (f.size > 10 * 1024 * 1024) { toast("That file is over 10 MB. Compress it first."); return; }
@@ -1327,7 +1372,7 @@ async function renderOnboarding(view, team) {
           <select class="input" id="tfState">${US_STATES.map((s) => `<option value="${esc(s[0])}">${esc(s[1])}</option>`).join("")}</select>
           <button class="btn btn-primary" type="button" id="tfCreate">Create form</button>
         </div>
-        <div class="mini" style="margin-top:8px">Pick the country they work from. In the United States pick the state too: the form is a W-9 with a U.S. Taxpayer Identification Number. Anywhere else it is a W-8BEN. The person fills and signs it in their own login under Onboarding, or here with you.</div>
+        <div class="mini" style="margin-top:8px">Pick the country they work from. In the United States pick the state too: the form is a W-9 with a U.S. Taxpayer Identification Number. Anywhere else it is a W-8BEN. Only that person can fill in and sign the form: they open Business OS with their own email and find it at the top of Onboarding. You create the form here and follow its status.</div>
       </div>
       ${taxList.length ? taxList.map(taxCard).join("") : `<div class="empty">No contractor tax forms yet.</div>`}
     </div>`;
