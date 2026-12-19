@@ -34,6 +34,7 @@ const MODULES = [
   ] },
   { key: "connections", label: "Connected accounts" },
   { key: "team", label: "Team" },
+  { key: "access", label: "Access" },
   { key: "onboarding", label: "Onboarding" },
   { key: "profile", label: "Company profile" },
 ];
@@ -49,6 +50,8 @@ function moduleAllowed(key) {
   /* Onboarding is always open: a new hire limited to one section still needs
      the checklist of things to do before the first day. */
   if (key === "onboarding") return true;
+  /* Access is the place where a rule is set, so it stays with owners and admins. */
+  if (key === "access") return !!(state.isBoss);
   const list = state.access && state.access.modules ? state.access.modules : null;
   if (!list || !list.length) return true;
   if (list.indexOf(key) >= 0) return true;
@@ -796,8 +799,6 @@ async function renderOnboarding(view, team) {
   const started = people.filter((p) => byEmail(p.email).length);
   const finished = started.filter((p) => byEmail(p.email).every((t) => t.status === "done")).length;
 
-  const coOpts = state.companies.map((co) => `<option value="${esc(co.id)}">${esc(co.name)}</option>`).join("");
-
   const colBlock = (label, side, list, tag) => `<div>
       <div class="mini" style="text-transform:uppercase;letter-spacing:.04em;font-weight:600">${label} <span style="text-transform:none;letter-spacing:0;font-weight:400">${esc(progress(list))}</span></div>
       ${list.length ? list.map((t) => stepRow(t, true)).join("") : `<div class="mini" style="padding:8px 0;border-top:1px solid #eef2f7">No steps yet.</div>`}
@@ -819,9 +820,10 @@ async function renderOnboarding(view, team) {
           <div style="font-size:15px;font-weight:640">${esc(p.name || String(p.email).split("@")[0])}</div>
           <div class="mini">${esc(p.email)} · ${esc(p.role || "member")} · ${esc(p.status || "invited")}</div>
         </div>
-        <div>${mine.length
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">${mine.length
           ? `<span class="pill ${allDone ? "green" : "amber"}">${esc(allDone ? "all steps done" : progress(mine))}</span>`
-          : `<button class="btn btn-primary" type="button" data-obseed="${esc(tag)}">Start checklist</button>`}</div>
+          : `<button class="btn btn-primary" type="button" data-obseed="${esc(tag)}">Start checklist</button>`}
+          <button class="link-btn" type="button" data-obacc>Set access</button></div>
       </div>
       ${mine.length
         ? `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:18px;margin-top:14px">${colBlock("Admin steps", "admin", adminT, tag)}${colBlock("Employee steps", "employee", empT, tag)}</div>`
@@ -835,20 +837,14 @@ async function renderOnboarding(view, team) {
       ${kpi("Employee steps left", n0(empLeft), "What each person ticks off")}
       ${kpi("People on the team", n0(people.length), "Onboarded one at a time")}
     </div>
-    <div class="sec"><div class="sec-head"><h2>Start onboarding</h2><span class="mini">Reserves the seat, sets access and adds both checklists</span></div>
+    <div class="sec"><div class="sec-head"><h2>Start onboarding</h2><span class="mini">Reserves the seat and adds both checklists</span></div>
       <div class="card">
         <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
           <input class="input" id="obName" placeholder="Full name" style="max-width:200px" />
           <input class="input" id="obEmail" type="email" placeholder="name@agiele.com" style="max-width:240px" />
-          <select class="input" id="obCo" style="max-width:220px"><option value="">No company picked yet</option>${coOpts}</select>
-          <select class="input" id="obMode" style="max-width:250px">
-            <option value="sales">Sales only on that company</option>
-            <option value="all">Every section on that company</option>
-            <option value="everything">Everything, all companies</option>
-          </select>
           <button class="btn btn-primary" id="obStart" type="button">Start onboarding</button>
         </div>
-        <div id="obMsg" class="stat-sub" style="margin-top:10px">Adds the person to Team as an invited member, sets their access rule and seeds the admin and employee checklists. Nothing is emailed from this screen, so send the note that appears here.</div>
+        <div id="obMsg" class="stat-sub" style="margin-top:10px">Adds the person to Team as an invited member and seeds the admin and employee checklists. Their sections and companies are set under Access. Nothing is emailed from this screen, so send the note that appears here.</div>
       </div></div>
     <div class="sec"><div class="sec-head"><h2>People</h2><span class="mini">Admin steps and employee steps side by side</span></div>
       ${people.length ? people.map(personCard).join("") : `<div class="empty">No one on this plan yet.</div>`}
@@ -862,6 +858,7 @@ async function renderOnboarding(view, team) {
     return await db.from("onboarding_tasks").insert(seed);
   };
 
+  view.querySelectorAll("[data-obacc]").forEach((b) => b.addEventListener("click", () => { location.hash = "access/" + (state.slug || (state.companies[0] ? state.companies[0].slug : "")); }));
   view.querySelectorAll("[data-obseed]").forEach((b) => b.addEventListener("click", async () => {
     b.disabled = true;
     const { error } = await seedFor(b.dataset.obseed);
@@ -900,19 +897,11 @@ async function renderOnboarding(view, team) {
     const msgBox = $("obMsg");
     const email = ($("obEmail").value || "").trim().toLowerCase();
     const name = ($("obName").value || "").trim();
-    const coId = $("obCo").value;
-    const mode = $("obMode").value;
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { msgBox.textContent = "That does not look like an email address."; return; }
-    if (!coId && mode !== "everything") { msgBox.textContent = "Pick the company first, or choose Everything."; return; }
     startBtn.disabled = true;
     const existing = team.find((t) => String(t.email || "").toLowerCase() === email);
     if (!existing) {
       const { error } = await db.from("team_members").insert({ workspace_id: state.workspace.id, email, name: name || null, role: "member", status: "invited", invited_by: state.user.id });
-      if (error) { startBtn.disabled = false; msgBox.textContent = error.message; return; }
-    }
-    const co = coId ? state.companies.find((x) => x.id === coId) : null;
-    if (co && mode !== "everything") {
-      const { error } = await db.from("access_rules").upsert({ workspace_id: state.workspace.id, email, modules: mode === "sales" ? ["sales"] : null, company_ids: [co.id], updated_at: new Date().toISOString() }, { onConflict: "workspace_id,email" });
       if (error) { startBtn.disabled = false; msgBox.textContent = error.message; return; }
     }
     if (!byEmail(email).length) {
@@ -926,8 +915,7 @@ async function renderOnboarding(view, team) {
     const box = $("obMsg");
     if (!box) return;
     const who = name || "there";
-    const access = co && mode === "sales" ? "Your access is Sales on " + co.name + "." : co ? "Your access is " + co.name + "." : "All companies are shared with you.";
-    const note = `Hi ${who},\n\nUjwal has added you to the ${state.workspace.name} workspace on Business OS. ${access}\n\nTo get in:\n1. Open ${location.origin}/login#signup\n2. Create an account with this same address, ${email}, and pick a password\n3. Open Onboarding in the app for the steps to complete\n\nWelcome aboard.\nAgiele Finance\nhttps://finance.agiele.com`;
+    const note = `Hi ${who},\n\nUjwal has added you to the ${state.workspace.name} workspace on Business OS.\n\nTo get in:\n1. Open ${location.origin}/login#signup\n2. Create an account with this same address, ${email}, and pick a password\n3. Open Onboarding in the app for the steps to complete\n\nWelcome aboard.\nAgiele Finance\nhttps://finance.agiele.com`;
     const href = "mailto:" + email + "?subject=" + encodeURIComponent("You have been added to " + state.workspace.name + " on Business OS") + "&body=" + encodeURIComponent(note);
     box.innerHTML = `<div style="margin-bottom:8px">Started for ${esc(email)}. Nothing has been emailed yet. Send the note below.</div>
       <textarea class="input" id="obNote" rows="8" style="width:100%;max-width:640px;font-family:ui-monospace,monospace;font-size:12px">${esc(note)}</textarea>
@@ -944,6 +932,115 @@ async function renderOnboarding(view, team) {
   wireTicks();
 }
 
+
+/* ---------------- access ---------------- */
+/* The standing permissions each person keeps: any number of sections and any
+   number of companies, ticked by hand. Owner and admin always see everything. */
+const ACCESS_SECTIONS = MODULES.filter((m) => ["team", "access", "onboarding"].indexOf(m.key) < 0);
+
+async function renderAccess(view, team) {
+  const isBoss = state.myRole === "owner" || state.myRole === "admin";
+  if (!isBoss) {
+    view.innerHTML = `<div class="empty"><strong>This section is not open to you.</strong><p>An owner or admin sets who sees which sections and which companies.</p></div>`;
+    return;
+  }
+  const rules = await get("access_rules", { workspace_id: state.workspace.id });
+  const dropCache = () => { Object.keys(state.cache).forEach((k) => { if (k.indexOf("access_rules") === 0) delete state.cache[k]; }); };
+  const tagOf = (email) => String(email || "").replace(/[^a-zA-Z0-9@._-]/g, "");
+  const ruleFor = (email) => rules.find((r) => String(r.email || "").toLowerCase() === String(email || "").toLowerCase());
+  const coName = new Map(state.companies.map((x) => [x.id, x.name]));
+  const cos = state.companies;
+  const secKeys = ACCESS_SECTIONS.map((m) => m.key);
+  const coKeys = cos.map((c) => c.id);
+
+  const summary = (r) => {
+    if (!r) return "Everything";
+    const mods = (r.modules || []).length ? (r.modules || []).map((k) => (MODULES.find((m) => m.key === k) || {}).label || k).join(", ") : "all sections";
+    const cs = (r.company_ids || []).length ? (r.company_ids || []).map((id) => coName.get(id)).filter(Boolean).join(", ") : "all companies";
+    return mods + " · " + cs;
+  };
+
+  const chip = (kind, val, label, on) => `<label style="display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border:1px solid ${on ? "#c7d2e4" : "#e5eaf2"};border-radius:999px;font-size:13px;cursor:pointer;background:${on ? "#f2f6fc" : "#fff"}">
+      <input type="checkbox" data-${kind}="${esc(val)}" ${on ? "checked" : ""} style="width:14px;height:14px" />${esc(label)}
+    </label>`;
+
+  const card = (t) => {
+    const r = ruleFor(t.email);
+    const tag = tagOf(t.email);
+    const owner = t.role === "owner";
+    const modOn = (k) => (owner || !r ? true : (r.modules || []).length ? (r.modules || []).indexOf(k) >= 0 : true);
+    const coOn = (id) => (owner || !r ? true : (r.company_ids || []).length ? (r.company_ids || []).indexOf(id) >= 0 : true);
+    return `<div class="card" style="margin-bottom:14px" data-acccard="${esc(tag)}" data-accemail="${esc(t.email)}">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap">
+        <div>
+          <div style="font-size:15px;font-weight:640">${esc(t.name || String(t.email).split("@")[0])}</div>
+          <div class="mini">${esc(t.email)} · ${esc(t.role || "member")} · ${esc(t.status || "invited")}</div>
+        </div>
+        <span class="pill">${esc(owner ? "Owner, always sees everything" : summary(r))}</span>
+      </div>
+      ${owner ? "" : `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:18px;margin-top:14px">
+        <div>
+          <div class="mini" style="text-transform:uppercase;letter-spacing:.04em;font-weight:600;margin-bottom:8px">Sections <span style="text-transform:none;letter-spacing:0;font-weight:400">tick every one they need</span></div>
+          <div style="display:flex;flex-wrap:wrap;gap:8px">${ACCESS_SECTIONS.map((m) => chip("accmod", m.key, m.label, modOn(m.key))).join("")}</div>
+        </div>
+        <div>
+          <div class="mini" style="text-transform:uppercase;letter-spacing:.04em;font-weight:600;margin-bottom:8px">Companies <span style="text-transform:none;letter-spacing:0;font-weight:400">tick every one they need</span></div>
+          <div style="display:flex;flex-wrap:wrap;gap:8px">${cos.map((co) => chip("accco", co.id, co.name, coOn(co.id))).join("")}</div>
+        </div>
+      </div>
+      <div style="display:flex;gap:12px;margin-top:12px;flex-wrap:wrap;align-items:center">
+        <button class="btn btn-primary" data-accsave="${esc(tag)}" type="button">Save access</button>
+        <button class="link-btn" data-accreset="${esc(tag)}" type="button">Give everything</button>
+        <span class="mini">Applies the next time they sign in.</span>
+      </div>`}
+    </div>`;
+  };
+
+  const people = team.slice().sort((a, b) => (a.role === "owner" ? -1 : b.role === "owner" ? 1 : String(a.email).localeCompare(String(b.email))));
+  const limited = people.filter((t) => t.role !== "owner" && ruleFor(t.email)).length;
+
+  view.innerHTML = `<div class="grid g4">
+      ${kpi("People", n0(people.length), "Can sign in to " + esc(state.workspace.name))}
+      ${kpi("Limited by a rule", n0(limited), limited ? "See only what is ticked" : "Everyone sees everything")}
+      ${kpi("Sections to hand out", n0(secKeys.length), "Ticked one by one below")}
+      ${kpi("Companies", n0(coKeys.length), "Ticked per person")}
+    </div>
+    <div class="sec"><div class="sec-head"><h2>Who sees what</h2><span class="mini">Tick any number of sections and any number of companies for one person, then save</span></div>
+      ${people.length ? people.map(card).join("") : `<div class="empty">No one on this plan yet.</div>`}
+      <div class="card"><div class="mini">This is the standing access each person keeps. The joining checklist lives under Onboarding. Owners and admins always see everything. Every box ticked, or none ticked, means everything stays open. Access limits the app view, not the database, so treat it as guarding the screen rather than a hard wall.</div></div>
+    </div>`;
+
+  view.querySelectorAll("[data-accsave]").forEach((b) => b.addEventListener("click", async () => {
+    const box = view.querySelector('[data-acccard="' + b.dataset.accsave + '"]');
+    if (!box) return;
+    const email = box.dataset.accemail || b.dataset.accsave;
+    const mods = Array.from(box.querySelectorAll("[data-accmod]")).filter((x) => x.checked).map((x) => x.dataset.accmod);
+    const cps = Array.from(box.querySelectorAll("[data-accco]")).filter((x) => x.checked).map((x) => x.dataset.accco);
+    b.disabled = true;
+    const { error } = await db.from("access_rules").upsert({
+      workspace_id: state.workspace.id,
+      email,
+      modules: !mods.length || mods.length === secKeys.length ? null : mods,
+      company_ids: !cps.length || cps.length === coKeys.length ? null : cps,
+      updated_at: new Date().toISOString(),
+    }, { onConflict: "workspace_id,email" });
+    b.disabled = false;
+    if (error) { toast(error.message); return; }
+    dropCache();
+    toast("Access saved for " + email + ". It applies the next time they sign in.");
+    await renderView();
+  }));
+
+  view.querySelectorAll("[data-accreset]").forEach((b) => b.addEventListener("click", async () => {
+    const box = view.querySelector('[data-acccard="' + b.dataset.accreset + '"]');
+    const email = box ? box.dataset.accemail : b.dataset.accreset;
+    const { error } = await db.from("access_rules").delete().eq("workspace_id", state.workspace.id).ilike("email", email);
+    if (error) { toast(error.message); return; }
+    dropCache();
+    toast("Access cleared for " + email + ". They see everything again.");
+    await renderView();
+  }));
+}
 
 async function renderView() {
   const c = currentCompany();
@@ -1432,6 +1529,11 @@ async function renderView() {
       break;
     }
 
+    case "access": {
+      await renderAccess(view, team);
+      break;
+    }
+
     case "team": {
       const active = team.filter((t) => t.status === "active");
       const invited = team.filter((t) => t.status !== "active");
@@ -1447,22 +1549,8 @@ async function renderView() {
       };
       const accCell = (t) => {
         const r = ruleFor(t.email);
-        const tag = String(t.email || "").replace(/[^a-zA-Z0-9@._-]/g, "");
         if (!canManage || t.role === "owner") return `<span>${esc(accLabel(r))}</span>`;
-        return `<button class="link-btn" data-acc="${esc(tag)}" type="button">${esc(accLabel(r))}</button>
-          <div class="accedit hide" data-accbox="${esc(tag)}" style="margin-top:8px">
-            <div class="mini" style="margin-bottom:4px">Sections, none ticked means every section</div>
-            <select class="input" multiple size="5" data-mods="${esc(tag)}" style="width:100%">${MODULES.map((m) => `<option value="${esc(m.key)}"${r && (r.modules || []).indexOf(m.key) >= 0 ? " selected" : ""}>${esc(m.label)}</option>`).join("")}</select>
-            <div class="mini" style="margin:6px 0 4px">Companies, none ticked means every company</div>
-            <select class="input" multiple size="5" data-cos="${esc(tag)}" style="width:100%">${state.companies.map((co) => `<option value="${esc(co.id)}"${r && (r.company_ids || []).indexOf(co.id) >= 0 ? " selected" : ""}>${esc(co.name)}</option>`).join("")}</select>
-            <div class="mini" style="margin:8px 0 4px">One click preset</div>
-            <select class="input" data-accpreset="${esc(tag)}" style="width:100%">
-              <option value="">Choose a preset...</option>
-              ${state.companies.map((co) => `<option value="sales:${esc(co.id)}">Sales only · ${esc(co.name)}</option>`).join("")}
-              ${state.companies.map((co) => `<option value="all:${esc(co.id)}">Every section · ${esc(co.name)}</option>`).join("")}
-            </select>
-            <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap"><button class="btn" data-accsave="${esc(tag)}" type="button">Save access</button><button class="link-btn" data-accreset="${esc(tag)}" type="button">Give everything</button></div>
-          </div>`;
+        return `<span>${esc(accLabel(r))}</span> <button class="link-btn" data-accgoto type="button">Change in Access</button>`;
       };
       const fmt = (d) => (d ? new Date(d).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "not yet");
       view.innerHTML = `<div class="grid g4">
@@ -1483,45 +1571,8 @@ async function renderView() {
           </div>
           <div id="tmMsg" class="stat-sub" style="margin-top:10px">Adding someone here reserves their seat. They sign up at the login page with that email and land in this plan automatically. Nothing is emailed from this screen yet, so forward the invite note below, or ask Juno to send it.</div>
         </div></div>` : ""}
-      <div class="sec"><div class="card"><div class="mini">Roles decide who can change settings and people, access rules decide what each person sees. Click a name under Access to tick the sections and companies that person gets. Nothing ticked in a list means everything stays open, which is how a new member starts. Owners and admins always see everything. Access limits the app, not the database, so treat it as guarding the view rather than as a hard wall.</div></div></div>`;
-      view.querySelectorAll("[data-acc]").forEach((b) => b.addEventListener("click", () => { const box = view.querySelector('[data-accbox="' + b.dataset.acc + '"]'); if (box) box.classList.toggle("hide"); }));
-      view.querySelectorAll("[data-accsave]").forEach((b) => b.addEventListener("click", async () => {
-        const key = b.dataset.accsave;
-        const box = view.querySelector('[data-accbox="' + key + '"]');
-        if (!box) return;
-        const mods = Array.from(box.querySelector("[data-mods]").selectedOptions).map((o) => o.value);
-        const cos = Array.from(box.querySelector("[data-cos]").selectedOptions).map((o) => o.value);
-        b.disabled = true;
-        const { error } = await db.from("access_rules").upsert({ workspace_id: state.workspace.id, email: key, modules: mods.length ? mods : null, company_ids: cos.length ? cos : null, updated_at: new Date().toISOString() }, { onConflict: "workspace_id,email" });
-        b.disabled = false;
-        if (error) { toast(error.message); return; }
-        Object.keys(state.cache).forEach((k) => { if (k.indexOf("access_rules") === 0) delete state.cache[k]; });
-        toast("Access saved for " + key + ". It applies the next time they sign in.");
-        await renderView();
-      }));
-      view.querySelectorAll("[data-accpreset]").forEach((s) => s.addEventListener("change", async () => {
-        const key = s.dataset.accpreset;
-        const val = s.value;
-        if (!val) return;
-        const cut = val.indexOf(":");
-        const mode = val.slice(0, cut);
-        const co = state.companies.find((x) => x.id === val.slice(cut + 1));
-        if (!co) return;
-        s.disabled = true;
-        const { error } = await db.from("access_rules").upsert({ workspace_id: state.workspace.id, email: key, modules: mode === "sales" ? ["sales"] : null, company_ids: [co.id], updated_at: new Date().toISOString() }, { onConflict: "workspace_id,email" });
-        s.disabled = false;
-        if (error) { toast(error.message); return; }
-        Object.keys(state.cache).forEach((k) => { if (k.indexOf("access_rules") === 0) delete state.cache[k]; });
-        toast(key + " can now open " + (mode === "sales" ? "Sales only" : "every section") + " on " + co.name + ". It applies the next time they sign in.");
-        await renderView();
-      }));
-      view.querySelectorAll("[data-accreset]").forEach((b) => b.addEventListener("click", async () => {
-        const { error } = await db.from("access_rules").delete().eq("workspace_id", state.workspace.id).eq("email", b.dataset.accreset);
-        if (error) { toast(error.message); return; }
-        Object.keys(state.cache).forEach((k) => { if (k.indexOf("access_rules") === 0) delete state.cache[k]; });
-        toast("Access cleared. They see everything again.");
-        await renderView();
-      }));
+      <div class="sec"><div class="card"><div class="mini">Roles decide who can change settings and people, the Access section decides what each person sees. Open Access in the menu to tick any number of sections and any number of companies for a person. Owners and admins always see everything. Access limits the app, not the database, so treat it as guarding the view rather than as a hard wall.</div></div></div>`;
+      view.querySelectorAll("[data-accgoto]").forEach((b) => b.addEventListener("click", () => { location.hash = "access/" + (state.slug || (state.companies[0] ? state.companies[0].slug : "")); }));
       const msg = $("tmMsg");
       const addBtn = $("tmAdd");
       if (addBtn) addBtn.addEventListener("click", async () => {
