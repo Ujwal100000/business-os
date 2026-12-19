@@ -264,3 +264,28 @@ tr.totrow td { font-weight: 650; background: #f8fafc; border-top: 1px solid var(
 .ld-doc-name { margin: 0; color: var(--navy); font-size: 12.5px; font-weight: 600; text-align: left; }
 .ld-doc-name:hover { text-decoration: underline; }
 .ld-item-row .link-btn { margin-top: 0; }
+
+/* Links read as links everywhere in the app: blue and underlined, darker on hover */
+:root { --link: #1b57c9; --link-hover: #123c8c; }
+.main a:not(.btn):not(.kb-thumb),
+.col2 a,
+.rail a:not(.rail-brand) {
+  color: var(--link); text-decoration: underline; text-underline-offset: 2px; text-decoration-thickness: 1px;
+}
+.main a:not(.btn):not(.kb-thumb):hover,
+.col2 a:hover,
+.rail a:not(.rail-brand):hover { color: var(--link-hover); text-decoration-thickness: 2px; }
+.split-detail a { font-weight: 600; }
+/* Text actions (Edit, Remove, Approve, contact names) share the same link look */
+.link-btn { color: var(--link); text-decoration: underline; text-underline-offset: 2px; text-decoration-thickness: 1px; }
+.link-btn:hover { color: var(--link-hover); text-decoration-thickness: 2px; }
+.ld-doc-name { color: var(--link); }
+/* Delete style actions stay red so they are not mistaken for plain links */
+.link-btn[data-lddocdel],
+.link-btn[data-icpdel],
+.link-btn[data-remove],
+.link-btn[data-obdel] { color: #b0392a; }
+.link-btn[data-lddocdel]:hover,
+.link-btn[data-icpdel]:hover,
+.link-btn[data-remove]:hover,
+.link-btn[data-obdel]:hover { color: #8c2a1e; }
