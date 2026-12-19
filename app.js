@@ -34,6 +34,7 @@ const MODULES = [
   ] },
   { key: "connections", label: "Connected accounts" },
   { key: "team", label: "Team" },
+  { key: "onboarding", label: "Onboarding" },
   { key: "profile", label: "Company profile" },
 ];
 
@@ -45,6 +46,9 @@ const NAV_ITEMS = MODULES.concat(SUB_ITEMS);
 /* A section is open unless an access rule names exactly which sections a person
    gets. Naming a parent section opens its sub-tabs too. */
 function moduleAllowed(key) {
+  /* Onboarding is always open: a new hire limited to one section still needs
+     the checklist of things to do before the first day. */
+  if (key === "onboarding") return true;
   const list = state.access && state.access.modules ? state.access.modules : null;
   if (!list || !list.length) return true;
   if (list.indexOf(key) >= 0) return true;
@@ -135,13 +139,16 @@ $("setupForm").addEventListener("submit", async (e) => {
 
 function route() {
   const parts = (location.hash || "").replace(/^#\/?/, "").split("/").filter(Boolean);
+  /* A person limited to some sections lands on the first one they can open,
+     never on a section that only shows "not open to you". */
+  const home = (MODULES.find((m) => moduleAllowed(m.key)) || { key: "overview" }).key;
   if (parts.length === 0) {
-    location.hash = "overview/" + (state.companies[0] ? state.companies[0].slug : "");
+    location.hash = home + "/" + (state.companies[0] ? state.companies[0].slug : "");
     return;
   }
   const modKeys = NAV_ITEMS.map((m) => m.key);
   if (parts.length === 1 && state.companies.some((c) => c.slug === parts[0])) {
-    location.hash = "overview/" + parts[0];
+    location.hash = home + "/" + parts[0];
     return;
   }
   state.module = modKeys.indexOf(parts[0]) >= 0 ? parts[0] : "overview";
@@ -709,6 +716,235 @@ async function renderOverview(c) {
 }
 
 
+
+/* ---------------- onboarding ---------------- */
+
+/* Two checklists per new person. Admin steps are the setup work owners and
+   admins do before the first day (work email, seat, access). Employee steps are
+   what the new hire ticks off themselves once they can sign in. Owners and
+   admins see both sides for everyone; a member only ever sees their own
+   employee list. */
+const ONBOARD_ADMIN_STEPS = [
+  { title: "Create the work email address", detail: "Create the mailbox for the person, for example firstname@agiele.com, and keep the first password ready to share." },
+  { title: "Reserve the Business OS seat", detail: "Add the person under Team with the work email and the Member role." },
+  { title: "Set their access", detail: "On Team, pick the companies and sections the role needs. Sales only on one company is the usual choice for a sales seat." },
+  { title: "Send the sign in note", detail: "Send the invite note from Team: the login link, the work email and the first password." },
+  { title: "Add them to the shared drive folders", detail: "Give the work email access to the Google Drive folders that role works in." },
+];
+
+const ONBOARD_EMPLOYEE_STEPS = [
+  { title: "Log in to your work email", detail: "Sign in at your work address and send one test mail to confirm it sends and receives." },
+  { title: "Sign in to Business OS", detail: "Open runbusinessos.vercel.app/login, sign in with your work email and confirm you can open the sections for your role." },
+  { title: "Add the standard email signature", detail: "One per line, in this order: your name, your role, Agiele Finance, finance.agiele.com, your work email, (628) 800-6840, 3553 Tyco Dr, Riverside, CA 92501." },
+  { title: "Add your work mail to your phone", detail: "Turn on the work account in your phone mail app so replies reach you." },
+  { title: "Tell your manager you are set up", detail: "Reply to the onboarding mail once everything above is done." },
+];
+
+async function renderOnboarding(view, team) {
+  const isBoss = state.myRole === "owner" || state.myRole === "admin";
+  const myEmail = String(state.user.email || "").toLowerCase();
+  const rows = await get("onboarding_tasks", { workspace_id: state.workspace.id }, { column: "position", asc: true });
+  const tasks = rows.slice().sort((a, b) => (Number(a.position || 0) - Number(b.position || 0)) || String(a.created_at || "").localeCompare(String(b.created_at || "")));
+  const dropCache = () => { Object.keys(state.cache).forEach((k) => { if (k.indexOf("onboarding_tasks") === 0) delete state.cache[k]; }); };
+  const byEmail = (email) => tasks.filter((t) => String(t.email || "").toLowerCase() === String(email || "").toLowerCase());
+  const progress = (list) => (list.length ? list.filter((t) => t.status === "done").length + " of " + list.length + " done" : "no steps yet");
+  const tagOf = (email) => String(email || "").replace(/[^a-zA-Z0-9@._-]/g, "");
+
+  const stepRow = (t, canTick) => `<label style="display:flex;gap:9px;align-items:flex-start;padding:8px 0;border-top:1px solid #eef2f7">
+      <input type="checkbox" data-obtick="${esc(t.id)}" ${t.status === "done" ? "checked" : ""} ${canTick ? "" : "disabled"} style="margin-top:3px;width:15px;height:15px;cursor:pointer" />
+      <span style="flex:1">
+        <span style="${t.status === "done" ? "text-decoration:line-through;color:#94a3b8" : ""}">${esc(t.title)}</span>
+        ${t.detail ? `<span class="mini" style="display:block;margin-top:2px">${esc(t.detail)}</span>` : ""}
+        ${t.status === "done" && t.done_by ? `<span class="mini" style="display:block">Ticked by ${esc(t.done_by)}</span>` : ""}
+      </span>
+      ${canTick && isBoss ? `<button class="link-btn" type="button" data-obdel="${esc(t.id)}" style="margin-top:2px">Remove</button>` : ""}
+    </label>`;
+
+  const wireTicks = () => {
+    view.querySelectorAll("[data-obtick]").forEach((b) => b.addEventListener("change", async () => {
+      const done = b.checked;
+      b.disabled = true;
+      const { error } = await db.from("onboarding_tasks").update({
+        status: done ? "done" : "open",
+        done_at: done ? new Date().toISOString() : null,
+        done_by: done ? (state.user.email || null) : null,
+        updated_at: new Date().toISOString(),
+      }).eq("id", b.dataset.obtick);
+      b.disabled = false;
+      if (error) { b.checked = !done; toast(error.message); return; }
+      dropCache();
+      await renderView();
+    }));
+  };
+
+  /* An employee sees their own list only, with no admin side and no way to add or remove steps. */
+  if (!isBoss) {
+    const mine = byEmail(myEmail).filter((t) => t.side === "employee");
+    view.innerHTML = `<div class="sec"><div class="sec-head"><h2>Your onboarding</h2><span class="mini">${esc(progress(mine))}</span></div>
+      ${mine.length
+        ? `<div class="card">${mine.map((t) => stepRow(t, true)).join("")}</div>
+           <div class="stat-sub">Tick each step as you finish it. Your manager handles the account setup, so those steps stay on their list.</div>`
+        : `<div class="empty">Nothing on your list yet. Your manager will add the steps when your account is ready.</div>`}
+    </div>`;
+    wireTicks();
+    return;
+  }
+
+  const people = team.filter((t) => t.status === "active" || t.status === "invited").slice().sort((a, b) => String(a.email).localeCompare(String(b.email)));
+  const adminLeft = tasks.filter((t) => t.side === "admin" && t.status !== "done").length;
+  const empLeft = tasks.filter((t) => t.side === "employee" && t.status !== "done").length;
+  const started = people.filter((p) => byEmail(p.email).length);
+  const finished = started.filter((p) => byEmail(p.email).every((t) => t.status === "done")).length;
+
+  const coOpts = state.companies.map((co) => `<option value="${esc(co.id)}">${esc(co.name)}</option>`).join("");
+
+  const colBlock = (label, side, list, tag) => `<div>
+      <div class="mini" style="text-transform:uppercase;letter-spacing:.04em;font-weight:600">${label} <span style="text-transform:none;letter-spacing:0;font-weight:400">${esc(progress(list))}</span></div>
+      ${list.length ? list.map((t) => stepRow(t, true)).join("") : `<div class="mini" style="padding:8px 0;border-top:1px solid #eef2f7">No steps yet.</div>`}
+      <div style="display:flex;gap:6px;margin-top:8px">
+        <input class="input" data-obnew="${esc(tag)}:${side}" placeholder="Add a step" style="flex:1;min-width:0" />
+        <button class="btn" type="button" data-obadd="${esc(tag)}:${side}">Add</button>
+      </div>
+    </div>`;
+
+  const personCard = (p) => {
+    const mine = byEmail(p.email);
+    const tag = tagOf(p.email);
+    const adminT = mine.filter((t) => t.side === "admin");
+    const empT = mine.filter((t) => t.side === "employee");
+    const allDone = mine.length && mine.every((t) => t.status === "done");
+    return `<div class="card" style="margin-bottom:14px">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap">
+        <div>
+          <div style="font-size:15px;font-weight:640">${esc(p.name || String(p.email).split("@")[0])}</div>
+          <div class="mini">${esc(p.email)} · ${esc(p.role || "member")} · ${esc(p.status || "invited")}</div>
+        </div>
+        <div>${mine.length
+          ? `<span class="pill ${allDone ? "green" : "amber"}">${esc(allDone ? "all steps done" : progress(mine))}</span>`
+          : `<button class="btn btn-primary" type="button" data-obseed="${esc(tag)}">Start checklist</button>`}</div>
+      </div>
+      ${mine.length
+        ? `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:18px;margin-top:14px">${colBlock("Admin steps", "admin", adminT, tag)}${colBlock("Employee steps", "employee", empT, tag)}</div>`
+        : `<div class="mini" style="margin-top:10px">Start the checklist to add the standard admin and employee steps.</div>`}
+    </div>`;
+  };
+
+  view.innerHTML = `<div class="grid g4">
+      ${kpi("In onboarding", n0(started.length), started.length ? n0(finished.length) + " fully set up" : "No one started yet")}
+      ${kpi("Admin steps left", n0(adminLeft), "The setup work on your side")}
+      ${kpi("Employee steps left", n0(empLeft), "What each person ticks off")}
+      ${kpi("People on the team", n0(people.length), "Onboarded one at a time")}
+    </div>
+    <div class="sec"><div class="sec-head"><h2>Start onboarding</h2><span class="mini">Reserves the seat, sets access and adds both checklists</span></div>
+      <div class="card">
+        <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+          <input class="input" id="obName" placeholder="Full name" style="max-width:200px" />
+          <input class="input" id="obEmail" type="email" placeholder="name@agiele.com" style="max-width:240px" />
+          <select class="input" id="obCo" style="max-width:220px"><option value="">No company picked yet</option>${coOpts}</select>
+          <select class="input" id="obMode" style="max-width:250px">
+            <option value="sales">Sales only on that company</option>
+            <option value="all">Every section on that company</option>
+            <option value="everything">Everything, all companies</option>
+          </select>
+          <button class="btn btn-primary" id="obStart" type="button">Start onboarding</button>
+        </div>
+        <div id="obMsg" class="stat-sub" style="margin-top:10px">Adds the person to Team as an invited member, sets their access rule and seeds the admin and employee checklists. Nothing is emailed from this screen, so send the note that appears here.</div>
+      </div></div>
+    <div class="sec"><div class="sec-head"><h2>People</h2><span class="mini">Admin steps and employee steps side by side</span></div>
+      ${people.length ? people.map(personCard).join("") : `<div class="empty">No one on this plan yet.</div>`}
+      <div class="card"><div class="mini">Admin steps are yours to do. Employee steps are for the new hire to tick in their own login, under Onboarding. A member only ever sees their own employee list, never the admin side.</div></div>
+    </div>`;
+
+  const seedFor = async (email) => {
+    const seed = [];
+    ONBOARD_ADMIN_STEPS.forEach((s, i) => seed.push({ workspace_id: state.workspace.id, email, side: "admin", title: s.title, detail: s.detail, position: i }));
+    ONBOARD_EMPLOYEE_STEPS.forEach((s, i) => seed.push({ workspace_id: state.workspace.id, email, side: "employee", title: s.title, detail: s.detail, position: i }));
+    return await db.from("onboarding_tasks").insert(seed);
+  };
+
+  view.querySelectorAll("[data-obseed]").forEach((b) => b.addEventListener("click", async () => {
+    b.disabled = true;
+    const { error } = await seedFor(b.dataset.obseed);
+    b.disabled = false;
+    if (error) { toast(error.message); return; }
+    dropCache();
+    toast("Standard steps added.");
+    await renderView();
+  }));
+
+  view.querySelectorAll("[data-obadd]").forEach((b) => b.addEventListener("click", async () => {
+    const parts = b.dataset.obadd.split(":");
+    const email = parts[0];
+    const side = parts[1];
+    const input = view.querySelector('[data-obnew="' + b.dataset.obadd + '"]');
+    const title = ((input && input.value) || "").trim();
+    if (!title) { toast("Write the step first."); return; }
+    b.disabled = true;
+    const pos = byEmail(email).filter((t) => t.side === side).length;
+    const { error } = await db.from("onboarding_tasks").insert({ workspace_id: state.workspace.id, email, side, title, position: pos });
+    b.disabled = false;
+    if (error) { toast(error.message); return; }
+    dropCache();
+    await renderView();
+  }));
+
+  view.querySelectorAll("[data-obdel]").forEach((b) => b.addEventListener("click", async () => {
+    const { error } = await db.from("onboarding_tasks").delete().eq("id", b.dataset.obdel);
+    if (error) { toast(error.message); return; }
+    dropCache();
+    await renderView();
+  }));
+
+  const startBtn = $("obStart");
+  if (startBtn) startBtn.addEventListener("click", async () => {
+    const msgBox = $("obMsg");
+    const email = ($("obEmail").value || "").trim().toLowerCase();
+    const name = ($("obName").value || "").trim();
+    const coId = $("obCo").value;
+    const mode = $("obMode").value;
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { msgBox.textContent = "That does not look like an email address."; return; }
+    if (!coId && mode !== "everything") { msgBox.textContent = "Pick the company first, or choose Everything."; return; }
+    startBtn.disabled = true;
+    const existing = team.find((t) => String(t.email || "").toLowerCase() === email);
+    if (!existing) {
+      const { error } = await db.from("team_members").insert({ workspace_id: state.workspace.id, email, name: name || null, role: "member", status: "invited", invited_by: state.user.id });
+      if (error) { startBtn.disabled = false; msgBox.textContent = error.message; return; }
+    }
+    const co = coId ? state.companies.find((x) => x.id === coId) : null;
+    if (co && mode !== "everything") {
+      const { error } = await db.from("access_rules").upsert({ workspace_id: state.workspace.id, email, modules: mode === "sales" ? ["sales"] : null, company_ids: [co.id], updated_at: new Date().toISOString() }, { onConflict: "workspace_id,email" });
+      if (error) { startBtn.disabled = false; msgBox.textContent = error.message; return; }
+    }
+    if (!byEmail(email).length) {
+      const { error } = await seedFor(email);
+      if (error) { startBtn.disabled = false; msgBox.textContent = error.message; return; }
+    }
+    dropCache();
+    Object.keys(state.cache).forEach((k) => { if (k.indexOf("team_members") === 0 || k.indexOf("access_rules") === 0) delete state.cache[k]; });
+    toast("Onboarding started for " + email);
+    await renderView();
+    const box = $("obMsg");
+    if (!box) return;
+    const who = name || "there";
+    const access = co && mode === "sales" ? "Your access is Sales on " + co.name + "." : co ? "Your access is " + co.name + "." : "All companies are shared with you.";
+    const note = `Hi ${who},\n\nUjwal has added you to the ${state.workspace.name} workspace on Business OS. ${access}\n\nTo get in:\n1. Open ${location.origin}/login#signup\n2. Create an account with this same address, ${email}, and pick a password\n3. Open Onboarding in the app for the steps to complete\n\nWelcome aboard.\nAgiele Finance\nhttps://finance.agiele.com`;
+    const href = "mailto:" + email + "?subject=" + encodeURIComponent("You have been added to " + state.workspace.name + " on Business OS") + "&body=" + encodeURIComponent(note);
+    box.innerHTML = `<div style="margin-bottom:8px">Started for ${esc(email)}. Nothing has been emailed yet. Send the note below.</div>
+      <textarea class="input" id="obNote" rows="8" style="width:100%;max-width:640px;font-family:ui-monospace,monospace;font-size:12px">${esc(note)}</textarea>
+      <div style="display:flex;gap:10px;margin-top:8px;flex-wrap:wrap"><a class="btn" href="${esc(href)}">Open in mail app</a><button class="btn" id="obCopy" type="button">Copy note</button></div>`;
+    const cp = $("obCopy");
+    if (cp) cp.addEventListener("click", async () => {
+      const ta = $("obNote");
+      ta.select();
+      try { await navigator.clipboard.writeText(ta.value); cp.textContent = "Copied"; }
+      catch (e) { document.execCommand("copy"); cp.textContent = "Copied"; }
+    });
+  });
+
+  wireTicks();
+}
+
+
 async function renderView() {
   const c = currentCompany();
   if (!moduleAllowed(state.module)) {
@@ -1191,6 +1427,11 @@ async function renderView() {
       break;
     }
 
+    case "onboarding": {
+      await renderOnboarding(view, team);
+      break;
+    }
+
     case "team": {
       const active = team.filter((t) => t.status === "active");
       const invited = team.filter((t) => t.status !== "active");
@@ -1214,6 +1455,12 @@ async function renderView() {
             <select class="input" multiple size="5" data-mods="${esc(tag)}" style="width:100%">${MODULES.map((m) => `<option value="${esc(m.key)}"${r && (r.modules || []).indexOf(m.key) >= 0 ? " selected" : ""}>${esc(m.label)}</option>`).join("")}</select>
             <div class="mini" style="margin:6px 0 4px">Companies, none ticked means every company</div>
             <select class="input" multiple size="5" data-cos="${esc(tag)}" style="width:100%">${state.companies.map((co) => `<option value="${esc(co.id)}"${r && (r.company_ids || []).indexOf(co.id) >= 0 ? " selected" : ""}>${esc(co.name)}</option>`).join("")}</select>
+            <div class="mini" style="margin:8px 0 4px">One click preset</div>
+            <select class="input" data-accpreset="${esc(tag)}" style="width:100%">
+              <option value="">Choose a preset...</option>
+              ${state.companies.map((co) => `<option value="sales:${esc(co.id)}">Sales only · ${esc(co.name)}</option>`).join("")}
+              ${state.companies.map((co) => `<option value="all:${esc(co.id)}">Every section · ${esc(co.name)}</option>`).join("")}
+            </select>
             <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap"><button class="btn" data-accsave="${esc(tag)}" type="button">Save access</button><button class="link-btn" data-accreset="${esc(tag)}" type="button">Give everything</button></div>
           </div>`;
       };
@@ -1250,6 +1497,22 @@ async function renderView() {
         if (error) { toast(error.message); return; }
         Object.keys(state.cache).forEach((k) => { if (k.indexOf("access_rules") === 0) delete state.cache[k]; });
         toast("Access saved for " + key + ". It applies the next time they sign in.");
+        await renderView();
+      }));
+      view.querySelectorAll("[data-accpreset]").forEach((s) => s.addEventListener("change", async () => {
+        const key = s.dataset.accpreset;
+        const val = s.value;
+        if (!val) return;
+        const cut = val.indexOf(":");
+        const mode = val.slice(0, cut);
+        const co = state.companies.find((x) => x.id === val.slice(cut + 1));
+        if (!co) return;
+        s.disabled = true;
+        const { error } = await db.from("access_rules").upsert({ workspace_id: state.workspace.id, email: key, modules: mode === "sales" ? ["sales"] : null, company_ids: [co.id], updated_at: new Date().toISOString() }, { onConflict: "workspace_id,email" });
+        s.disabled = false;
+        if (error) { toast(error.message); return; }
+        Object.keys(state.cache).forEach((k) => { if (k.indexOf("access_rules") === 0) delete state.cache[k]; });
+        toast(key + " can now open " + (mode === "sales" ? "Sales only" : "every section") + " on " + co.name + ". It applies the next time they sign in.");
         await renderView();
       }));
       view.querySelectorAll("[data-accreset]").forEach((b) => b.addEventListener("click", async () => {
