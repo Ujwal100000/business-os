@@ -790,7 +790,7 @@ async function renderOnboarding(view, team) {
     return;
   }
 
-  const people = team.filter((t) => t.status === "active" || t.status === "invited").slice().sort((a, b) => String(a.email).localeCompare(String(b.email)));
+  const people = team.filter((t) => (t.status === "active" || t.status === "invited") && t.role !== "owner").slice().sort((a, b) => String(a.email).localeCompare(String(b.email)));
   const adminLeft = tasks.filter((t) => t.side === "admin" && t.status !== "done").length;
   const empLeft = tasks.filter((t) => t.side === "employee" && t.status !== "done").length;
   const started = people.filter((p) => byEmail(p.email).length);
