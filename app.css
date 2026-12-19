@@ -240,3 +240,4 @@ tr.totrow td { font-weight: 650; background: #f8fafc; border-top: 1px solid var(
   .split-list { position: static; }
   .lead-list { max-height: 38vh; }
 }
+.ld-row-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
