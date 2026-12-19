@@ -751,7 +751,6 @@ const ONBOARD_EMPLOYEE_STEPS = [
   { title: "Send your headshot", detail: "Plain wall, head and shoulders, face in the top half, square crop about 1000 by 1000, no filters. Send the file to your manager." },
   { title: "Send your payment details", detail: "Name on the account, mailing address, bank name, routing or transit number, account number, plus a void cheque photo. Mail it to clientsuccess@agiele.com." },
   { title: "Sign in to Business OS", detail: "Open runbusinessos.vercel.app/login with your work email and check you can open the sections your manager gave you." },
-  { title: "Read the Setup guide for your role", detail: "Pick each step in the Setup guide and compare your own setup with the picture on the right." },
   { title: "Tell your manager you are set up", detail: "Reply to the onboarding mail once everything above is done." },
 ];
 
@@ -764,7 +763,7 @@ const ONBOARD_GUIDE = [
     label: "Log in to your work email",
     steps: [
       "Your work address is firstname@agiele.com. Your manager sends it with the first password when your seat is opened.",
-      "Open the mail site in a browser and sign in with the work address and the first password.",
+      "Open mail.google.com in a browser and sign in with the work address and the first password.",
       "Set a new password you keep to yourself, at least 12 characters. Do not reuse a personal one.",
       "If it asks for a phone number for recovery, use your own mobile number.",
       "Send one test mail to your manager to confirm it sends and receives.",
@@ -872,30 +871,27 @@ const ONBOARD_GUIDE = [
   },
 ];
 
-function onboardGuideHtml() {
-  return `<div class="sec"><div class="sec-head"><h2>Setup guide</h2><span class="mini">Pick a step to see the instructions and how it should look</span></div>
-      <div class="card">
-        <select class="input" id="obGuideSel" style="max-width:340px">${ONBOARD_GUIDE.map((g) => `<option value="${esc(g.key)}">${esc(g.label)}</option>`).join("")}</select>
-        ${ONBOARD_GUIDE.map((g, i) => `<div data-obg="${esc(g.key)}" style="display:${i === 0 ? "grid" : "none"};grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:20px;margin-top:16px">
-          <div>
-            <div class="mini" style="text-transform:uppercase;letter-spacing:.04em;font-weight:600;margin-bottom:8px">Do this</div>
-            <ol style="margin:0;padding-left:18px;display:grid;gap:7px;font-size:14px;line-height:1.5">${g.steps.map((s) => `<li>${esc(s)}</li>`).join("")}</ol>
-          </div>
-          <div>
-            <div class="mini" style="text-transform:uppercase;letter-spacing:.04em;font-weight:600;margin-bottom:8px">How it should look</div>
-            ${g.preview}
-          </div>
-        </div>`).join("")}
-      </div></div>`;
-}
+/* Which checklist step opens which guide. Titles match the standard steps. */
+const ONBOARD_GUIDE_FOR_STEP = [
+  { title: "Log in to your work email", key: "email" },
+  { title: "Add your work mail to your phone", key: "phone" },
+  { title: "Add the standard email signature", key: "signature" },
+  { title: "Send your headshot", key: "headshot" },
+  { title: "Send your payment details", key: "payment" },
+  { title: "Sign in to Business OS", key: "businessos" },
+];
+const guideForKey = (key) => ONBOARD_GUIDE.find((g) => g.key === key) || null;
+const stepGuideKey = (title) => {
+  const hit = ONBOARD_GUIDE_FOR_STEP.find((x) => x.title.toLowerCase() === String(title || "").toLowerCase());
+  return hit ? hit.key : null;
+};
 
-function wireOnboardGuide(view) {
-  const sel = view.querySelector("#obGuideSel");
-  if (!sel) return;
-  sel.addEventListener("change", () => {
-    view.querySelectorAll("[data-obg]").forEach((el) => { el.style.display = el.dataset.obg === sel.value ? "grid" : "none"; });
-  });
-}
+/* Web links and mail addresses inside step text become clickable. */
+const linkify = (raw) => esc(String(raw == null ? "" : raw)).replace(/([\w.+-]+@[\w-]+\.[\w.]+)|((?:https?:\/\/)?(?:[a-z0-9-]+\.)+(?:com|app|org|net|io|ai|ca)(?:\/[^\s<]*)?)/gi, (m, mail) => {
+  if (mail) return `<a href="mailto:${mail}">${m}</a>`;
+  const href = /^https?:/i.test(m) ? m : "https://" + m;
+  return `<a href="${esc(href)}" target="_blank" rel="noopener">${m}</a>`;
+});
 
 async function renderOnboarding(view, team) {
   const isBoss = state.myRole === "owner" || state.myRole === "admin";
@@ -907,15 +903,50 @@ async function renderOnboarding(view, team) {
   const progress = (list) => (list.length ? list.filter((t) => t.status === "done").length + " of " + list.length + " done" : "no steps yet");
   const tagOf = (email) => String(email || "").replace(/[^a-zA-Z0-9@._-]/g, "");
 
-  const stepRow = (t, canTick) => `<label style="display:flex;gap:9px;align-items:flex-start;padding:8px 0;border-top:1px solid #eef2f7">
-      <input type="checkbox" data-obtick="${esc(t.id)}" ${t.status === "done" ? "checked" : ""} ${canTick ? "" : "disabled"} style="margin-top:3px;width:15px;height:15px;cursor:pointer" />
-      <span style="flex:1">
-        <span style="${t.status === "done" ? "text-decoration:line-through;color:#94a3b8" : ""}">${esc(t.title)}</span>
-        ${t.detail ? `<span class="mini" style="display:block;margin-top:2px">${esc(t.detail)}</span>` : ""}
-        ${t.status === "done" && t.done_by ? `<span class="mini" style="display:block">Ticked by ${esc(t.done_by)}</span>` : ""}
-      </span>
-      ${canTick && isBoss ? `<button class="link-btn" type="button" data-obdel="${esc(t.id)}" style="margin-top:2px">Remove</button>` : ""}
-    </label>`;
+  const stepRow = (t, canTick, idx) => {
+    const gk = stepGuideKey(t.title);
+    const g = gk ? guideForKey(gk) : null;
+    const num = idx == null ? "" : `<span style="display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;background:#eef2f7;color:#16294A;font-size:12px;font-weight:700;flex:none">${idx + 1}</span>`;
+    const doneStyle = t.status === "done" ? "text-decoration:line-through;color:#94a3b8" : "";
+    return `<div style="padding:9px 0;border-top:1px solid #eef2f7">
+      <div style="display:flex;gap:10px;align-items:flex-start">
+        <input type="checkbox" data-obtick="${esc(t.id)}" ${t.status === "done" ? "checked" : ""} ${canTick ? "" : "disabled"} style="margin-top:3px;width:15px;height:15px;cursor:pointer;flex:none" />
+        <div style="flex:1;min-width:0">
+          <button type="button" ${g ? `data-obopen="${esc(gk)}"` : "disabled"} style="all:unset;box-sizing:border-box;display:flex;gap:8px;align-items:center;width:100%;cursor:${g ? "pointer" : "default"}">
+            ${num}
+            <span style="font-weight:600;${doneStyle}">${esc(t.title)}</span>
+            ${g ? `<span class="mini" style="margin-left:auto;white-space:nowrap" data-obmore>How it should look &rsaquo;</span>` : ""}
+          </button>
+          ${t.detail ? `<div class="mini" style="margin-top:4px">${linkify(t.detail)}</div>` : ""}
+          ${g ? `<div class="hide" data-obpanel style="margin-top:12px;border:1px solid #e6ebf3;border-radius:12px;padding:14px;background:#fbfcfe">
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:18px">
+              <div>
+                <div class="mini" style="text-transform:uppercase;letter-spacing:.04em;font-weight:600;margin-bottom:8px">Do this</div>
+                <ol style="margin:0;padding-left:18px;display:grid;gap:7px;font-size:14px;line-height:1.5">${g.steps.map((x) => `<li>${linkify(x)}</li>`).join("")}</ol>
+              </div>
+              <div>
+                <div class="mini" style="text-transform:uppercase;letter-spacing:.04em;font-weight:600;margin-bottom:8px">How it should look</div>
+                ${g.preview}
+              </div>
+            </div>
+          </div>` : ""}
+          ${t.status === "done" && t.done_by ? `<div class="mini" style="margin-top:2px">Ticked by ${esc(t.done_by)}</div>` : ""}
+        </div>
+        ${canTick && isBoss ? `<button class="link-btn" type="button" data-obdel="${esc(t.id)}" style="margin-top:2px">Remove</button>` : ""}
+      </div>
+    </div>`;
+  };
+
+  const wireOpens = () => {
+    view.querySelectorAll("[data-obopen]").forEach((b) => b.addEventListener("click", () => {
+      const panel = b.parentElement.querySelector("[data-obpanel]");
+      if (!panel) return;
+      const opening = panel.classList.contains("hide");
+      panel.classList.toggle("hide", !opening);
+      const lbl = b.querySelector("[data-obmore]");
+      if (lbl) lbl.innerHTML = opening ? "Hide &rsaquo;" : "How it should look &rsaquo;";
+    }));
+  };
 
   const wireTicks = () => {
     view.querySelectorAll("[data-obtick]").forEach((b) => b.addEventListener("change", async () => {
@@ -937,14 +968,14 @@ async function renderOnboarding(view, team) {
   /* An employee sees their own list only, with no admin side and no way to add or remove steps. */
   if (!isBoss) {
     const mine = byEmail(myEmail).filter((t) => t.side === "employee");
-    view.innerHTML = onboardGuideHtml() + `<div class="sec"><div class="sec-head"><h2>Your onboarding</h2><span class="mini">${esc(progress(mine))}</span></div>
+    view.innerHTML = `<div class="sec"><div class="sec-head"><h2>Your onboarding</h2><span class="mini">${esc(progress(mine))}</span></div>
       ${mine.length
-        ? `<div class="card">${mine.map((t) => stepRow(t, true)).join("")}</div>
-           <div class="stat-sub">Tick each step as you finish it. Your manager handles the account setup, so those steps stay on their list.</div>`
+        ? `<div class="card">${mine.map((t, i) => stepRow(t, true, i)).join("")}</div>
+           <div class="stat-sub">Work down the list one step at a time. Click a step to see the instructions and how it should look, then tick it when it is done. Your manager handles the account setup, so those steps stay on their list.</div>`
         : `<div class="empty">Nothing on your list yet. Your manager will add the steps when your account is ready.</div>`}
     </div>`;
     wireTicks();
-    wireOnboardGuide(view);
+    wireOpens();
     return;
   }
 
@@ -956,7 +987,7 @@ async function renderOnboarding(view, team) {
 
   const colBlock = (label, side, list, tag) => `<div>
       <div class="mini" style="text-transform:uppercase;letter-spacing:.04em;font-weight:600">${label} <span style="text-transform:none;letter-spacing:0;font-weight:400">${esc(progress(list))}</span></div>
-      ${list.length ? list.map((t) => stepRow(t, true)).join("") : `<div class="mini" style="padding:8px 0;border-top:1px solid #eef2f7">No steps yet.</div>`}
+      ${list.length ? list.map((t, i) => stepRow(t, true, i)).join("") : `<div class="mini" style="padding:8px 0;border-top:1px solid #eef2f7">No steps yet.</div>`}
       <div style="display:flex;gap:6px;margin-top:8px">
         <input class="input" data-obnew="${esc(tag)}:${side}" placeholder="Add a step" style="flex:1;min-width:0" />
         <button class="btn" type="button" data-obadd="${esc(tag)}:${side}">Add</button>
@@ -986,7 +1017,7 @@ async function renderOnboarding(view, team) {
     </div>`;
   };
 
-  view.innerHTML = onboardGuideHtml() + `<div class="grid g4">
+  view.innerHTML = `<div class="grid g4">
       ${kpi("Onboarding started", n0(started.length), started.length ? n0(finished.length) + " fully set up" : "No one started yet")}
       ${kpi("Admin steps left", n0(adminLeft), "The setup work on your side")}
       ${kpi("Employee steps left", n0(empLeft), "What each person ticks off")}
@@ -1047,7 +1078,7 @@ async function renderOnboarding(view, team) {
     await renderView();
   }));
 
-  wireOnboardGuide(view);
+  wireOpens();
   const startBtn = $("obStart");
   if (startBtn) startBtn.addEventListener("click", async () => {
     const msgBox = $("obMsg");
@@ -1482,7 +1513,7 @@ async function renderView() {
         ${kpi("With phone", n0(pipeline.filter((l) => l.phone).length), "")}
       </div>
       ${src}<div class="sec"><div class="tabs">${["All"].concat(stages).map((s) => `<button class="tab${s === active ? " on" : ""}" data-stage="${esc(s)}">${esc(s)}${s === "All" ? " " + n0(pipeline.length) : " " + n0(stageCounts[s] || 0)}</button>`).join("")}</div>
-        <div class="card">${list.length ? table(["Company", "Domain", "Contact", "Email", "Phone", "Stage", "Source"], list.slice(0, 300).map((l) => `<tr><td>${esc(l.name)}</td><td class="mini">${esc(l.company || "")}</td><td>${esc(l.contact_name || l.next_action || "")}${l.title ? `<div class="mini">${esc(l.title)}</div>` : ""}</td><td class="mini">${esc(l.email || "")}</td><td class="mini">${esc(l.phone || "")}</td><td><span class="pill">${esc(l.stage || "")}</span></td><td class="mini">${esc(leadSourceLabel(l))}</td></tr>`)) : `<div class="empty">Nothing in this stage.</div>`}
+        <div class="card">${list.length ? table(["Company", "Domain", "Contact", "Email", "Stage", "Source"], list.slice(0, 300).map((l) => `<tr><td>${esc(l.name)}</td><td class="mini">${esc(l.company || "")}</td><td>${esc(l.contact_name || l.next_action || "")}${l.title ? `<div class="mini">${esc(l.title)}</div>` : ""}</td><td class="mini">${esc(l.email || "")}</td><td><span class="pill">${esc(l.stage || "")}</span></td><td class="mini">${esc(leadSourceLabel(l))}</td></tr>`)) : `<div class="empty">Nothing in this stage.</div>`}
         ${list.length > 300 ? `<div class="mini" style="margin-top:10px">Showing the first 300 of ${n0(list.length)}.</div>` : ""}</div></div>`;
       view.querySelectorAll(".tab").forEach((el) => el.addEventListener("click", () => { state.pipelineStage = el.dataset.stage; renderView(); }));
       break;
