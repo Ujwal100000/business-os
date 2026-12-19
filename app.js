@@ -1253,10 +1253,16 @@ const leadWhen = (iso) => {
   return d.toLocaleString(undefined, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
 };
 const leadLink = (u) => (/^https?:\/\//i.test(u) ? u : "https://" + u);
+const leadDay = (iso, short) => {
+  if (!iso) return "";
+  const d = new Date(String(iso).length === 10 ? iso + "T12:00:00" : iso);
+  if (isNaN(d)) return String(iso);
+  return d.toLocaleDateString(undefined, short ? { day: "numeric", month: "short" } : { day: "numeric", month: "short", year: "numeric" });
+};
 const leadToday = () => { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
 
 const leadRowHtml = (l, on) => `<button type="button" class="lead-row${on ? " on" : ""}" data-leadrow="${esc(l.id)}">
-    <span class="lead-row-main"><span class="lead-row-name">${esc(l.name)}</span><span class="mini">${esc(l.company || "")}${l.contacted_on ? " · last " + esc(l.contacted_on) : ""}</span></span>
+    <span class="lead-row-main"><span class="lead-row-name">${esc(l.name)}</span><span class="mini ld-row-sub">${esc(l.company || "")}${l.contacted_on ? " · last " + esc(leadDay(l.contacted_on, true)) : ""}</span></span>
     <span class="pill">${esc(l.stage || "")}</span>
   </button>`;
 
