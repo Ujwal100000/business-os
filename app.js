@@ -903,7 +903,7 @@ const SIG = {
   bookUrl: "https://calendly.com/clientsuccess-agiele/30min",
   addr: "3553 Tyco Dr, Riverside, CA 92501",
   motto: "BUILD BOLD. GROW CONFIDENT.",
-  notice: "Confidentiality notice: This email and any attachments are confidential, may be privileged, and are intended only for the use of the addressee(s). Anyone else is prohibited from using, disclosing, distributing, or reproducing them. If you received this in error, please immediately notify the sender by return email and delete all copies.",
+  notice: "Confidentiality notice: This email and any attachments are confidential and may be privileged. If you received this in error, please notify the sender and delete all copies.",
   assets: "https://runbusinessos.vercel.app/assets/sig/",
 };
 
