@@ -1115,6 +1115,19 @@ const stepGuideKey = (title) => {
   const soft = ONBOARD_GUIDE_FOR_STEP.find((x) => t.startsWith(x.title.toLowerCase()) || t.includes(x.title.toLowerCase()));
   return soft ? soft.key : null;
 };
+/* A step carries its own guide lines and picture once it is saved from the
+   template screen. Without them the built in guide for that step is used. */
+const guideLinesOf = (t) => (Array.isArray(t && t.guide) ? t.guide.map((x) => String(x || "").trim()).filter(Boolean) : []);
+const guideForStep = (t) => {
+  const own = guideLinesOf(t);
+  const gk = stepGuideKey(t && t.title);
+  const codeG = gk ? guideForKey(gk) : null;
+  const steps = own.length ? own : (codeG ? codeG.steps.slice() : []);
+  const raw = t ? t.picture : null;
+  const picKey = (raw === null || raw === undefined || raw === "") ? (gk || "none") : String(raw);
+  const picG = picKey && picKey !== "none" ? guideForKey(picKey) : null;
+  return { steps: steps, preview: picG ? picG.preview : "", picture: picKey || "none" };
+};
 
 /* Web links and mail addresses inside step text become clickable. */
 /* ---------------- email signature ---------------- */
@@ -1995,7 +2008,18 @@ async function renderOnboarding(view, team) {
   const tplFlow = () => {
     const saved = tplRow && Array.isArray(tplRow.flow) && tplRow.flow.length ? tplRow.flow : null;
     const base = saved || ONBOARD_FLOW;
-    return base.map((x) => ({ side: x.side === "employee" ? "employee" : "admin", title: String(x.title || "").trim(), detail: String(x.detail || "").trim() })).filter((x) => x.title);
+    return base.map((x) => {
+      const gk = stepGuideKey(x.title);
+      const codeG = gk ? guideForKey(gk) : null;
+      const own = Array.isArray(x.guide) ? guideLinesOf(x) : null;
+      return {
+        side: x.side === "employee" ? "employee" : "admin",
+        title: String(x.title || "").trim(),
+        detail: String(x.detail || "").trim(),
+        guide: own || (codeG ? codeG.steps.slice() : []),
+        picture: typeof x.picture === "string" && x.picture ? x.picture : (gk || "none"),
+      };
+    }).filter((x) => x.title);
   };
 
   const stepRow = (t, canTick, idx, tint, noChip) => {
@@ -2014,8 +2038,8 @@ async function renderOnboarding(view, team) {
         </div>
       </div>`;
     }
-    const gk = stepGuideKey(t.title);
-    const g = gk ? guideForKey(gk) : null;
+    const gst = guideForStep(t);
+    const g = gst.steps.length ? gst : null;
     const num = idx == null ? "" : `<span style="display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;background:#fff;border:1px solid #e2e8f0;color:#16294A;font-size:12px;font-weight:700;flex:none">${idx + 1}</span>`;
     const doneStyle = t.status === "done" ? "text-decoration:line-through;color:#94a3b8" : "";
     const open = !!(state.obOpen && state.obOpen[t.id]);
@@ -2041,10 +2065,10 @@ async function renderOnboarding(view, team) {
                     <div class="mini" style="text-transform:uppercase;letter-spacing:.04em;font-weight:600;margin-bottom:8px">Do this</div>
                     <ol style="margin:0;padding-left:18px;display:grid;gap:7px;font-size:14px;line-height:1.5">${g.steps.map((x) => `<li>${linkify(x)}</li>`).join("")}</ol>
                   </div>
-                  <div>
+                  ${gst.preview ? `<div>
                     <div class="mini" style="text-transform:uppercase;letter-spacing:.04em;font-weight:600;margin-bottom:8px">How it should look</div>
-                    ${g.preview || ""}
-                  </div>
+                    ${gst.preview}
+                  </div>` : ""}
                 </div>
               </div>
             </div>` : ""}
@@ -2284,6 +2308,19 @@ async function renderOnboarding(view, team) {
     </div>`;
   /* Template tab: one ordered workflow list. The Admin / Employee tag on each
      step switches its side, the arrows move it, and the numbers follow. */
+  const tplPicOpts = (cur) => {
+    const val = cur === null || cur === undefined ? "" : String(cur);
+    const opts = [["", "Auto, match this step"], ["none", "No picture"]].concat(ONBOARD_GUIDE.map((g) => [g.key, g.label]));
+    return opts.map((o) => `<option value="${esc(o[0])}"${o[0] === val ? " selected" : ""}>${esc(o[1])}</option>`).join("");
+  };
+  const tplPicPrev = (cur) => {
+    const val = cur === null || cur === undefined ? "" : String(cur);
+    if (val === "none") return `<div class="mini">No picture on this step.</div>`;
+    if (!val) return `<div class="mini">The picture that matches this step is used.</div>`;
+    const g = guideForKey(val);
+    return g ? g.preview : "";
+  };
+  const guideRows = (lines) => Math.min(9, Math.max(3, (lines || 0) + 1));
   const tplRowHtml = (x, i) => {
     const side = x.side === "employee" ? "employee" : "admin";
     const bg = side === "admin" ? "#f3f7fc" : "#fbf7ee";
@@ -2307,14 +2344,19 @@ async function renderOnboarding(view, team) {
       <div class="hide" data-tplbody style="padding:0 10px 12px">
         <div style="display:grid;gap:6px">
           <input class="input" data-tpltitle value="${esc(x.title)}" placeholder="Step title" />
-          <input class="input" data-tpldetail value="${esc(x.detail)}" placeholder="Description shown under the step" />
+          <textarea class="input" data-tpldetail rows="2" placeholder="Description shown under the step">${esc(x.detail)}</textarea>
+          <div class="mini" style="margin-top:2px">Do this list, one step per line. Empty uses the built in list for this step.</div>
+          <textarea class="input" data-tplguide rows="${guideRows((x.guide || []).length)}" placeholder="One step per line">${esc((x.guide || []).join("\n"))}</textarea>
+          <div class="mini" style="margin-top:2px">How it should look</div>
+          <select class="input" data-tplpic>${tplPicOpts(x.picture)}</select>
+          <div data-tplpicprev>${tplPicPrev(x.picture)}</div>
         </div>
       </div>
     </div>`;
   };
   const tplFlowList = tplFlow();
   const tplHtml = `<div class="sec"><div class="card">
-        <div class="mini">One workflow: your admin steps and the new hire's employee steps in the order they happen. Admin steps are blue, employee steps are gold. Click the Admin or Employee tag to switch a step, use the arrows to move it, then save. Apply to everyone updates matching steps on every existing list and adds any step a person is missing.</div>
+        <div class="mini">One workflow: your admin steps and the new hire's employee steps in the order they happen. Admin steps are blue, employee steps are gold. Click the Admin or Employee tag to switch a step, use the arrows to move it, then save. Open a step to change its title, its description, the numbered Do this list (one step per line) and the picture beside it. Apply to everyone pushes all four to every existing list and adds any step a person is missing.</div>
         <div style="margin-top:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">
           <span class="mini" style="text-transform:uppercase;letter-spacing:.04em;font-weight:600;color:#16294A">Onboarding workflow</span>
           <span class="mini">${tplFlowList.length} steps · ${tplFlowList.filter((x) => x.side === "admin").length} admin · ${tplFlowList.filter((x) => x.side === "employee").length} employee</span>
@@ -2356,7 +2398,7 @@ async function renderOnboarding(view, team) {
     <div data-obtabpanel="forms" class="${obTab === "forms" ? "" : "hide"}">${taxSecHtml}</div>`;
 
   const seedFor = async (email) => {
-    const seed = tplFlow().map((s, i) => ({ workspace_id: state.workspace.id, email, side: s.side, title: s.title, detail: s.detail || null, position: i }));
+    const seed = tplFlow().map((s, i) => ({ workspace_id: state.workspace.id, email, side: s.side, title: s.title, detail: s.detail || null, guide: s.guide && s.guide.length ? s.guide : null, picture: s.picture || null, position: i }));
     return await db.from("onboarding_tasks").insert(seed);
   };
 
@@ -2432,8 +2474,15 @@ async function renderOnboarding(view, team) {
     await renderView();
   }));
 
-  let tplWork = tplFlow().map((x) => ({ side: x.side, title: x.title, detail: x.detail }));
-  const collectTpl = () => tplWork.map((x) => ({ side: x.side === "employee" ? "employee" : "admin", title: String(x.title || "").trim(), detail: String(x.detail || "").trim() })).filter((x) => x.title);
+  const splitLines = (v) => String(v || "").split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
+  let tplWork = tplFlow().map((x) => ({ side: x.side, title: x.title, detail: x.detail, guideText: (x.guide || []).join("\n"), picture: x.picture }));
+  const collectTpl = () => tplWork.map((x) => ({
+    side: x.side === "employee" ? "employee" : "admin",
+    title: String(x.title || "").trim(),
+    detail: String(x.detail || "").trim(),
+    guide: splitLines(x.guideText),
+    picture: (x.picture === "" || x.picture === undefined || x.picture === null) ? null : String(x.picture),
+  })).filter((x) => x.title);
   const renderTplRows = () => {
     const host = view.querySelector("[data-tplrows]");
     if (!host) return;
@@ -2446,7 +2495,15 @@ async function renderOnboarding(view, team) {
       const body = row.querySelector("[data-tplbody]");
       const lbl = row.querySelector("[data-tpltoglbl]");
       if (ti) ti.addEventListener("input", () => { tplWork[i].title = ti.value; if (pt) pt.textContent = ti.value.trim() || "Untitled step"; });
-      if (di) di.addEventListener("input", () => { tplWork[i].detail = di.value; if (pd) pd.textContent = di.value.trim() || "No description"; });
+      if (di) di.addEventListener("input", () => { tplWork[i].detail = di.value; if (pd) pd.textContent = di.value.trim().replace(/\s+/g, " ") || "No description"; });
+      const gi = row.querySelector("[data-tplguide]");
+      if (gi) gi.addEventListener("input", () => { tplWork[i].guideText = gi.value; });
+      const pi = row.querySelector("[data-tplpic]");
+      if (pi) pi.addEventListener("change", () => {
+        tplWork[i].picture = pi.value;
+        const pv = row.querySelector("[data-tplpicprev]");
+        if (pv) pv.innerHTML = tplPicPrev(pi.value);
+      });
       const tog = row.querySelector("[data-tpltog]");
       if (tog && body) tog.addEventListener("click", () => {
         const opening = body.classList.contains("hide");
@@ -2465,7 +2522,7 @@ async function renderOnboarding(view, team) {
   };
   renderTplRows();
   view.querySelectorAll("[data-tpladd]").forEach((b) => b.addEventListener("click", () => {
-    tplWork.push({ side: "admin", title: "", detail: "" });
+    tplWork.push({ side: "admin", title: "", detail: "", guideText: "", picture: "none" });
     renderTplRows();
     const rows = view.querySelectorAll("[data-tplrows] [data-tplrow]");
     const last = rows[rows.length - 1];
@@ -2484,8 +2541,8 @@ async function renderOnboarding(view, team) {
   const saveTpl = async (flowIn) => await db.from("onboarding_template").upsert({
     workspace_id: state.workspace.id,
     flow: flowIn,
-    admin_steps: flowIn.filter((x) => x.side === "admin").map((x) => ({ title: x.title, detail: x.detail })),
-    employee_steps: flowIn.filter((x) => x.side === "employee").map((x) => ({ title: x.title, detail: x.detail })),
+    admin_steps: flowIn.filter((x) => x.side === "admin").map((x) => ({ title: x.title, detail: x.detail, guide: x.guide, picture: x.picture })),
+    employee_steps: flowIn.filter((x) => x.side === "employee").map((x) => ({ title: x.title, detail: x.detail, guide: x.guide, picture: x.picture })),
     updated_by: state.user.email || null, updated_at: new Date().toISOString(),
   });
   if (tplSaveBtn) tplSaveBtn.addEventListener("click", async () => {
@@ -2518,12 +2575,15 @@ async function renderOnboarding(view, team) {
         if (m) {
           used[m.id] = 1;
           const det = st.detail || null;
-          if (m.title !== st.title || (m.detail || null) !== det || Number(m.position || 0) !== pos) {
-            await db.from("onboarding_tasks").update({ title: st.title, detail: det, position: pos, updated_at: new Date().toISOString() }).eq("id", m.id);
+          const gd = st.guide && st.guide.length ? st.guide : null;
+          const pc = st.picture || null;
+          const guideSame = JSON.stringify(m.guide || null) === JSON.stringify(gd);
+          if (m.title !== st.title || (m.detail || null) !== det || !guideSame || (m.picture || null) !== pc || Number(m.position || 0) !== pos) {
+            await db.from("onboarding_tasks").update({ title: st.title, detail: det, guide: gd, picture: pc, position: pos, updated_at: new Date().toISOString() }).eq("id", m.id);
             changed++;
           }
         } else {
-          await db.from("onboarding_tasks").insert({ workspace_id: state.workspace.id, email: p.email, side: stSide, title: st.title, detail: st.detail || null, position: pos });
+          await db.from("onboarding_tasks").insert({ workspace_id: state.workspace.id, email: p.email, side: stSide, title: st.title, detail: st.detail || null, guide: st.guide && st.guide.length ? st.guide : null, picture: st.picture || null, position: pos });
           added++;
         }
         pos++;
