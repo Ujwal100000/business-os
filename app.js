@@ -2340,7 +2340,11 @@ async function renderOnboarding(view, team) {
   const tplPicOpts = () => `<option value="">Add a picture from the built in set...</option>` + ONBOARD_GUIDE.map((g) => `<option value="${esc(g.key)}">${esc(g.label)}</option>`).join("");
   const tplPicsHtml = (list) => (list || []).length ? `<div style="display:grid;gap:6px">${list.map((v, n) => `<div style="display:flex;gap:10px;align-items:center;justify-content:space-between;border:1px solid #e2e8f0;border-radius:8px;padding:6px 10px;background:#fff">
       <span style="font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${n + 1}. ${esc(picName(v))}</span>
-      <button class="link-btn" type="button" data-tplpicrm="${n}">Remove</button>
+      <span style="display:flex;gap:10px;flex:none;white-space:nowrap">
+        ${n > 0 ? `<button class="link-btn" type="button" data-tplpicup="${n}">Move up</button>` : ""}
+        ${n < (list || []).length - 1 ? `<button class="link-btn" type="button" data-tplpicdn="${n}">Move down</button>` : ""}
+        <button class="link-btn" type="button" data-tplpicrm="${n}">Remove</button>
+      </span>
     </div>`).join("")}</div>` : `<div class="mini">No picture on this step yet.</div>`;
   const tplPicPrev = (list) => {
     const cards = (list || []).map((v, n) => {
