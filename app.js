@@ -801,7 +801,7 @@ const ONBOARD_GUIDE = [
     key: "signature",
     label: "Set up your email signature",
     steps: [
-      "Open Your email signature at the top of Onboarding. Type your full name, your work email and your phone number, and upload a clear square photo of yourself.",
+      "Open Your email signature at the top of Onboarding. Type your full name, your work email and your phone number, upload a clear square photo of yourself, and paste your own Calendly link in Booking link if you have one. Without one, the house booking link is used.",
       "Click Save my details, then Copy signature. The card is copied as formatted text, ready to paste.",
       "Sign in at mail.hostinger.com with your work address and the first password your manager gave you, then set a new password you keep to yourself.",
       "Open Gmail with your personal account, click the gear, then See all settings, then Accounts and Import.",
@@ -894,17 +894,13 @@ const stepGuideKey = (title) => {
    so it can be pasted straight into the signature box of the work address in
    Gmail. Tables and inline styles only, so Gmail keeps the layout. */
 const SIG = {
-  role: "Account Specialist",
-  brand: "Agiele Finance",
+  role: "Account Executive",
   partner: "Your Trusted Finance Partner",
-  region: "USA &amp; Canada &middot; Cross-Border Tax",
-  services: "INCORPORATION &nbsp;&middot;&nbsp; BOOKKEEPING &nbsp;&middot;&nbsp; TAX ADVISORY &nbsp;&middot;&nbsp; CFO SERVICES",
+  region: "Cross-Border Tax",
+  services: "ACCOUNTING &nbsp;&middot;&nbsp; BOOKKEEPING &nbsp;&middot;&nbsp; TAXATION",
   site: "finance.agiele.com",
   siteUrl: "https://finance.agiele.com",
   bookUrl: "https://calendly.com/clientsuccess-agiele/30min",
-  consult: "Free 30-Minute Consultation",
-  consultSub: "Book online &middot; reply within 1 business day",
-  addrTitle: "Accounts &amp; Tax, USA &amp; Canada",
   addr: "3553 Tyco Dr, Riverside, CA 92501",
   motto: "BUILD BOLD. GROW CONFIDENT.",
   notice: "Confidentiality notice: This email and any attachments are confidential, may be privileged, and are intended only for the use of the addressee(s). Anyone else is prohibited from using, disclosing, distributing, or reproducing them. If you received this in error, please immediately notify the sender by return email and delete all copies.",
@@ -920,7 +916,8 @@ function sigInitials(name) {
 }
 
 /* The card. Plain tables, inline styles, 600px wide, so Gmail, Outlook and
-   Apple Mail all render it the same way. */
+   Apple Mail all render it the same way. Short on purpose: header, one
+   contact strip, one line of brand, the notice. */
 function sigCardHtml(p) {
   const F = "font-family:Arial,Helvetica,sans-serif;";
   const name = String(p.full_name || "").trim() || "Your Name";
@@ -928,64 +925,56 @@ function sigCardHtml(p) {
   const mail = String(p.work_email || "").trim();
   const phone = String(p.phone || "").trim();
   const photo = String(p.photo_url || "").trim();
+  const book = String(p.booking_url || "").trim() || SIG.bookUrl;
   let li = String(p.linkedin || "").trim();
   if (li && !/^https?:/i.test(li)) li = "https://" + li.replace(/^\/+/, "");
   const av = photo
-    ? `<img src="${esc(photo)}" width="84" height="84" alt="${esc(name)}" style="display:block;width:84px;height:84px;border:2px solid #E0A44A;border-radius:14px;object-fit:cover;${F}" />`
-    : `<table cellpadding="0" cellspacing="0" border="0" role="presentation" style="border-collapse:collapse;"><tr><td align="center" valign="middle" width="84" height="84" style="width:84px;height:84px;background:#1D3557;border:2px solid #E0A44A;border-radius:14px;color:#FFFFFF;${F}font-size:26px;font-weight:bold;letter-spacing:1px;">${esc(sigInitials(name))}</td></tr></table>`;
-  const ic = (file, w) => `<img src="${esc(SIG.assets + file)}" width="${w || 14}" height="${w || 14}" alt="" style="border:0;vertical-align:middle;margin-right:6px;display:inline-block;" />`;
-  const cell = (inner) => `<td style="padding:0 16px 0 0;vertical-align:middle;white-space:nowrap;${F}font-size:13px;font-weight:bold;color:#16294A;">${inner}</td>`;
+    ? `<img src="${esc(photo)}" width="80" height="80" alt="${esc(name)}" style="display:block;width:80px;height:80px;border:2px solid #E0A44A;border-radius:14px;object-fit:cover;${F}" />`
+    : `<table cellpadding="0" cellspacing="0" border="0" role="presentation" style="border-collapse:collapse;"><tr><td align="center" valign="middle" width="80" height="80" style="width:80px;height:80px;background:#1D3557;border:2px solid #E0A44A;border-radius:14px;color:#FFFFFF;${F}font-size:24px;font-weight:bold;letter-spacing:1px;">${esc(sigInitials(name))}</td></tr></table>`;
+  const ic = (file) => `<img src="${esc(SIG.assets + file)}" width="14" height="14" alt="" style="border:0;vertical-align:middle;margin-right:5px;display:inline-block;" />`;
+  const cell = (inner) => `<td style="padding:0 14px 0 0;vertical-align:middle;white-space:nowrap;${F}font-size:12px;font-weight:bold;color:#16294A;">${inner}</td>`;
+  const lnk = `style="color:#16294A;text-decoration:none;${F}font-size:12px;font-weight:bold;"`;
   const contacts = [
-    phone ? cell(`${ic("phone.png")}<a href="tel:${esc(phone.replace(/[^0-9+]/g, ""))}" style="color:#16294A;text-decoration:none;${F}font-size:13px;font-weight:bold;">${esc(phone)}</a>`) : "",
-    mail ? cell(`${ic("mail.png")}<a href="mailto:${esc(mail)}" style="color:#16294A;text-decoration:none;${F}font-size:13px;font-weight:bold;">${esc(mail)}</a>`) : "",
-    cell(`${ic("globe.png")}<a href="${esc(SIG.siteUrl)}" style="color:#16294A;text-decoration:none;${F}font-size:13px;font-weight:bold;">${esc(SIG.site)}</a>`),
-    li ? cell(`${ic("linkedin.png")}<a href="${esc(li)}" style="color:#16294A;text-decoration:none;${F}font-size:13px;font-weight:bold;">LinkedIn</a>`) : "",
+    phone ? cell(`${ic("phone.png")}<a href="tel:${esc(phone.replace(/[^0-9+]/g, ""))}" ${lnk}>${esc(phone)}</a>`) : "",
+    mail ? cell(`${ic("mail.png")}<a href="mailto:${esc(mail)}" ${lnk}>${esc(mail)}</a>`) : "",
+    cell(`${ic("globe.png")}<a href="${esc(SIG.siteUrl)}" ${lnk}>${esc(SIG.site)}</a>`),
+    li ? cell(`${ic("linkedin.png")}<a href="${esc(li)}" ${lnk}>LinkedIn</a>`) : "",
   ].join("");
-  const box = (title, sub, border, bg, ink, link) => `<td width="48%" valign="top" style="width:48%;border:1px solid ${border};border-radius:10px;background:${bg};padding:12px 14px;">
-      <div style="${F}font-size:14px;font-weight:bold;color:${ink};line-height:1.3;">${link ? `<a href="${link}" style="color:${ink};text-decoration:none;">${title}</a>` : title}</div>
-      <div style="${F}font-size:11px;color:#64748B;padding-top:4px;line-height:1.4;">${sub}</div>
-    </td>`;
   return `<table cellpadding="0" cellspacing="0" border="0" role="presentation" width="600" style="border-collapse:collapse;width:600px;max-width:600px;background:#FFFFFF;${F}">
   <tr><td style="padding:0;">
     <table cellpadding="0" cellspacing="0" border="0" role="presentation" width="100%" style="border-collapse:collapse;background:#16294A;">
       <tr>
-        <td width="104" valign="top" style="width:104px;padding:22px 0 6px 24px;">${av}</td>
-        <td valign="top" style="padding:22px 8px 6px 14px;">
-          <div style="${F}font-size:22px;font-weight:bold;color:#FFFFFF;line-height:1.2;">${esc(name)}</div>
-          <div style="${F}font-size:13px;color:#C7D4E8;padding-top:5px;">${esc(role)}</div>
-          <div style="padding-top:12px;"><img src="${esc(SIG.assets + "agiele-logo-white.png")}" width="128" height="38" alt="Agiele Finance" style="display:block;border:0;width:128px;height:38px;" /></div>
+        <td width="102" valign="top" style="width:102px;padding:20px 0 4px 22px;">${av}</td>
+        <td valign="top" style="padding:20px 8px 4px 12px;">
+          <div style="${F}font-size:21px;font-weight:bold;color:#FFFFFF;line-height:1.2;">${esc(name)}</div>
+          <div style="${F}font-size:13px;color:#C7D4E8;padding-top:4px;">${esc(role)}</div>
         </td>
-        <td width="188" valign="top" align="right" style="width:188px;padding:24px 24px 6px 6px;">
-          <div style="${F}font-size:15px;font-weight:bold;color:#FFFFFF;line-height:1.3;">Your Trusted<br />Finance Partner</div>
-          <div style="${F}font-size:11px;color:#E0A44A;padding-top:6px;">${SIG.region}</div>
-          <table cellpadding="0" cellspacing="0" border="0" role="presentation" style="border-collapse:separate;margin-top:12px;margin-left:auto;"><tr>
-            <td bgcolor="#E0A44A" style="background:#E0A44A;border-radius:16px;padding:8px 15px;${F}font-size:12px;font-weight:bold;white-space:nowrap;"><a href="${esc(SIG.bookUrl)}" style="color:#16294A;text-decoration:none;${F}font-size:12px;font-weight:bold;">Schedule a Meeting &rarr;</a></td>
+        <td width="206" valign="top" align="right" style="width:206px;padding:20px 22px 4px 4px;">
+          <div style="${F}font-size:13px;font-weight:bold;color:#FFFFFF;line-height:1.25;">Your Trusted Finance Partner</div>
+          <div style="${F}font-size:10px;color:#E0A44A;padding-top:4px;">${SIG.region}</div>
+          <table cellpadding="0" cellspacing="0" border="0" role="presentation" style="border-collapse:separate;margin-top:10px;margin-left:auto;"><tr>
+            <td bgcolor="#E0A44A" style="background:#E0A44A;border-radius:16px;padding:8px 14px;${F}font-size:12px;font-weight:bold;white-space:nowrap;"><a href="${esc(book)}" style="color:#16294A;text-decoration:none;${F}font-size:12px;font-weight:bold;">Schedule a Meeting &rarr;</a></td>
           </tr></table>
         </td>
       </tr>
-      <tr><td colspan="3" style="padding:10px 24px 18px 24px;">
+      <tr><td colspan="3" style="padding:12px 22px 14px 22px;">
         <table cellpadding="0" cellspacing="0" border="0" role="presentation" width="100%" style="border-collapse:collapse;"><tr>
-          <td style="border-top:1px solid #2E4568;padding-top:10px;${F}font-size:11px;letter-spacing:1.1px;color:#C7D4E8;">${SIG.services}</td>
+          <td style="border-top:1px solid #2A4266;padding-top:10px;vertical-align:middle;"><img src="${esc(SIG.assets + "agiele-logo-white.png")}" width="112" height="33" alt="Agiele Finance" style="display:block;border:0;width:112px;height:33px;" /></td>
+          <td align="right" valign="bottom" style="${F}font-size:10px;font-weight:bold;letter-spacing:1.1px;color:#E0A44A;padding-bottom:4px;">${SIG.services}</td>
         </tr></table>
       </td></tr>
     </table>
   </td></tr>
-  <tr><td align="center" style="padding:14px 24px 2px 24px;${F}font-size:11px;letter-spacing:3px;color:#8A5A12;">${SIG.motto}</td></tr>
-  <tr><td style="padding:12px 24px 0 24px;">
-    <table cellpadding="0" cellspacing="0" border="0" role="presentation" width="100%" style="border-collapse:collapse;background:#F1F5FB;border:1px solid #DCE5F1;">
-      <tr><td style="padding:12px 6px 12px 14px;">
+  <tr><td style="padding:0;">
+    <table cellpadding="0" cellspacing="0" border="0" role="presentation" width="100%" style="border-collapse:collapse;background:#F1F5FB;">
+      <tr><td style="padding:12px 12px 12px 22px;">
         <table cellpadding="0" cellspacing="0" border="0" role="presentation" style="border-collapse:collapse;"><tr>${contacts}</tr></table>
       </td></tr>
     </table>
   </td></tr>
-  <tr><td style="padding:12px 24px 0 24px;">
-    <table cellpadding="0" cellspacing="0" border="0" role="presentation" width="100%" style="border-collapse:collapse;"><tr>
-      ${box(SIG.consult, SIG.consultSub, "#DCE5F1", "#FFFFFF", "#16294A", esc(SIG.bookUrl))}
-      <td width="4%" style="width:4%;font-size:1px;line-height:1px;">&nbsp;</td>
-      ${box(SIG.addrTitle, SIG.addr, "#EBD9B4", "#FBF7EE", "#8A5A12", "")}
-    </tr></table>
-  </td></tr>
-  <tr><td style="padding:14px 24px 22px 24px;${F}font-size:10px;line-height:1.55;color:#94A3B8;">${SIG.notice}</td></tr>
+  <tr><td align="center" style="padding:13px 22px 0 22px;${F}font-size:9.5px;letter-spacing:2.4px;color:#8A5A12;">${SIG.motto}</td></tr>
+  <tr><td align="center" style="padding:5px 22px 0 22px;${F}font-size:11px;color:#64748B;">${SIG.addr}</td></tr>
+  <tr><td style="padding:10px 22px 18px 22px;${F}font-size:10px;line-height:1.5;color:#94A3B8;">${SIG.notice}</td></tr>
 </table>`;
 }
 
@@ -1037,7 +1026,7 @@ function sigDefaults(email, team) {
   const t = (team || []).find((x) => String(x.email || "").toLowerCase() === String(email || "").toLowerCase()) || {};
   const nm = String(t.name || "").trim();
   const first = (nm.split(/\s+/)[0] || "").toLowerCase().replace(/[^a-z]/g, "");
-  return { name: nm, title: SIG.role, work: first ? first + "@agiele.com" : "" };
+  return { name: nm, title: SIG.role, work: first ? first + "@agiele.com" : "", book: SIG.bookUrl };
 }
 
 /* The five fields the card is built from. Photo is uploaded and squared off
@@ -1051,6 +1040,7 @@ function sigFormHtml(prof, dft) {
     <label><span style="${lb}">Work email</span><input class="input" data-sg="work_email" value="${g("work_email", dft.work)}" placeholder="firstname@agiele.com" /></label>
     <label><span style="${lb}">Phone</span><input class="input" data-sg="phone" value="${g("phone", "")}" placeholder="+1 (628) 800-6840" /></label>
     <label><span style="${lb}">LinkedIn link (optional)</span><input class="input" data-sg="linkedin" value="${g("linkedin", "")}" placeholder="linkedin.com/in/your-name" /></label>
+    <label style="grid-column:1/-1"><span style="${lb}">Booking link (your own Calendly, shown on the Schedule a Meeting button)</span><input class="input" data-sg="booking_url" value="${g("booking_url", dft.book)}" placeholder="${esc(SIG.bookUrl)}" /></label>
     <label><span style="${lb}">Profile photo</span><input class="input" type="file" accept="image/*" data-sgphoto /></label>
   </div>`;
 }
@@ -1869,7 +1859,7 @@ async function renderOnboarding(view, team) {
         <button class="btn btn-primary" type="button" data-sgsave>Save my details</button>
         <span class="mini">${prof && prof.photo_url ? "Photo on file." : "A clear square photo works best."}</span>
       </div>
-      <div style="margin-top:16px;overflow-x:auto">${sigCardHtml(prof || { full_name: dft.name, title: dft.title, work_email: dft.work })}</div>
+      <div style="margin-top:16px;overflow-x:auto">${sigCardHtml(prof || { full_name: dft.name, title: dft.title, work_email: dft.work, booking_url: dft.book })}</div>
       <div style="display:flex;gap:10px;align-items:center;margin-top:12px;flex-wrap:wrap">
         <button class="btn" type="button" data-sgcopy>Copy signature</button>
         <span class="mini">Then paste it in Gmail: Settings, Accounts and Import, Send mail as, edit info, Signature.</span>
@@ -1885,6 +1875,7 @@ async function renderOnboarding(view, team) {
         work_email: val("work_email") || null,
         phone: val("phone") || null,
         linkedin: val("linkedin") || null,
+        booking_url: val("booking_url") || null,
         updated_at: new Date().toISOString(),
       };
       const id = existing && existing.id ? existing.id : ((window.crypto && crypto.randomUUID) ? crypto.randomUUID() : "00000000-0000-4000-8000-" + String(Date.now()).slice(-12));
