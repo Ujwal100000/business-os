@@ -2033,7 +2033,9 @@ async function renderOnboarding(view, team) {
         side: x.side === "employee" ? "employee" : "admin",
         title: String(x.title || "").trim(),
         detail: String(x.detail || "").trim(),
-        guide: own || (codeG ? codeG.steps.slice() : []),
+        /* An emptied list falls back to the built in one, so the editor always shows
+           exactly the steps the person sees. Use the tick box to hide the list. */
+        guide: (own && own.length) ? own : (codeG ? codeG.steps.slice() : []),
         guideHidden: x.guideHidden === true || x.guide_hidden === true,
         pictures: (listed === null ? (gk ? [gk] : []) : listed).slice(0, MAX_STEP_PICS),
       };
@@ -2383,7 +2385,7 @@ async function renderOnboarding(view, team) {
         <div style="display:grid;gap:6px">
           <input class="input" data-tpltitle value="${esc(x.title)}" placeholder="Step title" />
           <textarea class="input" data-tpldetail rows="2" placeholder="Description shown under the step">${esc(x.detail)}</textarea>
-          <div class="mini" style="margin-top:2px">Do this list, one step per line. Leave it empty to use the built in list for this step.</div>
+          <div class="mini" style="margin-top:2px">Do this list, one step per line. If it is empty the built in list is shown here and to the person. To hide the list, untick the box below.</div>
           <textarea class="input" data-tplguide rows="${guideRows((x.guide || []).length)}" placeholder="One step per line">${esc((x.guide || []).join("\n"))}</textarea>
           <label style="display:flex;gap:8px;align-items:center;font-size:13px;cursor:pointer"><input type="checkbox" data-tplguideshow ${x.guideHidden ? "" : "checked"} style="width:15px;height:15px;flex:none" /> Show this Do this list on the person's step</label>
           <div class="mini" style="margin-top:4px">How it should look, up to ${MAX_STEP_PICS} pictures on this step</div>
