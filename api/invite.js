@@ -3,8 +3,9 @@
    The browser posts the invite details together with the signed in person's
    Supabase access token. This handler checks the token, checks the caller is an
    owner or admin of that workspace, checks the invited address is already on
-   the team list, then sends with Resend. No mail key ever reaches the browser,
-   and the endpoint can only mail a person an admin has added. */
+   the team list, makes a one time link so the person picks their own password,
+   then sends with Resend. No mail key ever reaches the browser, and the
+   endpoint can only mail a person an admin has added. */
 
 const SB = "https://dprjqnonrnecrocbklcw.supabase.co";
 const ANON = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRwcmpxbm9ucm5lY3JvY2JrbGN3Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYxNDQxNzUsImV4cCI6MjExMTcyMDE3NX0.pTDp2DQlx5sQ9z__TC9l2RtAIAXyx4dQ_WrpMulQPcM";
@@ -16,7 +17,14 @@ const esc = (v) => String(v == null ? "" : v).replace(/&/g, "&amp;").replace(/</
 function inviteText(o) {
   const lines = ["Hi " + (o.name || "there") + ",", "", "You are invited to the " + o.workspace + " workspace on Business OS."];
   if (o.access) lines.push("", o.access);
-  lines.push("", "To get in:", "1. Open " + o.link + "/login#signup", "2. Create an account with this same address, " + o.to + ", and pick a password", "3. Open Onboarding in the app for the steps to complete", "", "Welcome aboard.", "Agiele Finance", "https://finance.agiele.com");
+  lines.push("", "To get in:");
+  if (o.url) {
+    lines.push("1. Open this link and choose your password", "   " + o.url, "2. Pick a password. You land in Business OS straight away", "3. Open Onboarding in the app for the steps to complete");
+    lines.push("", "The link is yours alone and works for the next 24 hours. If it has expired, press Forgot password? on the sign in page.");
+  } else {
+    lines.push("1. Open " + o.link + "/login and press Forgot password?", "2. Open the email that arrives and pick a password", "3. Open Onboarding in the app for the steps to complete");
+  }
+  lines.push("", "Welcome aboard.", "Agiele Finance", "https://finance.agiele.com");
   return lines.join("\n");
 }
 
@@ -34,12 +42,18 @@ function inviteHtml(o) {
         <p style="margin:0 0 14px;${F}font-size:15px;line-height:1.55;color:#16294A;">Hi ${esc(o.name || "there")},</p>
         <p style="margin:0 0 14px;${F}font-size:15px;line-height:1.55;color:#334155;">You are invited to the <strong style="color:#16294A;">${esc(o.workspace)}</strong> workspace on Business OS.</p>
         ${o.access ? `<p style="margin:0 0 14px;${F}font-size:14px;line-height:1.55;color:#334155;">${esc(o.access)}</p>` : ""}
+        ${o.url ? `<table cellpadding="0" cellspacing="0" border="0" role="presentation" style="border-collapse:collapse;margin:4px 0 2px;"><tr><td align="center" bgcolor="#16294A" style="border-radius:6px;"><a href="${esc(o.url)}" style="display:inline-block;padding:14px 28px;${F}font-size:15px;font-weight:bold;color:#FFFFFF;text-decoration:none;border-radius:6px;">Choose your password</a></td></tr></table>` : ""}
         <p style="margin:18px 0 10px;${F}font-size:12px;font-weight:bold;letter-spacing:1.2px;color:#8A5A12;">TO GET IN</p>
         <table cellpadding="0" cellspacing="0" border="0" role="presentation" style="border-collapse:collapse;">
-          ${step(1, `Open <a href="${esc(o.link)}/login#signup" style="color:#16294A;font-weight:bold;">${esc(o.link)}/login#signup</a>`)}
-          ${step(2, `Create an account with this same address, <strong style="color:#16294A;">${esc(o.to)}</strong>, and pick a password`)}
+          ${o.url
+            ? step(1, "Press <strong style=\"color:#16294A;\">Choose your password</strong> above and pick a password")
+            : step(1, `Open <a href="${esc(o.link)}/login" style="color:#16294A;font-weight:bold;">${esc(o.link)}/login</a> and press Forgot password?`)}
+          ${o.url
+            ? step(2, "You land in Business OS straight away with your own email address")
+            : step(2, "Open the email that arrives, pick a password, and you land in Business OS")}
           ${step(3, "Open Onboarding in the app for the steps to complete")}
         </table>
+        ${o.url ? `<p style="margin:12px 0 0;${F}font-size:12px;line-height:1.5;color:#64748B;">The link is yours alone and works for the next 24 hours. If it has expired, press Forgot password? on the sign in page.</p>` : ""}
         <p style="margin:16px 0 0;${F}font-size:15px;line-height:1.55;color:#16294A;">Welcome aboard.</p>
       </td></tr>
       <tr><td style="padding:18px 28px 24px;">
@@ -101,9 +115,29 @@ module.exports = async function handler(req, res) {
      called (Ujwal's call, 2026-12-19: the workspace row reads "Plan 99"). */
   const workspace = "Agiele";
 
-  const o = { to: to, name: name || clean((tm[0] || {}).name), workspace: workspace, access: access, link: origin };
+  const o = { to: to, name: name || clean((tm[0] || {}).name), workspace: workspace, access: access, link: origin, url: "" };
 
-  /* 5. send */
+  /* 5. one time link so the invited person chooses their own password. The
+     account is created here if it does not exist yet, so a fresh invite never
+     lands on "User already exists" at sign up. */
+  const srvc = process.env.SUPABASE_SERVICE_KEY;
+  if (!srvc) { res.status(500).json({ ok: false, error: "Password links are not configured on the server." }); return; }
+  const supa = (path, payload) => fetch(SB + path, {
+    method: "POST",
+    headers: { apikey: srvc, Authorization: "Bearer " + srvc, "content-type": "application/json" },
+    body: JSON.stringify(payload || {}),
+  });
+  try { await supa("/auth/v1/admin/users", { email: to, email_confirm: true }); } catch (e) { /* already there is fine */ }
+  const lr = await supa("/auth/v1/admin/generate_link", { type: "recovery", email: to, redirect_to: origin + "/reset.html" });
+  const lj = await lr.json().catch(() => ({}));
+  const url = (lj.properties && lj.properties.action_link) || lj.action_link || "";
+  if (!lr.ok || !url) {
+    res.status(502).json({ ok: false, error: clean(lj.msg || lj.message || lj.error_description) || ("Could not make the password link (" + lr.status + ")") });
+    return;
+  }
+  o.url = url;
+
+  /* 6. send */
   const rr = await fetch("https://api.resend.com/emails", {
     method: "POST",
     headers: { Authorization: "Bearer " + key, "content-type": "application/json" },
@@ -117,8 +151,8 @@ module.exports = async function handler(req, res) {
     }),
   });
   const rj = await rr.json().catch(() => ({}));
-  if (!rr.ok) { res.status(502).json({ ok: false, error: rj.message || ("Mail service said " + rr.status) }); return; }
-  res.status(200).json({ ok: true, id: rj.id || null, to: to });
+  if (!rr.ok) { res.status(502).json({ ok: false, error: rj.message || ("Mail service said " + rr.status), link: url }); return; }
+  res.status(200).json({ ok: true, id: rj.id || null, to: to, link: url });
 };
 
 module.exports.inviteText = inviteText;
