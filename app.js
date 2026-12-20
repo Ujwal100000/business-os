@@ -1118,16 +1118,30 @@ const stepGuideKey = (title) => {
 /* A step carries its own guide lines and picture once it is saved from the
    template screen. Without them the built in guide for that step is used. */
 const guideLinesOf = (t) => (Array.isArray(t && t.guide) ? t.guide.map((x) => String(x || "").trim()).filter(Boolean) : []);
+const MAX_STEP_PICS = 6;
+/* A step can show several pictures: built in ones by key, or uploaded ones by URL. */
+const stepPicsOf = (t) => {
+  if (t && Array.isArray(t.pictures)) return t.pictures.map((x) => String(x || "").trim()).filter((x) => x && x !== "none");
+  if (t && typeof t.picture === "string" && t.picture.trim()) {
+    const one = t.picture.trim();
+    return one === "none" ? [] : [one];
+  }
+  return null;
+};
+const picHtmlFor = (v) => {
+  if (/^https?:\/\//i.test(String(v || ""))) return `<img src="${esc(v)}" alt="How it should look" style="display:block;width:100%;max-width:560px;border:1px solid #e2e8f0;border-radius:10px" />`;
+  const g = guideForKey(v);
+  return g ? g.preview : "";
+};
 const guideForStep = (t) => {
   const own = guideLinesOf(t);
   const gk = stepGuideKey(t && t.title);
   const codeG = gk ? guideForKey(gk) : null;
   const steps = own.length ? own : (codeG ? codeG.steps.slice() : []);
-  const raw = t ? t.picture : null;
-  const picKey = (raw === null || raw === undefined || raw === "") ? (gk || "none") : String(raw);
-  const picG = picKey && picKey !== "none" && !/^https?:/i.test(picKey) ? guideForKey(picKey) : null;
-  const upHtml = /^https?:/i.test(picKey) ? `<img src="${esc(picKey)}" alt="How it should look" style="display:block;width:100%;max-width:560px;border:1px solid #e2e8f0;border-radius:10px" />` : "";
-  return { steps: steps, preview: upHtml || (picG ? picG.preview : ""), picture: picKey || "none" };
+  const listed = stepPicsOf(t);
+  const keys = (listed === null ? (gk ? [gk] : []) : listed).slice(0, MAX_STEP_PICS);
+  const previews = keys.map((k) => picHtmlFor(k)).filter(Boolean);
+  return { steps: steps, previews: previews, pictures: keys };
 };
 
 /* Web links and mail addresses inside step text become clickable. */
@@ -2013,12 +2027,13 @@ async function renderOnboarding(view, team) {
       const gk = stepGuideKey(x.title);
       const codeG = gk ? guideForKey(gk) : null;
       const own = Array.isArray(x.guide) ? guideLinesOf(x) : null;
+      const listed = stepPicsOf(x);
       return {
         side: x.side === "employee" ? "employee" : "admin",
         title: String(x.title || "").trim(),
         detail: String(x.detail || "").trim(),
         guide: own || (codeG ? codeG.steps.slice() : []),
-        picture: typeof x.picture === "string" && x.picture ? x.picture : (gk || "none"),
+        pictures: (listed === null ? (gk ? [gk] : []) : listed).slice(0, MAX_STEP_PICS),
       };
     }).filter((x) => x.title);
   };
@@ -2066,9 +2081,9 @@ async function renderOnboarding(view, team) {
                     <div class="mini" style="text-transform:uppercase;letter-spacing:.04em;font-weight:600;margin-bottom:8px">Do this</div>
                     <ol style="margin:0;padding-left:18px;display:grid;gap:7px;font-size:14px;line-height:1.5">${g.steps.map((x) => `<li>${linkify(x)}</li>`).join("")}</ol>
                   </div>
-                  ${gst.preview ? `<div>
-                    <div class="mini" style="text-transform:uppercase;letter-spacing:.04em;font-weight:600;margin-bottom:8px">How it should look</div>
-                    ${gst.preview}
+                  ${gst.previews.length ? `<div>
+                    <div class="mini" style="text-transform:uppercase;letter-spacing:.04em;font-weight:600;margin-bottom:8px">How it should look${gst.previews.length > 1 ? " (" + gst.previews.length + " pictures)" : ""}</div>
+                    <div style="display:grid;gap:14px">${gst.previews.join("")}</div>
                   </div>` : ""}
                 </div>
               </div>
@@ -2317,19 +2332,15 @@ async function renderOnboarding(view, team) {
     return { url: db.storage.from("onboarding-pictures").getPublicUrl(path).data.publicUrl };
   };
   const picImgHtml = (url) => `<img src="${esc(url)}" alt="How it should look" style="display:block;width:100%;max-width:560px;border:1px solid #e2e8f0;border-radius:10px" />`;
-  const tplPicOpts = (cur) => {
-    const val = cur === null || cur === undefined ? "" : String(cur);
-    const opts = [["", "Auto, match this step"], ["none", "No picture"]].concat(ONBOARD_GUIDE.map((g) => [g.key, g.label]));
-    const html = opts.map((o) => `<option value="${esc(o[0])}"${o[0] === val ? " selected" : ""}>${esc(o[1])}</option>`).join("");
-    return /^https?:/i.test(val) ? html + `<option value="${esc(val)}" selected>Uploaded picture</option>` : html;
-  };
-  const tplPicPrev = (cur) => {
-    const val = cur === null || cur === undefined ? "" : String(cur);
-    if (val === "none") return `<div class="mini">No picture on this step.</div>`;
-    if (!val) return `<div class="mini">The picture that matches this step is used.</div>`;
-    if (/^https?:/i.test(val)) return `<div style="margin-top:8px">${picImgHtml(val)}</div>`;
-    const g = guideForKey(val);
-    return g ? g.preview : "";
+  const picName = (v) => (/^https?:/i.test(String(v || "")) ? "Uploaded picture" : ((guideForKey(v) || {}).label || String(v || "")));
+  const tplPicOpts = () => `<option value="">Add a picture from the built in set...</option>` + ONBOARD_GUIDE.map((g) => `<option value="${esc(g.key)}">${esc(g.label)}</option>`).join("");
+  const tplPicsHtml = (list) => (list || []).length ? `<div style="display:grid;gap:6px">${list.map((v, n) => `<div style="display:flex;gap:10px;align-items:center;justify-content:space-between;border:1px solid #e2e8f0;border-radius:8px;padding:6px 10px;background:#fff">
+      <span style="font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${n + 1}. ${esc(picName(v))}</span>
+      <button class="link-btn" type="button" data-tplpicrm="${n}">Remove</button>
+    </div>`).join("")}</div>` : `<div class="mini">No picture on this step yet.</div>`;
+  const tplPicPrev = (list) => {
+    const html = (list || []).map((v) => picHtmlFor(v)).filter(Boolean);
+    return html.length ? `<div style="display:grid;gap:14px">${html.join("")}</div>` : "";
   };
   const guideRows = (lines) => Math.min(9, Math.max(3, (lines || 0) + 1));
   const tplRowHtml = (x, i) => {
@@ -2346,32 +2357,33 @@ async function renderOnboarding(view, team) {
             <span style="display:block;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" data-tplprevtitle>${esc(x.title || "Untitled step")}</span>
             <span class="mini" style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" data-tplprevdetail>${esc(x.detail || "No description")}</span>
           </span>
-          <span class="mini" data-tpltoglbl style="flex:none;white-space:nowrap">Open &#8250;</span>
+          <span class="mini" data-tpltoglbl style="flex:none;white-space:nowrap">${x.open ? "Close &#8250;" : "Open &#8250;"}</span>
         </button>
         <button class="link-btn" type="button" data-tplup style="flex:none" title="Move up">&#8593;</button>
         <button class="link-btn" type="button" data-tpldown style="flex:none" title="Move down">&#8595;</button>
         <button class="link-btn" type="button" data-tplrm style="flex:none">Remove</button>
       </div>
-      <div class="hide" data-tplbody style="padding:0 10px 12px">
+      <div class="${x.open ? "" : "hide"}" data-tplbody style="padding:0 10px 12px">
         <div style="display:grid;gap:6px">
           <input class="input" data-tpltitle value="${esc(x.title)}" placeholder="Step title" />
           <textarea class="input" data-tpldetail rows="2" placeholder="Description shown under the step">${esc(x.detail)}</textarea>
           <div class="mini" style="margin-top:2px">Do this list, one step per line. Empty uses the built in list for this step.</div>
           <textarea class="input" data-tplguide rows="${guideRows((x.guide || []).length)}" placeholder="One step per line">${esc((x.guide || []).join("\n"))}</textarea>
-          <div class="mini" style="margin-top:2px">How it should look</div>
-          <select class="input" data-tplpic>${tplPicOpts(x.picture)}</select>
+          <div class="mini" style="margin-top:4px">How it should look, up to ${MAX_STEP_PICS} pictures on this step</div>
+          <div data-tplpics>${tplPicsHtml(x.pictures)}</div>
+          <select class="input" data-tplpicadd>${tplPicOpts()}</select>
           <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:2px">
             <input type="file" data-tplpicfile accept="image/*" style="font-size:12px" />
             <span class="mini" data-tplpicmsg>Or upload your own picture: PNG or JPG, up to 10 MB. You can also paste an image here.</span>
           </div>
-          <div data-tplpicprev>${tplPicPrev(x.picture)}</div>
+          <div data-tplpicprev>${tplPicPrev(x.pictures)}</div>
         </div>
       </div>
     </div>`;
   };
   const tplFlowList = tplFlow();
   const tplHtml = `<div class="sec"><div class="card">
-        <div class="mini">One workflow: your admin steps and the new hire's employee steps in the order they happen. Admin steps are blue, employee steps are gold. Click the Admin or Employee tag to switch a step, use the arrows to move it, then save. Open a step to change its title, its description, the numbered Do this list (one step per line) and the picture beside it, picked from the built in set or uploaded from your device. Apply to everyone pushes all four to every existing list and adds any step a person is missing.</div>
+        <div class="mini">One workflow: your admin steps and the new hire's employee steps in the order they happen. Admin steps are blue, employee steps are gold. Click the Admin or Employee tag to switch a step, use the arrows to move it, then save. Open a step to change its title, its description, the numbered Do this list (one step per line) and the pictures beside it, up to 6 per step, picked from the built in set or uploaded from your device. Apply to everyone pushes all four to every existing list and adds any step a person is missing.</div>
         <div style="margin-top:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">
           <span class="mini" style="text-transform:uppercase;letter-spacing:.04em;font-weight:600;color:#16294A">Onboarding workflow</span>
           <span class="mini">${tplFlowList.length} steps · ${tplFlowList.filter((x) => x.side === "admin").length} admin · ${tplFlowList.filter((x) => x.side === "employee").length} employee</span>
@@ -2413,7 +2425,7 @@ async function renderOnboarding(view, team) {
     <div data-obtabpanel="forms" class="${obTab === "forms" ? "" : "hide"}">${taxSecHtml}</div>`;
 
   const seedFor = async (email) => {
-    const seed = tplFlow().map((s, i) => ({ workspace_id: state.workspace.id, email, side: s.side, title: s.title, detail: s.detail || null, guide: s.guide && s.guide.length ? s.guide : null, picture: s.picture || null, position: i }));
+    const seed = tplFlow().map((s, i) => ({ workspace_id: state.workspace.id, email, side: s.side, title: s.title, detail: s.detail || null, guide: s.guide && s.guide.length ? s.guide : null, pictures: (s.pictures || []).slice(0, MAX_STEP_PICS), position: i }));
     return await db.from("onboarding_tasks").insert(seed);
   };
 
@@ -2490,13 +2502,13 @@ async function renderOnboarding(view, team) {
   }));
 
   const splitLines = (v) => String(v || "").split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
-  let tplWork = tplFlow().map((x) => ({ side: x.side, title: x.title, detail: x.detail, guideText: (x.guide || []).join("\n"), picture: x.picture }));
+  let tplWork = tplFlow().map((x) => ({ side: x.side, title: x.title, detail: x.detail, guideText: (x.guide || []).join("\n"), pictures: (x.pictures || []).slice(), open: false }));
   const collectTpl = () => tplWork.map((x) => ({
     side: x.side === "employee" ? "employee" : "admin",
     title: String(x.title || "").trim(),
     detail: String(x.detail || "").trim(),
     guide: splitLines(x.guideText),
-    picture: (x.picture === "" || x.picture === undefined || x.picture === null) ? null : String(x.picture),
+    pictures: (x.pictures || []).slice(0, MAX_STEP_PICS),
   })).filter((x) => x.title);
   const renderTplRows = () => {
     const host = view.querySelector("[data-tplrows]");
@@ -2513,27 +2525,34 @@ async function renderOnboarding(view, team) {
       if (di) di.addEventListener("input", () => { tplWork[i].detail = di.value; if (pd) pd.textContent = di.value.trim().replace(/\s+/g, " ") || "No description"; });
       const gi = row.querySelector("[data-tplguide]");
       if (gi) gi.addEventListener("input", () => { tplWork[i].guideText = gi.value; });
-      const pi = row.querySelector("[data-tplpic]");
-      const pv = row.querySelector("[data-tplpicprev]");
       const pm = row.querySelector("[data-tplpicmsg]");
-      const setPic = (val) => {
-        tplWork[i].picture = val;
-        if (pi) {
-          if (val && !Array.prototype.some.call(pi.options, (o) => o.value === val)) pi.add(new Option("Uploaded picture", val), 1);
-          pi.value = val;
-        }
-        if (pv) pv.innerHTML = tplPicPrev(val);
-      };
-      if (pi) pi.addEventListener("change", () => { setPic(pi.value); });
+      if (!Array.isArray(tplWork[i].pictures)) tplWork[i].pictures = [];
+      const pics = tplWork[i].pictures;
+      const redraw = () => { tplWork[i].open = true; renderTplRows(); };
+      row.querySelectorAll("[data-tplpicrm]").forEach((b) => b.addEventListener("click", () => {
+        pics.splice(Number(b.dataset.tplpicrm), 1);
+        redraw();
+      }));
+      const addSel = row.querySelector("[data-tplpicadd]");
+      if (addSel) addSel.addEventListener("change", () => {
+        const v = addSel.value;
+        addSel.value = "";
+        if (!v) return;
+        if (pics.length >= MAX_STEP_PICS) { if (pm) pm.textContent = "A step holds up to " + MAX_STEP_PICS + " pictures."; return; }
+        if (pics.indexOf(v) < 0) pics.push(v);
+        redraw();
+      });
       const sendPic = async (file) => {
         if (!file) return;
         if (!/^image\//i.test(file.type || "")) { if (pm) pm.textContent = "Pick an image file."; return; }
         if (file.size > 10 * 1024 * 1024) { if (pm) pm.textContent = "That picture is over 10 MB."; return; }
+        if (pics.length >= MAX_STEP_PICS) { if (pm) pm.textContent = "A step holds up to " + MAX_STEP_PICS + " pictures."; return; }
         if (pm) pm.textContent = "Uploading...";
         const out = await uploadStepPic(file);
         if (out.error) { if (pm) pm.textContent = "Upload failed: " + out.error; return; }
-        if (pm) pm.textContent = "Uploaded. Save as template or Apply to everyone to keep it.";
-        setPic(out.url);
+        pics.push(out.url);
+        redraw();
+        toast("Picture added. Save as template or Apply to everyone to keep it.");
       };
       const fi = row.querySelector("[data-tplpicfile]");
       if (fi) fi.addEventListener("change", () => { sendPic(fi.files && fi.files[0]); fi.value = ""; });
@@ -2549,6 +2568,7 @@ async function renderOnboarding(view, team) {
       const tog = row.querySelector("[data-tpltog]");
       if (tog && body) tog.addEventListener("click", () => {
         const opening = body.classList.contains("hide");
+        tplWork[i].open = opening;
         body.classList.toggle("hide", !opening);
         if (lbl) lbl.innerHTML = opening ? "Close &#8250;" : "Open &#8250;";
       });
@@ -2564,7 +2584,7 @@ async function renderOnboarding(view, team) {
   };
   renderTplRows();
   view.querySelectorAll("[data-tpladd]").forEach((b) => b.addEventListener("click", () => {
-    tplWork.push({ side: "admin", title: "", detail: "", guideText: "", picture: "none" });
+    tplWork.push({ side: "admin", title: "", detail: "", guideText: "", pictures: [], open: true });
     renderTplRows();
     const rows = view.querySelectorAll("[data-tplrows] [data-tplrow]");
     const last = rows[rows.length - 1];
@@ -2583,8 +2603,8 @@ async function renderOnboarding(view, team) {
   const saveTpl = async (flowIn) => await db.from("onboarding_template").upsert({
     workspace_id: state.workspace.id,
     flow: flowIn,
-    admin_steps: flowIn.filter((x) => x.side === "admin").map((x) => ({ title: x.title, detail: x.detail, guide: x.guide, picture: x.picture })),
-    employee_steps: flowIn.filter((x) => x.side === "employee").map((x) => ({ title: x.title, detail: x.detail, guide: x.guide, picture: x.picture })),
+    admin_steps: flowIn.filter((x) => x.side === "admin").map((x) => ({ title: x.title, detail: x.detail, guide: x.guide, pictures: x.pictures })),
+    employee_steps: flowIn.filter((x) => x.side === "employee").map((x) => ({ title: x.title, detail: x.detail, guide: x.guide, pictures: x.pictures })),
     updated_by: state.user.email || null, updated_at: new Date().toISOString(),
   });
   if (tplSaveBtn) tplSaveBtn.addEventListener("click", async () => {
@@ -2618,14 +2638,16 @@ async function renderOnboarding(view, team) {
           used[m.id] = 1;
           const det = st.detail || null;
           const gd = st.guide && st.guide.length ? st.guide : null;
-          const pc = st.picture || null;
+          const pc = (st.pictures || []).slice(0, MAX_STEP_PICS);
           const guideSame = JSON.stringify(m.guide || null) === JSON.stringify(gd);
-          if (m.title !== st.title || (m.detail || null) !== det || !guideSame || (m.picture || null) !== pc || Number(m.position || 0) !== pos) {
-            await db.from("onboarding_tasks").update({ title: st.title, detail: det, guide: gd, picture: pc, position: pos, updated_at: new Date().toISOString() }).eq("id", m.id);
+          const mine = Array.isArray(m.pictures) ? m.pictures : (stepPicsOf(m) || []);
+          const picsSame = JSON.stringify(mine) === JSON.stringify(pc);
+          if (m.title !== st.title || (m.detail || null) !== det || !guideSame || !picsSame || Number(m.position || 0) !== pos) {
+            await db.from("onboarding_tasks").update({ title: st.title, detail: det, guide: gd, pictures: pc, picture: null, position: pos, updated_at: new Date().toISOString() }).eq("id", m.id);
             changed++;
           }
         } else {
-          await db.from("onboarding_tasks").insert({ workspace_id: state.workspace.id, email: p.email, side: stSide, title: st.title, detail: st.detail || null, guide: st.guide && st.guide.length ? st.guide : null, picture: st.picture || null, position: pos });
+          await db.from("onboarding_tasks").insert({ workspace_id: state.workspace.id, email: p.email, side: stSide, title: st.title, detail: st.detail || null, guide: st.guide && st.guide.length ? st.guide : null, pictures: (st.pictures || []).slice(0, MAX_STEP_PICS), position: pos });
           added++;
         }
         pos++;
