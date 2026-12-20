@@ -3415,26 +3415,30 @@ async function renderView() {
       let shown = list.filter(hit);
       const repTabsHtml = ownScope ? `<div class="mini" style="margin-bottom:10px">These are the leads assigned to you.</div>`
         : `<div class="tabs" style="margin-bottom:6px">${repChoices.map((r) => `<button class="tab${r.email === repNow ? " on" : ""}" data-rep="${esc(r.email)}">${esc(r.name)} ${n0(repCount(r.email))}</button>`).join("")}</div>`;
-      /* The people picker is multi select: tap as many as needed. One person
-         takes everything shown, several share it in turn so counts stay even. */
+      /* Multi select people picker: tick as many people as needed. One tick
+         gives everything to that person, several share it in turn. */
       const asgAll = assignPeople(mine);
       const nameSeen = {};
       asgAll.forEach((r) => { nameSeen[r.name] = (nameSeen[r.name] || 0) + 1; });
       const asgLabel = (r) => (nameSeen[r.name] > 1 ? r.name + " (" + r.email.split("@")[0] + ")" : r.name);
       const picked = (state.asgPick || []).filter((e) => asgAll.some((r) => r.email === e));
       state.asgPick = picked;
-      const pickHint = picked.length === 0 ? "Pick one or more people above."
-        : picked.length === 1 ? "All of them go to " + repName(picked[0]) + "."
-        : "Shared in turn between " + picked.map((e) => repName(e)).join(", ") + ", oldest leads first, so each person gets the same count.";
       const assignCard = ownScope ? "" : `<div class="card" style="margin-bottom:12px">
-        <div class="mini">Assign the leads listed below to</div>
-        <div class="tabs" style="margin-top:8px;margin-bottom:0">${asgAll.map((r) => `<button class="tab${picked.indexOf(r.email) >= 0 ? " on" : ""}" type="button" data-asgpick="${esc(r.email)}">${esc(asgLabel(r))}</button>`).join("")}</div>
+        <div class="mini">Assign the leads listed below to (tick as many people as you need)</div>
+        <div style="display:flex;gap:18px;flex-wrap:wrap;margin-top:8px">${asgAll.map((r) => `<label style="display:flex;align-items:center;gap:7px;font-size:14px;cursor:pointer;white-space:nowrap"><input type="checkbox" data-asgpick="${esc(r.email)}"${picked.indexOf(r.email) >= 0 ? " checked" : ""} style="width:16px;height:16px;margin:0">${esc(asgLabel(r))}</label>`).join("")}</div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px">
-          <button class="btn btn-primary" type="button" id="asgGo"${picked.length ? "" : " disabled"}>Assign the ${n0(shown.length)} shown</button>
-          <span class="mini">${esc(pickHint)}</span>
+          <button class="btn btn-primary" type="button" id="asgGo"${picked.length ? "" : " disabled"}>Assign the ${n0(shown.length)} shown${picked.length ? " to " + esc(picked.map((e) => repName(e)).join(" and ")) : ""}</button>
+          <span class="mini" id="asgHint">${esc(picked.length <= 1 ? "Tick one or more names above." : "Shared in turn between " + picked.map((e) => repName(e)).join(", ") + ", oldest leads first, so each person gets the same count.")}</span>
         </div>
-        <div class="mini" style="margin-top:8px">Tap the names to pick more than one. What gets assigned is the list in the tabs below: pick Everyone, Unassigned or one person, a stage, and the search box narrows it further. Each lead can also be moved on its own record.</div>
+        <div class="mini" style="margin-top:8px">Tick one name to give all of them to that person. Tick two or more to share them in turn. What gets assigned is the list in the tabs below: pick Everyone, Unassigned or one person, a stage, and the search box narrows it further. Each lead can also be moved on its own record.</div>
       </div>`;
+      function asgRefresh() {
+        const who = (state.asgPick || []).slice();
+        const gb = view.querySelector("#asgGo");
+        const hint = view.querySelector("#asgHint");
+        if (gb) { gb.disabled = !who.length; gb.textContent = "Assign the " + n0(shown.length) + " shown" + (who.length ? " to " + who.map((e) => repName(e)).join(" and ") : ""); }
+        if (hint) hint.textContent = who.length <= 1 ? "Tick one or more names above." : "Shared in turn between " + who.map((e) => repName(e)).join(", ") + ", oldest leads first, so each person gets the same count.";
+      }
       view.innerHTML = `<div class="grid g4">
         ${kpi("Contacts", n0(mine.length), ownScope ? "Assigned to you" : "Outbound and SEO leads for " + c.name)}
         ${kpi("Working stages", n0(stages.filter((s) => stageCounts[s]).length), "Stages with contacts")}
@@ -3469,18 +3473,13 @@ async function renderView() {
         const rows = list.filter((l) => !q2 || [l.name, l.company, l.contact_name, l.email].some((v) => String(v || "").toLowerCase().indexOf(q2) >= 0));
         listEl.innerHTML = rows.length ? rows.slice(0, 300).map((l) => leadRowHtml(l, l.id === state.leadId)).join("") : `<div class="mini" style="padding:12px 4px">${list.length ? "No match." : "Nothing in this stage."}</div>`;
         shown = rows;
-        const gb = view.querySelector("#asgGo");
-        if (gb && !gb.disabled) gb.textContent = "Assign the " + n0(rows.length) + " shown";
+        asgRefresh();
       });
       view.querySelectorAll(".tab[data-stage]").forEach((el) => el.addEventListener("click", () => { state.pipelineStage = el.dataset.stage; renderView(); }));
       view.querySelectorAll(".tab[data-rep]").forEach((el) => el.addEventListener("click", () => { state.pipelineRep = el.dataset.rep; state.pipelineStage = "All"; renderView(); }));
-      view.querySelectorAll("[data-asgpick]").forEach((b2) => b2.addEventListener("click", () => {
-        const em = b2.dataset.asgpick;
-        const cur = (state.asgPick || []).slice();
-        const at = cur.indexOf(em);
-        if (at >= 0) cur.splice(at, 1); else cur.push(em);
-        state.asgPick = cur;
-        renderView();
+      view.querySelectorAll("input[data-asgpick]").forEach((cb) => cb.addEventListener("change", () => {
+        state.asgPick = Array.from(view.querySelectorAll("input[data-asgpick]:checked")).map((x) => x.dataset.asgpick);
+        asgRefresh();
       }));
       const goBtn = view.querySelector("#asgGo");
       if (goBtn) goBtn.addEventListener("click", async () => {
