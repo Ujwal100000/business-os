@@ -750,6 +750,13 @@ const ONBOARD_EMPLOYEE_STEPS = [
   { title: "Add your work mail to your phone", detail: "Turn on the work account in your phone mail app so replies reach you." },
   { title: "Download the contractor form and send it to clientsuccess@agiele.com", detail: "Pick the form for where you work:\n- In the United States: W-9, runbusinessos.vercel.app/assets/forms/fw9.pdf\n- Outside the United States: W-8BEN, runbusinessos.vercel.app/assets/forms/fw8ben.pdf\nFill it in, sign it, save it as a PDF and email it to clientsuccess@agiele.com. If a form card is waiting for you on this page, you can fill and sign it there instead." },
   { title: "Email clientsuccess@agiele.com from your work address", detail: "Open Gmail, click Compose and pick your work address in the From line. Send it to clientsuccess@agiele.com with the subject Set up done and your name. The signature card sits at the bottom of the mail. Open Sent to confirm the From line is your work address and the card is in the mail." },
+  { title: "Set up Calendly", detail: "Calendly is how clients book time with you. Set your hours, connect Google Calendar and add Google Meet to the event so every booking comes with a video room." },
+  { title: "Set up Google Meet for video calls", detail: "Client calls run on Google Meet. Check that your camera, microphone and screen share work before your first call." },
+  { title: "Set up Fathom for call notes", detail: "Fathom joins your calls, records them, writes the summary and lists the action points. Turn it on before your first client call." },
+  { title: "Install Signal for internal chat", detail: "Signal is the team chat. Install it, set a username and join the Agiele work group." },
+  { title: "Set up GetJuno", detail: "GetJuno is the AI workspace the team works in every day. Sign in with your work email so your work stays inside the Agiele workspace." },
+  { title: "Fill in your payroll details", detail: "Payroll needs your account type, legal name, SIN, date of birth, home address, phone, personal email and bank account.\n- Send it by mail to clientsuccess@agiele.com, never in chat\n- Add a photo of a void cheque or a bank letter\n- Check your first pay slip against these numbers" },
+  { title: "Schedule a meeting with Ujwal", detail: "Book a 30 minute call with Ujwal in your first week. He goes through what is clear, what is confusing and what you need to get started. Pick a slot at calendly.com/clientsuccess-agiele/30min" },
 ];
 
 /* One onboarding workflow: admin steps and employee steps mixed in the order
@@ -767,6 +774,13 @@ const ONBOARD_FLOW_ORDER = [
   ["admin", "Collect the tax form and Schedule C"],
   ["employee", "Download the contractor form and send it to clientsuccess@agiele.com"],
   ["employee", "Email clientsuccess@agiele.com from your work address"],
+  ["employee", "Set up Calendly"],
+  ["employee", "Set up Google Meet for video calls"],
+  ["employee", "Set up Fathom for call notes"],
+  ["employee", "Install Signal for internal chat"],
+  ["employee", "Set up GetJuno"],
+  ["employee", "Fill in your payroll details"],
+  ["employee", "Schedule a meeting with Ujwal"],
 ];
 const ONBOARD_FLOW = ONBOARD_FLOW_ORDER.map(([side, title]) => {
   const src = (side === "admin" ? ONBOARD_ADMIN_STEPS : ONBOARD_EMPLOYEE_STEPS).find((x) => x.title === title) || {};
@@ -920,6 +934,137 @@ const ONBOARD_GUIDE = [
     ],
     preview: `<div><img src="https://runbusinessos.vercel.app/assets/sig/gmail-compose-sent.png" alt="Gmail compose window sent from the work address with the signature card at the bottom" style="display:block;width:100%;max-width:520px;border:1px solid #e2e8f0;border-radius:10px" /><div class="mini" style="margin-top:8px">After you click Send: From your work address, the card at the bottom, Message sent.</div></div>`,
   },
+  {
+    key: "calendly",
+    label: "Set up Calendly",
+    steps: [
+      "Open calendly.com and sign up or sign in with your work email address.",
+      "Answer the setup questions. Time zone: the city you actually work from, not the head office.",
+      "Connect your Google Calendar when it asks, so meetings already on your calendar block the slot.",
+      "Create one event type named Intro call, 30 minutes, location Google Meet.",
+      "Set your weekly hours, minimum notice 4 hours, date range 30 days, and the questions you want answered before the call.",
+      "Copy your booking link and mail it to clientsuccess@agiele.com so it goes on your signature and the site.",
+      "Book a slot with yourself to check the confirmation mail and the Meet link arrive.",
+    ],
+    preview: `<div style="border:1px solid #e2e8f0;border-radius:12px;padding:16px;background:#fff;max-width:320px;font-size:13px">
+        <div style="font-weight:640;margin-bottom:4px">Intro call</div>
+        <div class="mini" style="margin-bottom:10px">30 min, Google Meet</div>
+        <div style="border:1px solid #dbe3ef;border-radius:8px;padding:8px 10px;margin-bottom:6px">Mon to Fri, 9:00 to 5:00</div>
+        <div style="border:1px solid #dbe3ef;border-radius:8px;padding:8px 10px;margin-bottom:6px">Google Calendar connected</div>
+        <div style="border:1px solid #dbe3ef;border-radius:8px;padding:8px 10px">calendly.com/your-name</div>
+      </div>`,
+  },
+  {
+    key: "meet",
+    label: "Set up Google Meet for video calls",
+    steps: [
+      "Open meet.google.com and sign in with your work email address.",
+      "Allow the browser to use your camera and microphone when it asks.",
+      "Start an instant meeting, check your camera and microphone, then try Share screen.",
+      "Open the settings cog in the call and turn on background blur if your room is busy.",
+      "Install the Google Meet app on your phone if you take calls away from the desk.",
+      "Paste the Meet link into your Calendly event type so every booking has a video room.",
+    ],
+    preview: `<div style="border:1px solid #e2e8f0;border-radius:12px;padding:16px;background:#0f1b2e;max-width:320px;font-size:13px;color:#fff">
+        <div style="font-weight:640;margin-bottom:10px">meet.google.com</div>
+        <div style="display:flex;gap:6px;margin-bottom:10px">
+          <div style="flex:1;height:70px;border-radius:8px;background:#1d2f4d"></div>
+          <div style="flex:1;height:70px;border-radius:8px;background:#1d2f4d"></div>
+        </div>
+        <div class="mini" style="color:#c7d4e8">Camera and microphone allowed. Share screen tested.</div>
+      </div>`,
+  },
+  {
+    key: "fathom",
+    label: "Set up Fathom for call notes",
+    steps: [
+      "Open fathom.video and sign in with your work email address.",
+      "Connect the same Google account you use for Google Meet and Google Calendar.",
+      "Install the Fathom desktop app or the browser extension, so it can see your calendar and join your calls.",
+      "In settings, turn automatic recording on for meetings with people outside Agiele only.",
+      "Record one short test call and read the summary, the action points and the transcript.",
+      "Say at the start of a client call that notes are recorded. If the client objects, stop the recording.",
+      "Send the summary to the client after the call, with the action points in your own words.",
+    ],
+    preview: `<div style="border:1px solid #e2e8f0;border-radius:12px;padding:16px;background:#fff;max-width:320px;font-size:13px">
+        <div style="font-weight:640;margin-bottom:10px">Call summary</div>
+        <div class="mini" style="margin-bottom:6px">Recorded with Fathom</div>
+        <div style="border:1px solid #dbe3ef;border-radius:8px;padding:8px 10px;margin-bottom:6px">Summary and key points</div>
+        <div style="border:1px solid #dbe3ef;border-radius:8px;padding:8px 10px;margin-bottom:6px">Action items with owners</div>
+        <div style="border:1px solid #dbe3ef;border-radius:8px;padding:8px 10px">Full transcript</div>
+      </div>`,
+  },
+  {
+    key: "signal",
+    label: "Install Signal for internal chat",
+    steps: [
+      "Install Signal from signal.org or your phone app store. The team does not use any other chat app.",
+      "Register with your own phone number, then set a username in settings so clients never see the number.",
+      "Ask Ujwal for the Agiele work group invite link and join the group.",
+      "Turn on the group notifications you want, and check the group name is the Agiele one before you post.",
+      "Keep client details and money matters out of chat. Mail clientsuccess@agiele.com instead.",
+    ],
+    preview: `<div style="border:1px solid #e2e8f0;border-radius:12px;padding:16px;background:#fff;max-width:320px;font-size:13px">
+        <div style="font-weight:640;margin-bottom:10px">Agiele work group</div>
+        <div style="border:1px solid #dbe3ef;border-radius:8px;padding:8px 10px;margin-bottom:6px;background:#f8fafc">Call moved to 3:00</div>
+        <div style="border:1px solid #dbe3ef;border-radius:8px;padding:8px 10px;background:#eef6ff;margin-left:22px">Noted, I will be there</div>
+      </div>`,
+  },
+  {
+    key: "juno",
+    label: "Set up GetJuno",
+    steps: [
+      "Open app.getjuno.com in a browser and sign in with your work email address.",
+      "Check the workspace name shows Agiele. If it does not, ask Ujwal for the invite and sign in again.",
+      "On your phone, open app.getjuno.com and choose Add to Home Screen so the app sits with the rest.",
+      "Turn on notifications, so scheduled work and replies reach you.",
+      "Ask it one real question from your own work, such as summarising a client mail, and read the answer before you send anything.",
+      "Never paste client bank details, SIN numbers or passwords into a chat.",
+    ],
+    preview: `<div style="border:1px solid #e2e8f0;border-radius:12px;padding:16px;background:#fff;max-width:320px;font-size:13px">
+        <div style="font-weight:640;margin-bottom:10px">Workspace</div>
+        <div style="border:1px solid #dbe3ef;border-radius:8px;padding:8px 10px;margin-bottom:6px">Agiele Finance, member</div>
+        <div class="mini">Signed in as your work address</div>
+      </div>`,
+  },
+  {
+    key: "payroll",
+    label: "Fill in your payroll details",
+    steps: [
+      "Account type: employee if you are on payroll, contractor if you invoice the company.",
+      "Legal first name and last name, exactly as printed on your SIN or passport.",
+      "SIN number, 9 digits. If you work from the United States, use your SSN or ITIN instead.",
+      "Date of birth, day, month and year.",
+      "Full home address: unit, street, city, province or state, postal or ZIP code.",
+      "Phone number and the personal email where pay notices should reach you.",
+      "Bank details: bank name, transit and institution number, account number. Add a photo of a void cheque or a bank letter.",
+      "Mail it all to clientsuccess@agiele.com with the subject Payroll details and your full name. Never post it in chat.",
+      "Check your first pay slip against these numbers and tell payroll straight away if something is wrong.",
+    ],
+    preview: `<div style="border:1px solid #e2e8f0;border-radius:12px;padding:16px;background:#fff;max-width:320px;font-size:13px">
+        <div style="font-weight:640;margin-bottom:10px">Payroll details</div>
+        ${["Account type", "Legal name", "SIN", "Date of birth", "Home address", "Bank account"].map((f) => `<div style="margin-bottom:8px"><div class="mini">${f}</div><div style="border:1px solid #dbe3ef;border-radius:8px;padding:6px 10px;color:#94a3b8">your details</div></div>`).join("")}
+        <div class="mini">Plus one photo of a void cheque.</div>
+      </div>`,
+  },
+  {
+    key: "ujwal",
+    label: "Schedule a meeting with Ujwal",
+    steps: [
+      "Open calendly.com/clientsuccess-agiele/30min and pick a 30 minute slot in your first week.",
+      "Use your work email address when you book, so the invite lands on your work calendar.",
+      "Write one line on what you want to cover: what is clear, what is confusing, what you need to start.",
+      "Add it to your calendar and accept the invite.",
+      "Before the call, jot down three things that work well and three that do not.",
+      "After the call, mail your notes to clientsuccess@agiele.com so the next new hire gets a better checklist.",
+    ],
+    preview: `<div style="border:1px solid #e2e8f0;border-radius:12px;padding:16px;background:#fff;max-width:320px;font-size:13px">
+        <div style="font-weight:640;margin-bottom:4px">First week feedback</div>
+        <div class="mini" style="margin-bottom:10px">30 min with Ujwal</div>
+        <div style="border:1px solid #dbe3ef;border-radius:8px;padding:8px 10px;margin-bottom:6px">What is clear and what is not</div>
+        <div style="border:1px solid #dbe3ef;border-radius:8px;padding:8px 10px">What you need to start</div>
+      </div>`,
+  },
 ];
 
 /* Step text may run over several lines. A line that starts with a dash becomes a bullet. */
@@ -950,6 +1095,13 @@ const ONBOARD_GUIDE_FOR_STEP = [
   { title: "Send your headshot", key: "headshot" },
   { title: "Send your payment details", key: "payment" },
   { title: "Email clientsuccess@agiele.com from your work address", key: "firstmail" },
+  { title: "Set up Calendly", key: "calendly" },
+  { title: "Set up Google Meet for video calls", key: "meet" },
+  { title: "Set up Fathom for call notes", key: "fathom" },
+  { title: "Install Signal for internal chat", key: "signal" },
+  { title: "Set up GetJuno", key: "juno" },
+  { title: "Fill in your payroll details", key: "payroll" },
+  { title: "Schedule a meeting with Ujwal", key: "ujwal" },
 ];
 const guideForKey = (key) => ONBOARD_GUIDE.find((g) => g.key === key) || null;
 const stepGuideKey = (title) => {
@@ -1884,7 +2036,7 @@ async function renderOnboarding(view, team) {
                   </div>
                   <div>
                     <div class="mini" style="text-transform:uppercase;letter-spacing:.04em;font-weight:600;margin-bottom:8px">How it should look</div>
-                    ${g.preview}
+                    ${g.preview || ""}
                   </div>
                 </div>
               </div>
