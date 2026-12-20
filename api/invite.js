@@ -19,7 +19,7 @@ function inviteText(o) {
   if (o.access) lines.push("", o.access);
   lines.push("", "To get in:");
   if (o.url) {
-    lines.push("1. Open this link and choose your password", "   " + o.url, "2. Pick a password. You land in Business OS straight away", "3. Open Onboarding in the app for the steps to complete");
+    lines.push("1. Open this link and choose your password", "   " + o.url, "2. Pick a password of at least 8 characters. You land in Business OS straight away", "3. Open Onboarding in the app for the steps to complete");
     lines.push("", "The link is yours alone and works for the next 24 hours. If it has expired, press Forgot password? on the sign in page.");
   } else {
     lines.push("1. Open " + o.link + "/login and press Forgot password?", "2. Open the email that arrives and pick a password", "3. Open Onboarding in the app for the steps to complete");
@@ -46,10 +46,10 @@ function inviteHtml(o) {
         <p style="margin:18px 0 10px;${F}font-size:12px;font-weight:bold;letter-spacing:1.2px;color:#8A5A12;">TO GET IN</p>
         <table cellpadding="0" cellspacing="0" border="0" role="presentation" style="border-collapse:collapse;">
           ${o.url
-            ? step(1, "Press <strong style=\"color:#16294A;\">Choose your password</strong> above and pick a password")
+            ? step(1, "Press <strong style=\"color:#16294A;\">Choose your password</strong> above")
             : step(1, `Open <a href="${esc(o.link)}/login" style="color:#16294A;font-weight:bold;">${esc(o.link)}/login</a> and press Forgot password?`)}
           ${o.url
-            ? step(2, "You land in Business OS straight away with your own email address")
+            ? step(2, "Pick a password of 8 characters or more. You land in Business OS straight away with your own email address")
             : step(2, "Open the email that arrives, pick a password, and you land in Business OS")}
           ${step(3, "Open Onboarding in the app for the steps to complete")}
         </table>
