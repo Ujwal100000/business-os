@@ -2392,6 +2392,7 @@ async function renderOnboarding(view, team) {
           <div class="mini" style="margin-top:2px">Do this list, one step per line. If it is empty the built in list is shown here and to the person. To hide the list, untick the box below.</div>
           <textarea class="input" data-tplguide rows="${guideRows((x.guide || []).length)}" placeholder="One step per line">${esc((x.guide || []).join("\n"))}</textarea>
           <label style="display:flex;gap:8px;align-items:center;font-size:13px;cursor:pointer"><input type="checkbox" data-tplguideshow ${x.guideHidden ? "" : "checked"} style="width:15px;height:15px;flex:none" /> Show this Do this list on the person's step</label>
+          ${(x.guide || []).length ? "" : `<button class="link-btn" type="button" data-tplguidefill style="justify-self:start">Fill this box with the built in list for this step</button>`}
           <div class="mini" style="margin-top:4px">How it should look, up to ${MAX_STEP_PICS} pictures on this step</div>
           <div data-tplpics>${tplPicsHtml(x.pictures)}</div>
           <select class="input" data-tplpicadd>${tplPicOpts()}</select>
@@ -2551,6 +2552,15 @@ async function renderOnboarding(view, team) {
       if (gi) gi.addEventListener("input", () => { tplWork[i].guideText = gi.value; });
       const gs = row.querySelector("[data-tplguideshow]");
       if (gs) gs.addEventListener("change", () => { tplWork[i].guideHidden = !gs.checked; });
+      const gf = row.querySelector("[data-tplguidefill]");
+      if (gf) gf.addEventListener("click", () => {
+        const gk2 = stepGuideKey(tplWork[i].title);
+        const g2 = gk2 ? guideForKey(gk2) : null;
+        if (!g2) { toast("This step has no built in list. Type your steps, one per line."); return; }
+        tplWork[i].guideText = g2.steps.join("\n");
+        tplWork[i].open = true;
+        renderTplRows();
+      });
       const pm = row.querySelector("[data-tplpicmsg]");
       if (!Array.isArray(tplWork[i].pictures)) tplWork[i].pictures = [];
       const pics = tplWork[i].pictures;
