@@ -122,7 +122,11 @@
         location.replace("app.html");
       }
     } catch (err) {
-      alertMsg(err.message || "Something went wrong. Try again.");
+      let msg = err.message || "Something went wrong. Try again.";
+      if (/already/i.test(msg)) {
+        msg = "That email already has an account. Sign in with your password, or press Forgot password? to set one.";
+      }
+      alertMsg(msg);
     } finally {
       $("submit").disabled = false;
       paint();
