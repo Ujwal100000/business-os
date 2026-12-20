@@ -2916,8 +2916,33 @@ const leadDay = (iso, short) => {
 };
 const leadToday = () => { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
 
+/* Who a lead belongs to. The row carries the work email of the person it is
+   assigned to; the name shown always comes from Team, so a rename follows. */
+const repName = (email) => {
+  const e = String(email || "").toLowerCase();
+  if (!e) return "";
+  const t = (state.team || []).find((x) => String(x.email || "").toLowerCase() === e);
+  if (t && t.name) return t.name;
+  return e.split("@")[0];
+};
+const assignPeople = (extra) => {
+  const seen = {}, out = [];
+  const add = (email) => { const e = String(email || "").toLowerCase(); if (!e || seen[e]) return; seen[e] = 1; out.push({ email: e, name: repName(e) }); };
+  (state.team || []).forEach((t) => { if (t.role !== "owner" && (t.status === "active" || t.status === "invited")) add(t.email); });
+  (extra || []).forEach((l) => add(l && l.assigned_to ? l.assigned_to : l));
+  return out.sort((a, b) => a.name.localeCompare(b.name));
+};
+const assignLeads = async (ids, email) => {
+  for (let i = 0; i < ids.length; i += 50) {
+    const { error } = await db.from("leads").update({ assigned_to: email || null }).in("id", ids.slice(i, i + 50));
+    if (error) return error.message;
+  }
+  return "";
+};
+const dropLeadCache = () => Object.keys(state.cache).forEach((k) => { if (k.indexOf("leads") === 0) delete state.cache[k]; });
+
 const leadRowHtml = (l, on) => `<button type="button" class="lead-row${on ? " on" : ""}" data-leadrow="${esc(l.id)}">
-    <span class="lead-row-main"><span class="lead-row-name">${esc(l.name)}</span><span class="mini ld-row-sub">${esc(l.company || "")}${l.contacted_on ? " · last " + esc(leadDay(l.contacted_on, true)) : ""}</span></span>
+    <span class="lead-row-main"><span class="lead-row-name">${esc(l.name)}</span><span class="mini ld-row-sub">${esc(l.company || "")}${l.assigned_to ? " · " + esc(repName(l.assigned_to)) : ""}${l.contacted_on ? " · last " + esc(leadDay(l.contacted_on, true)) : ""}</span></span>
     <span class="pill">${esc(l.stage || "")}</span>
   </button>`;
 
@@ -2928,7 +2953,7 @@ function leadDetailHtml(lead, notes, docs) {
   const cell = (label, inner, wide) => `<div class="ld-cell${wide ? " ld-wide" : ""}"><div class="ld-lab">${label}</div>${inner}</div>`;
   const day = (iso) => leadWhen(iso).split(",")[0];
   const noteRow = (n) => `<div class="ld-item">
-      <div class="mini">${esc(leadWhen(n.created_at))}${n.author ? " · " + esc(n.author) : ""}</div>
+      <div class="mini">${esc(leadWhen(n.created_at))}${n.author || n.author_name ? " · <strong>" + esc(n.author_name || repName(n.author)) + "</strong>" : ""}</div>
       <div class="ld-note">${linkify(n.body)}</div>
     </div>`;
   /* A document is either a link (https) or a file in the private lead-documents
@@ -2954,6 +2979,7 @@ function leadDetailHtml(lead, notes, docs) {
       ${lead.email ? `<a class="btn btn-ghost" href="mailto:${esc(lead.email)}">Email</a>` : ""}
     </div>
     <div class="ld-grid">
+      ${cell("Assigned to", state.leadScope === "own" ? `<div>You</div>` : `<select class="input" id="ldAssign" style="width:100%"><option value="">Unassigned</option>${assignPeople([lead.assigned_to]).map((r) => `<option value="${esc(r.email)}"${String(lead.assigned_to || "").toLowerCase() === r.email ? " selected" : ""}>${esc(r.name)}</option>`).join("")}</select>`)}
       ${cell("Contact", `<div>${esc(lead.contact_name || "not entered")}${lead.title ? `<div class="mini">${esc(lead.title)}</div>` : ""}</div>`)}
       ${cell("Email", lead.email ? `<a href="mailto:${esc(lead.email)}">${esc(lead.email)}</a>` : `<span class="mini">not entered</span>`)}
       ${cell("Phone", lead.phone ? `<a href="tel:${esc(lead.phone)}">${esc(lead.phone)}</a>` : `<span class="mini">not entered</span>`)}
@@ -3008,6 +3034,11 @@ async function loadLeadPanel(id) {
     return true;
   };
 
+  const asgEl = panel.querySelector("#ldAssign");
+  if (asgEl) asgEl.addEventListener("change", async (ev) => {
+    const who = ev.target.value || null;
+    if (await save({ assigned_to: who }, who ? "Assigned to " + repName(who) + "." : "Moved back to unassigned.")) renderView();
+  });
   panel.querySelector("#ldStage").addEventListener("change", async (ev) => {
     const le = document.getElementById("leadList");
     state.pipelineScroll = le ? le.scrollTop : 0;
@@ -3033,7 +3064,7 @@ async function loadLeadPanel(id) {
     const body = (panel.querySelector("#ldNote").value || "").trim();
     if (!body) { toast("Write the note first."); return; }
     ev.target.disabled = true;
-    const { error: e2 } = await db.from("lead_notes").insert({ workspace_id: state.workspace.id, lead_id: id, body, author: state.user.email || null });
+    const { error: e2 } = await db.from("lead_notes").insert({ workspace_id: state.workspace.id, lead_id: id, body, author: state.user.email || null, author_name: repName(state.user.email) || null });
     if (e2) { ev.target.disabled = false; toast(e2.message); return; }
     toast("Note added.");
     loadLeadPanel(id);
@@ -3131,6 +3162,7 @@ async function renderView() {
   const channels = await get("social_channels", { company_id: c.id });
   const socialPosts = await get("social_posts", { company_id: c.id });
   const team = await get("team_members", { workspace_id: state.workspace.id });
+  state.team = team;
   const conns = await get("connections", { company_id: c.id });
   /* Connections belong to a company. Anything shared by the whole group sits
      on the Universal company, so every page answers "what feeds this business". */
@@ -3345,11 +3377,32 @@ async function renderView() {
     }
 
     case "pipeline": {
+      const me = String(state.user.email || "").toLowerCase();
+      const myRow = (team || []).find((t) => String(t.email || "").toLowerCase() === me);
+      /* A sales seat marked to see only their own leads starts from their rows:
+         no other person's leads, counts or search results reach the page. */
+      const ownScope = !!(myRow && myRow.lead_scope === "own");
+      state.leadScope = ownScope ? "own" : "all";
+      const mine = ownScope ? pipeline.filter((l) => String(l.assigned_to || "").toLowerCase() === me) : pipeline;
+      const repNow = ownScope ? "all" : (state.pipelineRep || "all");
+      /* Tabs: Everyone, Unassigned, then one per sales seat. A seat counts as a
+         sales seat when it is set to own leads only, and any person who already
+         holds leads gets a tab too so nothing is hidden. */
+      const repSeats = (() => {
+        const seen = {}, out = [];
+        const add = (email) => { const e = String(email || "").toLowerCase(); if (!e || seen[e]) return; seen[e] = 1; out.push({ email: e, name: repName(e) }); };
+        (team || []).forEach((t) => { if (t.lead_scope === "own" && t.role !== "owner") add(t.email); });
+        mine.forEach((l) => add(l.assigned_to));
+        return out.sort((a, b) => a.name.localeCompare(b.name));
+      })();
+      const repChoices = [{ email: "all", name: "Everyone" }, { email: "none", name: "Unassigned" }].concat(repSeats);
+      const repCount = (key) => key === "all" ? mine.length : key === "none" ? mine.filter((l) => !l.assigned_to).length : mine.filter((l) => String(l.assigned_to || "").toLowerCase() === key).length;
+      const repPool = repNow === "all" ? mine : repNow === "none" ? mine.filter((l) => !l.assigned_to) : mine.filter((l) => String(l.assigned_to || "").toLowerCase() === repNow);
       const stageCounts = {};
-      pipeline.forEach((l) => { const s = l.stage || "Sourced"; stageCounts[s] = (stageCounts[s] || 0) + 1; });
+      repPool.forEach((l) => { const s = l.stage || "Sourced"; stageCounts[s] = (stageCounts[s] || 0) + 1; });
       const stages = LEAD_STAGES.concat(Object.keys(stageCounts).filter((s) => LEAD_STAGES.indexOf(s) < 0));
       const active = state.pipelineStage || "All";
-      const list = active === "All" ? pipeline : pipeline.filter((l) => (l.stage || "Sourced") === active);
+      const list = active === "All" ? repPool : repPool.filter((l) => (l.stage || "Sourced") === active);
       /* The sheet that feeds this pipeline, so the list and the board never
          drift apart. Hidden when no list is linked. */
       const src = c.prospect_url ? `<div class="card" style="margin-bottom:12px"><div class="mini">Source list</div><div style="margin-top:6px"><a href="${esc(c.prospect_url)}" target="_blank" rel="noopener">Open the prospect sheet</a></div>${c.prospect_note ? `<div class="mini" style="margin-top:6px">${esc(c.prospect_note)}</div>` : ""}</div>` : "";
@@ -3359,14 +3412,29 @@ async function renderView() {
       if (hp[0] === "pipeline" && hp[2]) state.leadId = hp[2];
       const qv = (state.leadQ || "").trim().toLowerCase();
       const hit = (l) => !qv || [l.name, l.company, l.contact_name, l.email].some((v) => String(v || "").toLowerCase().indexOf(qv) >= 0);
-      const shown = list.filter(hit);
+      let shown = list.filter(hit);
+      const repTabsHtml = ownScope ? `<div class="mini" style="margin-bottom:10px">These are the leads assigned to you.</div>`
+        : `<div class="tabs" style="margin-bottom:6px">${repChoices.map((r) => `<button class="tab${r.email === repNow ? " on" : ""}" data-rep="${esc(r.email)}">${esc(r.name)} ${n0(repCount(r.email))}</button>`).join("")}</div>`;
+      const repOpts = (id) => `<select class="input" id="${id}" style="max-width:190px"><option value="">Pick a person</option>${assignPeople(mine).map((r) => `<option value="${esc(r.email)}">${esc(r.name)}</option>`).join("")}</select>`;
+      const assignCard = ownScope ? "" : `<div class="card" style="margin-bottom:12px">
+        <div class="mini">Assign the leads listed below</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px">
+          ${repOpts("asgOne")}
+          <button class="btn" type="button" id="asgOneBtn">Assign the ${n0(shown.length)} shown to this person</button>
+          <span class="mini">or</span>
+          ${repOpts("asgA")}
+          ${repOpts("asgB")}
+          <button class="btn btn-primary" type="button" id="asgSplitBtn">Split the ${n0(shown.length)} shown evenly</button>
+        </div>
+        <div class="mini" style="margin-top:8px">What gets assigned is the list in the tabs below: pick Everyone, Unassigned or one person, a stage, and the search box narrows it further. A split puts the first half, oldest leads first, on the first person and the rest on the second. Each lead can also be moved on its own record.</div>
+      </div>`;
       view.innerHTML = `<div class="grid g4">
-        ${kpi("Contacts", n0(pipeline.length), "Outbound and SEO leads for " + c.name)}
+        ${kpi("Contacts", n0(mine.length), ownScope ? "Assigned to you" : "Outbound and SEO leads for " + c.name)}
         ${kpi("Working stages", n0(stages.filter((s) => stageCounts[s]).length), "Stages with contacts")}
-        ${kpi("With email", n0(pipeline.filter((l) => l.email).length), "")}
-        ${kpi("With phone", n0(pipeline.filter((l) => l.phone).length), "")}
+        ${kpi("Assigned", n0(mine.filter((l) => l.assigned_to).length), ownScope ? "Your leads" : "Held by a person")}
+        ${kpi("Unassigned", n0(mine.filter((l) => !l.assigned_to).length), ownScope ? "Ask your Manager for more" : "Waiting for a person")}
       </div>
-      ${src}<div class="sec"><div class="tabs">${["All"].concat(stages).map((s) => `<button class="tab${s === active ? " on" : ""}" data-stage="${esc(s)}">${esc(s)}${s === "All" ? " " + n0(pipeline.length) : " " + n0(stageCounts[s] || 0)}</button>`).join("")}</div>
+      ${src}${assignCard}<div class="sec">${repTabsHtml}<div class="tabs">${["All"].concat(stages).map((s) => `<button class="tab${s === active ? " on" : ""}" data-stage="${esc(s)}">${esc(s)}${s === "All" ? " " + n0(repPool.length) : " " + n0(stageCounts[s] || 0)}</button>`).join("")}</div>
         <div class="split">
           <div class="card split-list">
             <input class="input" id="leadSearch" placeholder="Search company or contact" value="${esc(state.leadQ || "")}" style="width:100%" />
@@ -3393,8 +3461,44 @@ async function renderView() {
         const q2 = searchEl.value.trim().toLowerCase();
         const rows = list.filter((l) => !q2 || [l.name, l.company, l.contact_name, l.email].some((v) => String(v || "").toLowerCase().indexOf(q2) >= 0));
         listEl.innerHTML = rows.length ? rows.slice(0, 300).map((l) => leadRowHtml(l, l.id === state.leadId)).join("") : `<div class="mini" style="padding:12px 4px">${list.length ? "No match." : "Nothing in this stage."}</div>`;
+        shown = rows;
+        const ob = view.querySelector("#asgOneBtn");
+        if (ob && !ob.disabled) ob.textContent = "Assign the " + n0(rows.length) + " shown to this person";
+        const sb = view.querySelector("#asgSplitBtn");
+        if (sb && !sb.disabled) sb.textContent = "Split the " + n0(rows.length) + " shown evenly";
       });
-      view.querySelectorAll(".tab").forEach((el) => el.addEventListener("click", () => { state.pipelineStage = el.dataset.stage; renderView(); }));
+      view.querySelectorAll(".tab[data-stage]").forEach((el) => el.addEventListener("click", () => { state.pipelineStage = el.dataset.stage; renderView(); }));
+      view.querySelectorAll(".tab[data-rep]").forEach((el) => el.addEventListener("click", () => { state.pipelineRep = el.dataset.rep; state.pipelineStage = "All"; renderView(); }));
+      const oneBtn = view.querySelector("#asgOneBtn");
+      if (oneBtn) oneBtn.addEventListener("click", async () => {
+        const who = (view.querySelector("#asgOne").value || "");
+        if (!who) { toast("Pick a person first."); return; }
+        if (!shown.length) { toast("No leads in this view."); return; }
+        const n = shown.length;
+        oneBtn.disabled = true; oneBtn.textContent = "Assigning...";
+        const err = await assignLeads(shown.map((l) => l.id), who);
+        if (err) { toast(err); oneBtn.disabled = false; oneBtn.textContent = "Assign the " + n0(n) + " shown to this person"; return; }
+        dropLeadCache();
+        toast(n0(n) + " leads assigned to " + repName(who) + ".");
+        renderView();
+      });
+      const splitBtn = view.querySelector("#asgSplitBtn");
+      if (splitBtn) splitBtn.addEventListener("click", async () => {
+        const a = (view.querySelector("#asgA").value || ""), b = (view.querySelector("#asgB").value || "");
+        if (!a || !b) { toast("Pick two people first."); return; }
+        if (a === b) { toast("Pick two different people."); return; }
+        const order = shown.slice().sort((x, y) => String(x.created_at || "").localeCompare(String(y.created_at || "")));
+        if (!order.length) { toast("No leads in this view."); return; }
+        const n = order.length;
+        const half = Math.ceil(n / 2);
+        splitBtn.disabled = true; splitBtn.textContent = "Splitting...";
+        const e1 = await assignLeads(order.slice(0, half).map((l) => l.id), a);
+        const e2 = e1 ? "" : await assignLeads(order.slice(half).map((l) => l.id), b);
+        if (e1 || e2) { toast(e1 || e2); splitBtn.disabled = false; splitBtn.textContent = "Split the " + n0(n) + " shown evenly"; return; }
+        dropLeadCache();
+        toast(n0(half) + " leads to " + repName(a) + ", " + n0(n - half) + " to " + repName(b) + ".");
+        renderView();
+      });
       if (state.leadId) loadLeadPanel(state.leadId);
       break;
     }
@@ -3632,7 +3736,8 @@ async function renderView() {
         const r = ruleFor(t.email);
         if (!canManage || t.role === "owner") return `<span>${esc(accLabel(r))}</span>`;
         const tag = accTag(t.email);
-        return `<button class="link-btn" data-acctoggle="${esc(tag)}" type="button">${esc(accLabel(r))} · change</button>
+        const scopeLine = `<div style="margin-top:6px"><button class="link-btn" data-leadscope="${esc(t.email)}" type="button">Leads: ${t.lead_scope === "own" ? "only their own" : "everyone"} · change</button></div>`;
+        return `<button class="link-btn" data-acctoggle="${esc(tag)}" type="button">${esc(accLabel(r))} · change</button>${scopeLine}
           <div class="accedit hide" data-accbox="${esc(tag)}" style="margin-top:10px">
             <div data-accedit data-accemail="${esc(t.email)}">${accTickHtml(r)}${accSaveRow(t.email)}</div>
           </div>`;
@@ -3660,7 +3765,18 @@ async function renderView() {
           </div>
           <div id="tmMsg" class="stat-sub" style="margin-top:10px">Adding someone here reserves their seat and emails their invite from clientsuccess@agiele.com. They sign up at the login page with that email and land in this plan straight away. If the mail cannot be sent, the note appears below to send by hand.</div>
         </div></div>` : ""}
-      <div class="sec"><div class="card"><div class="mini">Roles decide who can change settings and people, access rules decide what each person sees. Tick sections and companies when you add someone above, or click the access line on a row to change it later. The same ticks live under Access in the menu. Owners and admins always see everything. Access limits the app, not the database, so treat it as guarding the view rather than as a hard wall.</div></div></div>`;
+      <div class="sec"><div class="card"><div class="mini">Roles decide who can change settings and people, access rules decide what each person sees. Leads on a row set to "only their own" keep a sales seat to the prospect leads assigned to them, and hides everyone else's. Tick sections and companies when you add someone above, or click the access line on a row to change it later. The same ticks live under Access in the menu. Owners and admins always see everything. Access limits the app, not the database, so treat it as guarding the view rather than as a hard wall.</div></div></div>`;
+      view.querySelectorAll("[data-leadscope]").forEach((b) => b.addEventListener("click", async () => {
+        const em = String(b.dataset.leadscope || "").toLowerCase();
+        const row = (team || []).find((t) => String(t.email || "").toLowerCase() === em);
+        const next = row && row.lead_scope === "own" ? "all" : "own";
+        b.disabled = true;
+        const { error } = await db.from("team_members").update({ lead_scope: next }).eq("workspace_id", state.workspace.id).ilike("email", em);
+        if (error) { b.disabled = false; toast(error.message); return; }
+        Object.keys(state.cache).forEach((k) => { if (k.indexOf("team_members") === 0) delete state.cache[k]; });
+        toast(next === "own" ? "This seat now sees only their own leads." : "This seat now sees every lead.");
+        renderView();
+      }));
       view.querySelectorAll("[data-acctoggle]").forEach((b) => b.addEventListener("click", () => {
         const box = view.querySelector('[data-accbox="' + b.dataset.acctoggle + '"]');
         if (box) box.classList.toggle("hide");
