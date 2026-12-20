@@ -2671,10 +2671,13 @@ async function renderOnboarding(view, team) {
     if (tplMsgEl) tplMsgEl.textContent = "Applying to everyone...";
     const saved = await saveTpl(flowIn);
     if (saved.error) { tplApplyBtn.disabled = false; if (tplMsgEl) tplMsgEl.textContent = saved.error.message; return; }
-    const targets = people.filter((p) => byEmail(p.email).length);
-    let added = 0, changed = 0;
-    for (const p of targets) {
-      const theirs = byEmail(p.email);
+    const seen = {};
+    people.forEach((p) => { const e = String(p.email || "").toLowerCase(); if (e) seen[e] = 1; });
+    tasks.forEach((t) => { const e = String(t.email || "").toLowerCase(); if (e) seen[e] = 1; });
+    const targets = Object.keys(seen);
+    let added = 0, changed = 0, removed = 0, failed = 0;
+    for (const email of targets) {
+      const theirs = byEmail(email);
       const used = {};
       let pos = 0;
       for (const st of flowIn) {
@@ -2691,25 +2694,25 @@ async function renderOnboarding(view, team) {
           const mine = Array.isArray(m.pictures) ? m.pictures : (stepPicsOf(m) || []);
           const picsSame = JSON.stringify(mine) === JSON.stringify(pc);
           if (m.title !== st.title || (m.detail || null) !== det || !guideSame || !hideSame || !picsSame || Number(m.position || 0) !== pos) {
-            await db.from("onboarding_tasks").update({ title: st.title, detail: det, guide: gd, guide_hidden: gh, pictures: pc, picture: null, position: pos, updated_at: new Date().toISOString() }).eq("id", m.id);
-            changed++;
+            const r = await db.from("onboarding_tasks").update({ title: st.title, detail: det, guide: gd, guide_hidden: gh, pictures: pc, picture: null, position: pos, updated_at: new Date().toISOString() }).eq("id", m.id);
+            if (r.error) failed++; else changed++;
           }
         } else {
-          await db.from("onboarding_tasks").insert({ workspace_id: state.workspace.id, email: p.email, side: stSide, title: st.title, detail: st.detail || null, guide: st.guide && st.guide.length ? st.guide : null, guide_hidden: !!st.guideHidden, pictures: (st.pictures || []).slice(0, MAX_STEP_PICS), position: pos });
-          added++;
+          const r = await db.from("onboarding_tasks").insert({ workspace_id: state.workspace.id, email, side: stSide, title: st.title, detail: st.detail || null, guide: st.guide && st.guide.length ? st.guide : null, guide_hidden: !!st.guideHidden, pictures: (st.pictures || []).slice(0, MAX_STEP_PICS), position: pos });
+          if (r.error) failed++; else added++;
         }
         pos++;
       }
       for (const t of theirs) {
-        if (!used[t.id]) {
-          await db.from("onboarding_tasks").update({ position: pos }).eq("id", t.id);
-          pos++;
-        }
+        if (used[t.id]) continue;
+        const r = await db.from("onboarding_tasks").delete().eq("id", t.id);
+        if (r.error) failed++; else removed++;
       }
     }
     tplApplyBtn.disabled = false;
     Object.keys(state.cache).forEach((k) => { if (k.indexOf("onboarding_tasks") === 0 || k.indexOf("onboarding_template") === 0) delete state.cache[k]; });
-    toast("Applied to " + targets.length + " people: " + added + " steps added, " + changed + " updated.");
+    toast("Applied to " + targets.length + " people: " + added + " added, " + changed + " updated, " + removed + " removed" + (failed ? ", " + failed + " failed" : "") + ". Everyone now matches the template.");
+    if (tplMsgEl) tplMsgEl.textContent = "Applied to " + targets.length + " people: " + added + " added, " + changed + " updated, " + removed + " removed" + (failed ? ", " + failed + " failed" : "") + ".";
     await renderView();
   });
 
