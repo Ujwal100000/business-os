@@ -2946,6 +2946,13 @@ const leadRowHtml = (l, on) => `<button type="button" class="lead-row${on ? " on
     <span class="pill">${esc(l.stage || "")}</span>
   </button>`;
 
+/* A pipeline row with a tick box beside it, so a few leads can be picked
+   out of the list and assigned on their own. */
+const pickRowHtml = (l, on, ticked) => `<div class="pick-row">
+    <label class="pick-box" title="Tick this lead"><input type="checkbox" data-leadpick="${esc(l.id)}"${ticked ? " checked" : ""} /></label>
+    <div class="pick-body">${leadRowHtml(l, on)}</div>
+  </div>`;
+
 function leadDetailHtml(lead, notes, docs) {
   const site = lead.website || lead.company || "";
   const stages = LEAD_STAGES.concat(lead.stage && LEAD_STAGES.indexOf(lead.stage) < 0 ? [lead.stage] : []);
@@ -3423,21 +3430,30 @@ async function renderView() {
       const asgLabel = (r) => (nameSeen[r.name] > 1 ? r.name + " (" + r.email.split("@")[0] + ")" : r.name);
       const picked = (state.asgPick || []).filter((e) => asgAll.some((r) => r.email === e));
       state.asgPick = picked;
+      /* Ticked leads: only the ones ticked on the list, and only while they are
+         still in view. With none ticked, the button covers everything shown. */
+      const selIds = () => shown.filter((l) => (state.leadSel || []).indexOf(l.id) >= 0).map((l) => l.id);
+      const selCount = shown.filter((l) => (state.leadSel || []).indexOf(l.id) >= 0).length;
       const assignCard = ownScope ? "" : `<div class="card" style="margin-bottom:12px">
         <div class="mini">Assign the leads listed below to (tick as many people as you need)</div>
         <div style="display:flex;gap:18px;flex-wrap:wrap;margin-top:8px">${asgAll.map((r) => `<label style="display:flex;align-items:center;gap:7px;font-size:14px;cursor:pointer;white-space:nowrap"><input type="checkbox" data-asgpick="${esc(r.email)}"${picked.indexOf(r.email) >= 0 ? " checked" : ""} style="width:16px;height:16px;margin:0">${esc(asgLabel(r))}</label>`).join("")}</div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px">
-          <button class="btn btn-primary" type="button" id="asgGo"${picked.length ? "" : " disabled"}>Assign the ${n0(shown.length)} shown${picked.length ? " to " + esc(picked.map((e) => repName(e)).join(" and ")) : ""}</button>
+          <button class="btn btn-primary" type="button" id="asgGo"${picked.length ? "" : " disabled"}>Assign the ${n0(selCount || shown.length)} ${selCount ? "ticked" : "shown"}${picked.length ? " to " + esc(picked.map((e) => repName(e)).join(" and ")) : ""}</button>
           <span class="mini" id="asgHint">${esc(picked.length <= 1 ? "Tick one or more names above." : "Shared in turn between " + picked.map((e) => repName(e)).join(", ") + ", oldest leads first, so each person gets the same count.")}</span>
+          <button class="btn" type="button" id="selAll">Tick all shown</button>
+          <button class="btn" type="button" id="selNone"${selCount ? "" : " disabled"}>Untick all</button>
         </div>
-        <div class="mini" style="margin-top:8px">Tick one name to give all of them to that person. Tick two or more to share them in turn. What gets assigned is the list in the tabs below: pick Everyone, Unassigned or one person, a stage, and the search box narrows it further. Each lead can also be moved on its own record.</div>
+        <div class="mini" style="margin-top:8px">Tick the box on the left of any lead to pick just those leads; with none ticked, everything shown in the list gets assigned. Pick one person to give them all to that person, or pick two or more to share them in turn. The tabs below choose the list, the search box narrows it, and each lead can also be moved on its own record.</div>
       </div>`;
       function asgRefresh() {
         const who = (state.asgPick || []).slice();
         const gb = view.querySelector("#asgGo");
         const hint = view.querySelector("#asgHint");
-        if (gb) { gb.disabled = !who.length; gb.textContent = "Assign the " + n0(shown.length) + " shown" + (who.length ? " to " + who.map((e) => repName(e)).join(" and ") : ""); }
+        const n = selCount || shown.length;
+        if (gb) { gb.disabled = !who.length || !n; gb.textContent = "Assign the " + n0(n) + " " + (selCount ? "ticked" : "shown") + (who.length ? " to " + who.map((e) => repName(e)).join(" and ") : ""); }
         if (hint) hint.textContent = who.length <= 1 ? "Tick one or more names above." : "Shared in turn between " + who.map((e) => repName(e)).join(", ") + ", oldest leads first, so each person gets the same count.";
+        const nb = view.querySelector("#selNone");
+        if (nb) nb.disabled = !selCount;
       }
       view.innerHTML = `<div class="grid g4">
         ${kpi("Contacts", n0(mine.length), ownScope ? "Assigned to you" : "Outbound and SEO leads for " + c.name)}
@@ -3449,7 +3465,7 @@ async function renderView() {
         <div class="split">
           <div class="card split-list">
             <input class="input" id="leadSearch" placeholder="Search company or contact" value="${esc(state.leadQ || "")}" style="width:100%" />
-            <div class="lead-list" id="leadList">${shown.length ? shown.slice(0, 300).map((l) => leadRowHtml(l, l.id === state.leadId)).join("") : `<div class="mini" style="padding:12px 4px">${list.length ? "No match." : "Nothing in this stage."}</div>`}</div>
+            <div class="lead-list" id="leadList">${shown.length ? shown.slice(0, 300).map((l) => ownScope ? leadRowHtml(l, l.id === state.leadId) : pickRowHtml(l, l.id === state.leadId, (state.leadSel || []).indexOf(l.id) >= 0)).join("") : `<div class="mini" style="padding:12px 4px">${list.length ? "No match." : "Nothing in this stage."}</div>`}</div>
             ${shown.length > 300 ? `<div class="mini" style="margin-top:8px">Showing the first 300 of ${n0(shown.length)}. Search narrows it.</div>` : ""}
           </div>
           <div class="card split-detail" id="leadPanel"><div class="empty">Pick a company on the left to open its full record: contact details, last contact date, notes and documents.</div></div>
@@ -3467,16 +3483,39 @@ async function renderView() {
         const b = e.target.closest ? e.target.closest("[data-leadrow]") : null;
         if (b) selectLead(b.dataset.leadrow);
       });
+      listEl.addEventListener("change", (e) => {
+        const c = e.target && e.target.closest ? e.target.closest("input[data-leadpick]") : null;
+        if (!c) return;
+        const id = c.dataset.leadpick;
+        const cur = (state.leadSel || []).slice();
+        const at = cur.indexOf(id);
+        if (c.checked && at < 0) cur.push(id);
+        if (!c.checked && at >= 0) cur.splice(at, 1);
+        state.leadSel = cur;
+        asgRefresh();
+      });
+      const selAllBtn = view.querySelector("#selAll");
+      if (selAllBtn) selAllBtn.addEventListener("click", () => {
+        state.leadSel = shown.map((l) => l.id);
+        listEl.querySelectorAll("input[data-leadpick]").forEach((c) => { c.checked = true; });
+        asgRefresh();
+      });
+      const selNoneBtn = view.querySelector("#selNone");
+      if (selNoneBtn) selNoneBtn.addEventListener("click", () => {
+        state.leadSel = [];
+        listEl.querySelectorAll("input[data-leadpick]").forEach((c) => { c.checked = false; });
+        asgRefresh();
+      });
       searchEl.addEventListener("input", () => {
         state.leadQ = searchEl.value;
         const q2 = searchEl.value.trim().toLowerCase();
         const rows = list.filter((l) => !q2 || [l.name, l.company, l.contact_name, l.email].some((v) => String(v || "").toLowerCase().indexOf(q2) >= 0));
-        listEl.innerHTML = rows.length ? rows.slice(0, 300).map((l) => leadRowHtml(l, l.id === state.leadId)).join("") : `<div class="mini" style="padding:12px 4px">${list.length ? "No match." : "Nothing in this stage."}</div>`;
+        listEl.innerHTML = rows.length ? rows.slice(0, 300).map((l) => ownScope ? leadRowHtml(l, l.id === state.leadId) : pickRowHtml(l, l.id === state.leadId, (state.leadSel || []).indexOf(l.id) >= 0)).join("") : `<div class="mini" style="padding:12px 4px">${list.length ? "No match." : "Nothing in this stage."}</div>`;
         shown = rows;
         asgRefresh();
       });
-      view.querySelectorAll(".tab[data-stage]").forEach((el) => el.addEventListener("click", () => { state.pipelineStage = el.dataset.stage; renderView(); }));
-      view.querySelectorAll(".tab[data-rep]").forEach((el) => el.addEventListener("click", () => { state.pipelineRep = el.dataset.rep; state.pipelineStage = "All"; renderView(); }));
+      view.querySelectorAll(".tab[data-stage]").forEach((el) => el.addEventListener("click", () => { state.pipelineStage = el.dataset.stage; state.leadSel = []; renderView(); }));
+      view.querySelectorAll(".tab[data-rep]").forEach((el) => el.addEventListener("click", () => { state.pipelineRep = el.dataset.rep; state.pipelineStage = "All"; state.leadSel = []; renderView(); }));
       view.querySelectorAll("input[data-asgpick]").forEach((cb) => cb.addEventListener("change", () => {
         state.asgPick = Array.from(view.querySelectorAll("input[data-asgpick]:checked")).map((x) => x.dataset.asgpick);
         asgRefresh();
@@ -3485,8 +3524,10 @@ async function renderView() {
       if (goBtn) goBtn.addEventListener("click", async () => {
         const who = (state.asgPick || []).slice();
         if (!who.length) { toast("Pick one or more people first."); return; }
-        if (!shown.length) { toast("No leads in this view."); return; }
-        const order = shown.slice().sort((x, y) => String(x.created_at || "").localeCompare(String(y.created_at || "")));
+        const ticked = selIds();
+        const pool = ticked.length ? shown.filter((l) => ticked.indexOf(l.id) >= 0) : shown;
+        if (!pool.length) { toast("No leads in this view."); return; }
+        const order = pool.slice().sort((x, y) => String(x.created_at || "").localeCompare(String(y.created_at || "")));
         const buckets = {};
         order.forEach((l, i) => { const k = who[i % who.length]; (buckets[k] = buckets[k] || []).push(l.id); });
         goBtn.disabled = true; goBtn.textContent = "Assigning...";
@@ -3494,6 +3535,7 @@ async function renderView() {
         for (const k of Object.keys(buckets)) { err = await assignLeads(buckets[k], k); if (err) break; }
         if (err) { toast(err); goBtn.disabled = false; goBtn.textContent = "Assign the " + n0(order.length) + " shown"; return; }
         dropLeadCache();
+        state.leadSel = [];
         toast(n0(order.length) + " leads assigned. " + Object.keys(buckets).map((k) => repName(k) + " " + buckets[k].length).join(", ") + ".");
         renderView();
       });
