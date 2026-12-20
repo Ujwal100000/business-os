@@ -1117,7 +1117,9 @@ const stepGuideKey = (title) => {
 };
 /* A step carries its own guide lines and picture once it is saved from the
    template screen. Without them the built in guide for that step is used. */
-const guideLinesOf = (t) => (Array.isArray(t && t.guide) ? t.guide.map((x) => String(x || "").trim()).filter(Boolean) : []);
+/* A line typed as "1. Open the page" or "- Open the page" still shows as one numbered step. */
+const guideClean = (v) => String(v || "").replace(/^\s*(?:\d+[\.\)\:]|[-*\u2022])\s+/, "").trim();
+const guideLinesOf = (t) => (Array.isArray(t && t.guide) ? t.guide.map(guideClean).filter(Boolean) : []);
 const MAX_STEP_PICS = 6;
 /* A step can show several pictures: built in ones by key, or uploaded ones by URL. */
 const stepPicsOf = (t) => {
@@ -2367,6 +2369,7 @@ async function renderOnboarding(view, team) {
   const guideRows = (lines) => Math.min(9, Math.max(3, (lines || 0) + 1));
   const tplRowHtml = (x, i) => {
     const side = x.side === "employee" ? "employee" : "admin";
+    const gl = (Array.isArray(x.guide) && x.guide.length) ? x.guide : (typeof x.guideText === "string" ? x.guideText.split(/\r?\n/).map((y) => y.trim()).filter(Boolean) : (Array.isArray(x.guide) ? x.guide : []));
     const bg = side === "admin" ? "#f3f7fc" : "#fbf7ee";
     const bd = side === "admin" ? "#c9d8ee" : "#ecd9b4";
     const ink = side === "admin" ? "#16294A" : "#8a5a12";
@@ -2390,9 +2393,9 @@ async function renderOnboarding(view, team) {
           <input class="input" data-tpltitle value="${esc(x.title)}" placeholder="Step title" />
           <textarea class="input" data-tpldetail rows="2" placeholder="Description shown under the step">${esc(x.detail)}</textarea>
           <div class="mini" style="margin-top:2px">Do this list, one step per line. If it is empty the built in list is shown here and to the person. To hide the list, untick the box below.</div>
-          <textarea class="input" data-tplguide rows="${guideRows((x.guide || []).length)}" placeholder="One step per line">${esc((x.guide || []).join("\n"))}</textarea>
+          <textarea class="input" data-tplguide rows="${guideRows(gl.length)}" placeholder="One step per line">${esc(gl.join("\n"))}</textarea>
           <label style="display:flex;gap:8px;align-items:center;font-size:13px;cursor:pointer"><input type="checkbox" data-tplguideshow ${x.guideHidden ? "" : "checked"} style="width:15px;height:15px;flex:none" /> Show this Do this list on the person's step</label>
-          ${(x.guide || []).length ? "" : `<button class="link-btn" type="button" data-tplguidefill style="justify-self:start">Fill this box with the built in list for this step</button>`}
+          ${gl.length ? "" : `<button class="link-btn" type="button" data-tplguidefill style="justify-self:start">Fill this box with the built in list for this step</button>`}
           <div class="mini" style="margin-top:4px">How it should look, up to ${MAX_STEP_PICS} pictures on this step</div>
           <div data-tplpics>${tplPicsHtml(x.pictures)}</div>
           <select class="input" data-tplpicadd>${tplPicOpts()}</select>
@@ -2525,7 +2528,7 @@ async function renderOnboarding(view, team) {
     await renderView();
   }));
 
-  const splitLines = (v) => String(v || "").split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
+  const splitLines = (v) => String(v || "").split(/\r?\n/).map(guideClean).filter(Boolean);
   let tplWork = tplFlow().map((x) => ({ side: x.side, title: x.title, detail: x.detail, guideText: (x.guide || []).join("\n"), guideHidden: !!x.guideHidden, pictures: (x.pictures || []).slice(), open: false }));
   const collectTpl = () => tplWork.map((x) => ({
     side: x.side === "employee" ? "employee" : "admin",
