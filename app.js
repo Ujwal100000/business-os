@@ -745,7 +745,7 @@ const ONBOARD_ADMIN_STEPS = [
 ];
 
 const ONBOARD_EMPLOYEE_STEPS = [
-  { title: "Log in to your work email", detail: "Your onboarding mail with the signed agreement is waiting in your work inbox. Open it, click Choose your password, set your password and sign in. Then send one test mail to clientsuccess@agiele.com to confirm your work address sends and receives." },
+  { title: "Log in to your work email", detail: "Your email for setting a password for your work email, with the signed agreement, is waiting in your personal email.\nOpen it, click Choose your password, set your password and sign in." },
   { title: "Add the standard email signature", detail: "Open the Email signature tab. Add your full name, work email, phone and a photo, click Save my details, then Copy signature. In Gmail open Settings, Accounts and Import, add your work address under Send mail as and paste the card into its signature box. The guide beside this step walks through the whole setup." },
   { title: "Add your work mail to your phone", detail: "Turn on the work account in your phone mail app so replies reach you." },
   { title: "Download the contractor form and send it to clientsuccess@agiele.com", detail: "Pick the form for where you work:\n- In the United States: W-9, runbusinessos.vercel.app/assets/forms/fw9.pdf\n- Outside the United States: W-8BEN, runbusinessos.vercel.app/assets/forms/fw8ben.pdf\nFill it in, sign it, save it as a PDF and email it to clientsuccess@agiele.com. If a form card is waiting for you on this page, you can fill and sign it there instead." },
@@ -832,7 +832,7 @@ const ONBOARD_GUIDE = [
     key: "email",
     label: "Log in to your work email",
     steps: [
-      "Open your work inbox. The onboarding mail and the signed agreement are waiting there.",
+      "Open your personal email. The mail for setting your work email password, with the signed agreement, is waiting there.",
       "Open the mail and click Choose your password.",
       "Set a password of at least 8 characters. Do not reuse a personal one.",
       "You land in Business OS. From now on sign in with your work address and that password.",
