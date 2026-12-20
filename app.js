@@ -748,15 +748,15 @@ const ONBOARD_EMPLOYEE_STEPS = [
   { title: "Log in to your work email", detail: "Your email for setting a password for your work email, with the signed agreement, is waiting in your personal email.\nOpen it, click Choose your password, set your password and sign in." },
   { title: "Add the standard email signature", detail: "Open the Email signature tab. Add your full name, work email, phone and a photo, click Save my details, then Copy signature. In Gmail open Settings, Accounts and Import, add your work address under Send mail as and paste the card into its signature box. The guide beside this step walks through the whole setup." },
   { title: "Add your work mail to your phone", detail: "Turn on the work account in your phone mail app so replies reach you." },
-  { title: "Download the contractor form and send it to clientsuccess@agiele.com", detail: "Pick the form for where you work:\n- In the United States: W-9, runbusinessos.vercel.app/assets/forms/fw9.pdf\n- Outside the United States: W-8BEN, runbusinessos.vercel.app/assets/forms/fw8ben.pdf\nFill it in, sign it, save it as a PDF and email it to clientsuccess@agiele.com. If a form card is waiting for you on this page, you can fill and sign it there instead." },
-  { title: "Email clientsuccess@agiele.com from your work address", detail: "Open Gmail, click Compose and pick your work address in the From line. Send it to clientsuccess@agiele.com with the subject Set up done and your name. The signature card sits at the bottom of the mail. Open Sent to confirm the From line is your work address and the card is in the mail." },
+  { title: "Download and sign the contractor form", detail: "Pick the form for where you work:\n- In the United States: W-9, runbusinessos.vercel.app/assets/forms/fw9.pdf\n- Outside the United States: W-8BEN, runbusinessos.vercel.app/assets/forms/fw8ben.pdf\nFill it in, sign it and save it as a PDF. Keep it ready, it goes in your one setup email at the end. If a form card is waiting for you on this page, you can fill and sign it there instead." },
   { title: "Set up Calendly", detail: "Calendly is how clients book time with you. Set your hours, connect Google Calendar and add Google Meet to the event so every booking comes with a video room." },
   { title: "Set up Google Meet for video calls", detail: "Client calls run on Google Meet. Check that your camera, microphone and screen share work before your first call." },
   { title: "Set up Fathom for call notes", detail: "Fathom joins your calls, records them, writes the summary and lists the action points. Turn it on before your first client call." },
   { title: "Install Signal for internal chat", detail: "Signal is the team chat. Install it, set a username and join the Agiele work group." },
   { title: "Set up GetJuno", detail: "GetJuno is the AI workspace the team works in every day. Sign in with your work email so your work stays inside the Agiele workspace." },
-  { title: "Fill in your payroll details", detail: "Payroll needs your account type, legal name, SIN, date of birth, home address, phone, personal email and bank account.\n- Send it by mail to clientsuccess@agiele.com, never in chat\n- Add a photo of a void cheque or a bank letter\n- Check your first pay slip against these numbers" },
+  { title: "Fill in your payroll details", detail: "Payroll needs your account type, legal name, SIN, date of birth, home address, phone, personal email and bank account.\n- Keep it ready for your one setup email at the end, never post it in chat\n- Add a photo of a void cheque or a bank letter\n- Check your first pay slip against these numbers" },
   { title: "Schedule a meeting with Ujwal", detail: "Book a 30 minute call with Ujwal in your first week. He goes through what is clear, what is confusing and what you need to get started. Pick a slot at calendly.com/clientsuccess-agiele/30min" },
+  { title: "Send your setup email with everything to clientsuccess@agiele.com", detail: "One email only, from your work address to clientsuccess@agiele.com, with everything the team needs together:\n- Subject: Set up done, your full name\n- Attach the signed contractor form as a PDF\n- Attach your payroll details and the void cheque photo\n- Put your Calendly link in the body\n- The signature card sits at the bottom of the mail" },
 ];
 
 /* One onboarding workflow: admin steps and employee steps mixed in the order
@@ -772,8 +772,7 @@ const ONBOARD_FLOW_ORDER = [
   ["employee", "Add your work mail to your phone"],
   ["admin", "Add them to the shared drive folders"],
   ["admin", "Collect the tax form and Schedule C"],
-  ["employee", "Download the contractor form and send it to clientsuccess@agiele.com"],
-  ["employee", "Email clientsuccess@agiele.com from your work address"],
+  ["employee", "Download and sign the contractor form"],
   ["employee", "Set up Calendly"],
   ["employee", "Set up Google Meet for video calls"],
   ["employee", "Set up Fathom for call notes"],
@@ -781,6 +780,7 @@ const ONBOARD_FLOW_ORDER = [
   ["employee", "Set up GetJuno"],
   ["employee", "Fill in your payroll details"],
   ["employee", "Schedule a meeting with Ujwal"],
+  ["employee", "Send your setup email with everything to clientsuccess@agiele.com"],
 ];
 const ONBOARD_FLOW = ONBOARD_FLOW_ORDER.map(([side, title]) => {
   const src = (side === "admin" ? ONBOARD_ADMIN_STEPS : ONBOARD_EMPLOYEE_STEPS).find((x) => x.title === title) || {};
@@ -836,7 +836,7 @@ const ONBOARD_GUIDE = [
       "Open the mail and click Choose your password.",
       "Set a password of at least 8 characters. Do not reuse a personal one.",
       "You land in Business OS. From now on sign in with your work address and that password.",
-      "Send one test mail to clientsuccess@agiele.com to confirm your work address sends and receives.",
+      "Send a test mail to yourself from your work address to confirm it sends and receives.",
     ],
     preview: `<div style="border:1px solid #e2e8f0;border-radius:12px;padding:16px;background:#fff;max-width:300px">
         <div style="font-weight:640;margin-bottom:10px">Sign in</div>
@@ -883,7 +883,7 @@ const ONBOARD_GUIDE = [
       "Gmail mails a code to your work inbox. Open mail.hostinger.com, copy the code, paste it in Gmail and click Verify. Hostinger webmail is for reference only.",
       "Back in Send mail as, click edit info beside the work address.",
       "Paste the card into the Signature box, then click Save Changes.",
-      "Write a mail and pick your work address in the From line. The card sits at the bottom of the message.",
+      "Write a mail to yourself, pick your work address in the From line and check the card sits at the bottom.",
     ],
     preview: `<div><img src="https://runbusinessos.vercel.app/assets/sig/gmail-signature-setup.png" alt="Gmail Accounts and Import, Send mail as with the work address, and the signature card in the Signature box" style="display:block;width:100%;max-width:520px;border:1px solid #e2e8f0;border-radius:10px" /><div class="mini" style="margin-top:8px">The finished view in Gmail: Send mail as shows your work address, and the card sits in its Signature box.</div></div>`,
   },
@@ -923,14 +923,17 @@ const ONBOARD_GUIDE = [
   },
   {
     key: "firstmail",
-    label: "Email clientsuccess@agiele.com from your work address",
+    label: "Send your setup email with everything",
     steps: [
       "Open Gmail and click Compose.",
       "Pick your work address in the From line at the top of the message.",
       "To clientsuccess@agiele.com. Subject: Set up done, your full name.",
-      "Write a line or two, then check the signature card sits at the bottom of the mail.",
+      "Write a short line: your role, your start date and your Calendly link.",
+      "Attach the signed contractor form as a PDF, and your payroll details together with the void cheque photo.",
+      "Check the signature card sits at the bottom of the mail.",
       "Click Send. Then open Sent and confirm the From line shows your work address and the card is in the mail.",
-      "If the mail waits in Drafts or Gmail asks for the sender again, finish the Verify step in the email signature guide first.",
+      "If Gmail asks for the sender again, finish the Verify step in the email signature guide first.",
+      "One email only. Do not send the form, the payroll details or the signature card in separate mails.",
     ],
     preview: `<div><img src="https://runbusinessos.vercel.app/assets/sig/gmail-compose-sent.png" alt="Gmail compose window sent from the work address with the signature card at the bottom" style="display:block;width:100%;max-width:520px;border:1px solid #e2e8f0;border-radius:10px" /><div class="mini" style="margin-top:8px">After you click Send: From your work address, the card at the bottom, Message sent.</div></div>`,
   },
@@ -943,7 +946,7 @@ const ONBOARD_GUIDE = [
       "Connect your Google Calendar when it asks, so meetings already on your calendar block the slot.",
       "Create one event type named Intro call, 30 minutes, location Google Meet.",
       "Set your weekly hours, minimum notice 4 hours, date range 30 days, and the questions you want answered before the call.",
-      "Copy your booking link and mail it to clientsuccess@agiele.com so it goes on your signature and the site.",
+      "Copy your booking link and keep it for your setup email at the end. It also goes on your signature and the site.",
       "Book a slot with yourself to check the confirmation mail and the Meet link arrive.",
     ],
     preview: `<div style="border:1px solid #e2e8f0;border-radius:12px;padding:16px;background:#fff;max-width:320px;font-size:13px">
@@ -1038,7 +1041,7 @@ const ONBOARD_GUIDE = [
       "Full home address: unit, street, city, province or state, postal or ZIP code.",
       "Phone number and the personal email where pay notices should reach you.",
       "Bank details: bank name, transit and institution number, account number. Add a photo of a void cheque or a bank letter.",
-      "Mail it all to clientsuccess@agiele.com with the subject Payroll details and your full name. Never post it in chat.",
+      "Keep it all ready in one file or note with the void cheque photo. It goes in your setup email at the end. Never post it in chat.",
       "Check your first pay slip against these numbers and tell payroll straight away if something is wrong.",
     ],
     preview: `<div style="border:1px solid #e2e8f0;border-radius:12px;padding:16px;background:#fff;max-width:320px;font-size:13px">
@@ -1056,7 +1059,7 @@ const ONBOARD_GUIDE = [
       "Write one line on what you want to cover: what is clear, what is confusing, what you need to start.",
       "Add it to your calendar and accept the invite.",
       "Before the call, jot down three things that work well and three that do not.",
-      "After the call, mail your notes to clientsuccess@agiele.com so the next new hire gets a better checklist.",
+      "After the call, send your notes to Ujwal directly. Your setup email is the only mail the clientsuccess inbox needs from you.",
     ],
     preview: `<div style="border:1px solid #e2e8f0;border-radius:12px;padding:16px;background:#fff;max-width:320px;font-size:13px">
         <div style="font-weight:640;margin-bottom:4px">First week feedback</div>
@@ -1094,7 +1097,7 @@ const ONBOARD_GUIDE_FOR_STEP = [
   { title: "Add the standard email signature", key: "signature" },
   { title: "Send your headshot", key: "headshot" },
   { title: "Send your payment details", key: "payment" },
-  { title: "Email clientsuccess@agiele.com from your work address", key: "firstmail" },
+  { title: "Send your setup email with everything to clientsuccess@agiele.com", key: "firstmail" },
   { title: "Set up Calendly", key: "calendly" },
   { title: "Set up Google Meet for video calls", key: "meet" },
   { title: "Set up Fathom for call notes", key: "fathom" },
