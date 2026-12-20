@@ -1125,8 +1125,9 @@ const guideForStep = (t) => {
   const steps = own.length ? own : (codeG ? codeG.steps.slice() : []);
   const raw = t ? t.picture : null;
   const picKey = (raw === null || raw === undefined || raw === "") ? (gk || "none") : String(raw);
-  const picG = picKey && picKey !== "none" ? guideForKey(picKey) : null;
-  return { steps: steps, preview: picG ? picG.preview : "", picture: picKey || "none" };
+  const picG = picKey && picKey !== "none" && !/^https?:/i.test(picKey) ? guideForKey(picKey) : null;
+  const upHtml = /^https?:/i.test(picKey) ? `<img src="${esc(picKey)}" alt="How it should look" style="display:block;width:100%;max-width:560px;border:1px solid #e2e8f0;border-radius:10px" />` : "";
+  return { steps: steps, preview: upHtml || (picG ? picG.preview : ""), picture: picKey || "none" };
 };
 
 /* Web links and mail addresses inside step text become clickable. */
@@ -2308,15 +2309,25 @@ async function renderOnboarding(view, team) {
     </div>`;
   /* Template tab: one ordered workflow list. The Admin / Employee tag on each
      step switches its side, the arrows move it, and the numbers follow. */
+  const uploadStepPic = async (file) => {
+    const ext = (String(file.name || "image").split(".").pop() || "png").toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 5) || "png";
+    const path = state.workspace.id + "/step-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8) + "." + ext;
+    const up = await db.storage.from("onboarding-pictures").upload(path, file, { contentType: file.type || "image/png" });
+    if (up.error) return { error: up.error.message };
+    return { url: db.storage.from("onboarding-pictures").getPublicUrl(path).data.publicUrl };
+  };
+  const picImgHtml = (url) => `<img src="${esc(url)}" alt="How it should look" style="display:block;width:100%;max-width:560px;border:1px solid #e2e8f0;border-radius:10px" />`;
   const tplPicOpts = (cur) => {
     const val = cur === null || cur === undefined ? "" : String(cur);
     const opts = [["", "Auto, match this step"], ["none", "No picture"]].concat(ONBOARD_GUIDE.map((g) => [g.key, g.label]));
-    return opts.map((o) => `<option value="${esc(o[0])}"${o[0] === val ? " selected" : ""}>${esc(o[1])}</option>`).join("");
+    const html = opts.map((o) => `<option value="${esc(o[0])}"${o[0] === val ? " selected" : ""}>${esc(o[1])}</option>`).join("");
+    return /^https?:/i.test(val) ? html + `<option value="${esc(val)}" selected>Uploaded picture</option>` : html;
   };
   const tplPicPrev = (cur) => {
     const val = cur === null || cur === undefined ? "" : String(cur);
     if (val === "none") return `<div class="mini">No picture on this step.</div>`;
     if (!val) return `<div class="mini">The picture that matches this step is used.</div>`;
+    if (/^https?:/i.test(val)) return `<div style="margin-top:8px">${picImgHtml(val)}</div>`;
     const g = guideForKey(val);
     return g ? g.preview : "";
   };
@@ -2349,6 +2360,10 @@ async function renderOnboarding(view, team) {
           <textarea class="input" data-tplguide rows="${guideRows((x.guide || []).length)}" placeholder="One step per line">${esc((x.guide || []).join("\n"))}</textarea>
           <div class="mini" style="margin-top:2px">How it should look</div>
           <select class="input" data-tplpic>${tplPicOpts(x.picture)}</select>
+          <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:2px">
+            <input type="file" data-tplpicfile accept="image/*" style="font-size:12px" />
+            <span class="mini" data-tplpicmsg>Or upload your own picture: PNG or JPG, up to 10 MB. You can also paste an image here.</span>
+          </div>
           <div data-tplpicprev>${tplPicPrev(x.picture)}</div>
         </div>
       </div>
@@ -2356,7 +2371,7 @@ async function renderOnboarding(view, team) {
   };
   const tplFlowList = tplFlow();
   const tplHtml = `<div class="sec"><div class="card">
-        <div class="mini">One workflow: your admin steps and the new hire's employee steps in the order they happen. Admin steps are blue, employee steps are gold. Click the Admin or Employee tag to switch a step, use the arrows to move it, then save. Open a step to change its title, its description, the numbered Do this list (one step per line) and the picture beside it. Apply to everyone pushes all four to every existing list and adds any step a person is missing.</div>
+        <div class="mini">One workflow: your admin steps and the new hire's employee steps in the order they happen. Admin steps are blue, employee steps are gold. Click the Admin or Employee tag to switch a step, use the arrows to move it, then save. Open a step to change its title, its description, the numbered Do this list (one step per line) and the picture beside it, picked from the built in set or uploaded from your device. Apply to everyone pushes all four to every existing list and adds any step a person is missing.</div>
         <div style="margin-top:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">
           <span class="mini" style="text-transform:uppercase;letter-spacing:.04em;font-weight:600;color:#16294A">Onboarding workflow</span>
           <span class="mini">${tplFlowList.length} steps · ${tplFlowList.filter((x) => x.side === "admin").length} admin · ${tplFlowList.filter((x) => x.side === "employee").length} employee</span>
@@ -2499,10 +2514,37 @@ async function renderOnboarding(view, team) {
       const gi = row.querySelector("[data-tplguide]");
       if (gi) gi.addEventListener("input", () => { tplWork[i].guideText = gi.value; });
       const pi = row.querySelector("[data-tplpic]");
-      if (pi) pi.addEventListener("change", () => {
-        tplWork[i].picture = pi.value;
-        const pv = row.querySelector("[data-tplpicprev]");
-        if (pv) pv.innerHTML = tplPicPrev(pi.value);
+      const pv = row.querySelector("[data-tplpicprev]");
+      const pm = row.querySelector("[data-tplpicmsg]");
+      const setPic = (val) => {
+        tplWork[i].picture = val;
+        if (pi) {
+          if (val && !Array.prototype.some.call(pi.options, (o) => o.value === val)) pi.add(new Option("Uploaded picture", val), 1);
+          pi.value = val;
+        }
+        if (pv) pv.innerHTML = tplPicPrev(val);
+      };
+      if (pi) pi.addEventListener("change", () => { setPic(pi.value); });
+      const sendPic = async (file) => {
+        if (!file) return;
+        if (!/^image\//i.test(file.type || "")) { if (pm) pm.textContent = "Pick an image file."; return; }
+        if (file.size > 10 * 1024 * 1024) { if (pm) pm.textContent = "That picture is over 10 MB."; return; }
+        if (pm) pm.textContent = "Uploading...";
+        const out = await uploadStepPic(file);
+        if (out.error) { if (pm) pm.textContent = "Upload failed: " + out.error; return; }
+        if (pm) pm.textContent = "Uploaded. Save as template or Apply to everyone to keep it.";
+        setPic(out.url);
+      };
+      const fi = row.querySelector("[data-tplpicfile]");
+      if (fi) fi.addEventListener("change", () => { sendPic(fi.files && fi.files[0]); fi.value = ""; });
+      row.addEventListener("paste", (e) => {
+        const items = Array.prototype.slice.call((e.clipboardData && e.clipboardData.items) || []);
+        const hit = items.find((x) => x.type && x.type.indexOf("image/") === 0);
+        if (!hit) return;
+        const f = hit.getAsFile();
+        if (!f) return;
+        e.preventDefault();
+        sendPic(f);
       });
       const tog = row.querySelector("[data-tpltog]");
       if (tog && body) tog.addEventListener("click", () => {
