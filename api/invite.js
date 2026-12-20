@@ -97,10 +97,9 @@ module.exports = async function handler(req, res) {
   const tm = await tr.json().catch(() => null);
   if (!Array.isArray(tm) || !tm.length) { res.status(403).json({ ok: false, error: "Add the person to the team first." }); return; }
 
-  /* 4. workspace name for the wording */
-  const wr = await sb("/rest/v1/workspaces?select=name&id=eq." + encodeURIComponent(workspaceId));
-  const ws = await wr.json().catch(() => null);
-  const workspace = (Array.isArray(ws) && ws[0] && clean(ws[0].name)) || "Agiele";
+  /* 4. the invite always speaks for the Agiele workspace, whatever the row is
+     called (Ujwal's call, 2026-12-19: the workspace row reads "Plan 99"). */
+  const workspace = "Agiele";
 
   const o = { to: to, name: name || clean((tm[0] || {}).name), workspace: workspace, access: access, link: origin };
 
