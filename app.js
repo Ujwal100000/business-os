@@ -777,6 +777,36 @@ const ONBOARD_FLOW = ONBOARD_FLOW_ORDER.map(([side, title]) => {
   return { side: side, title: title, detail: src.detail || "" };
 });
 
+/* Onboarding invite wording, the same text the mail endpoint sends. Used for
+   the manual fallback box when the automatic send fails. */
+function inviteNoteText(o) {
+  const lines = ["Hi " + (o.name || "there") + ",", "", "You are invited to the " + o.workspace + " workspace on Business OS."];
+  if (o.access) lines.push("", o.access);
+  lines.push("", "To get in:", "1. Open " + o.origin + "/login#signup", "2. Create an account with this same address, " + o.email + ", and pick a password", "3. Open Onboarding in the app for the steps to complete", "", "Welcome aboard.", "Agiele Finance", "https://finance.agiele.com");
+  return lines.join("\n");
+}
+
+/* Sends the invite through /api/invite, which checks the sign in and mails from
+   clientsuccess@agiele.com with Resend. Never throws; the caller shows the
+   fallback note when ok is false. */
+async function sendInviteMail(o) {
+  try {
+    const { data } = await db.auth.getSession();
+    const token = data && data.session ? data.session.access_token : "";
+    if (!token) return { ok: false, error: "Sign in again and retry." };
+    const r = await fetch("/api/invite", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ token: token, to: o.email, name: o.name || "", access: o.access || "", workspaceId: o.workspaceId, origin: location.origin }),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.ok) return { ok: false, error: j.error || ("Mail service said " + r.status) };
+    return { ok: true, id: j.id || null };
+  } catch (e) {
+    return { ok: false, error: String((e && e.message) || e) };
+  }
+}
+
 /* ---------------- onboarding guide ---------------- */
 /* Step by step instructions for a new hire, with a picture of the finished
    result beside each one. The picker keeps one topic on screen at a time. */
@@ -2121,7 +2151,7 @@ async function renderOnboarding(view, team) {
           <input class="input" id="obEmail" type="email" placeholder="name@agiele.com" style="max-width:240px" />
           <button class="btn btn-primary" id="obStart" type="button">Start onboarding</button>
         </div>
-        <div id="obMsg" class="stat-sub" style="margin-top:10px">Adds the person to Team as an invited member and seeds the onboarding workflow, admin and employee steps mixed in order. Their sections and companies are set under Access. Nothing is emailed from this screen, so send the note that appears here.</div>
+        <div id="obMsg" class="stat-sub" style="margin-top:10px">Adds the person to Team as an invited member, seeds the onboarding workflow, admin and employee steps mixed in order, and emails their invite from clientsuccess@agiele.com straight away. Their sections and companies are set under Access.</div>
       </div></div>
     ${sigOwnHtml(ownProf, ownDft)}
     <div class="tabs" style="margin:20px 0 22px">${obTabs.map((t) => `<button class="tab${obTab === t[0] ? " on" : ""}" type="button" data-obtab="${t[0]}">${esc(t[1])}</button>`).join("")}</div>
@@ -2343,10 +2373,14 @@ async function renderOnboarding(view, team) {
     await renderView();
     const box = $("obMsg");
     if (!box) return;
-    const who = name || "there";
-    const note = `Hi ${who},\n\nUjwal has added you to the ${state.workspace.name} workspace on Business OS.\n\nTo get in:\n1. Open ${location.origin}/login#signup\n2. Create an account with this same address, ${email}, and pick a password\n3. Open Onboarding in the app for the steps to complete\n\nWelcome aboard.\nAgiele Finance\nhttps://finance.agiele.com`;
-    const href = "mailto:" + email + "?subject=" + encodeURIComponent("You have been added to " + state.workspace.name + " on Business OS") + "&body=" + encodeURIComponent(note);
-    box.innerHTML = `<div style="margin-bottom:8px">Started for ${esc(email)}. Nothing has been emailed yet. Send the note below.</div>
+    const sent = await sendInviteMail({ email, name, workspaceId: state.workspace.id, origin: location.origin });
+    if (sent.ok) {
+      box.innerHTML = `<div style="color:#166534">Invite emailed to ${esc(email)} from clientsuccess@agiele.com, and the steps are on their workflow.</div>`;
+      return;
+    }
+    const note = inviteNoteText({ name: name, workspace: state.workspace.name, email: email, origin: location.origin });
+    const href = "mailto:" + email + "?subject=" + encodeURIComponent("You are invited to the " + state.workspace.name + " workspace on Business OS") + "&body=" + encodeURIComponent(note);
+    box.innerHTML = `<div style="margin-bottom:8px">Started for ${esc(email)}, but the automatic mail did not go out: ${esc(sent.error)}. Send the note below yourself.</div>
       <textarea class="input" id="obNote" rows="8" style="width:100%;max-width:640px;font-family:ui-monospace,monospace;font-size:12px">${esc(note)}</textarea>
       <div style="display:flex;gap:10px;margin-top:8px;flex-wrap:wrap"><a class="btn btn-ghost" href="${esc(href)}">Open in mail app</a><button class="btn" id="obCopy" type="button">Copy note</button></div>`;
     const cp = $("obCopy");
@@ -3251,7 +3285,7 @@ async function renderView() {
             <div class="mini" style="margin-bottom:8px">Access for this person. Tick what they should open, then add them. Every box ticked, or none ticked, means everything stays open.</div>
             ${accTickHtml(null)}
           </div>
-          <div id="tmMsg" class="stat-sub" style="margin-top:10px">Adding someone here reserves their seat. They sign up at the login page with that email and land in this plan automatically. Nothing is emailed from this screen yet, so forward the invite note below, or ask Juno to send it.</div>
+          <div id="tmMsg" class="stat-sub" style="margin-top:10px">Adding someone here reserves their seat and emails their invite from clientsuccess@agiele.com. They sign up at the login page with that email and land in this plan straight away. If the mail cannot be sent, the note appears below to send by hand.</div>
         </div></div>` : ""}
       <div class="sec"><div class="card"><div class="mini">Roles decide who can change settings and people, access rules decide what each person sees. Tick sections and companies when you add someone above, or click the access line on a row to change it later. The same ticks live under Access in the menu. Owners and admins always see everything. Access limits the app, not the database, so treat it as guarding the view rather than as a hard wall.</div></div></div>`;
       view.querySelectorAll("[data-acctoggle]").forEach((b) => b.addEventListener("click", () => {
@@ -3289,13 +3323,20 @@ async function renderView() {
           const coText = onlyCos ? onlyCos.map((id) => (state.companies.find((x) => x.id === id) || {}).name || id).join(", ") : "every company";
           accessLine = "Your access is " + modText + " on " + coText + ".";
         }
-        const who = ($("tmName").value || "").trim() || "there";
-        const note = `Hi ${who},\n\nUjwal has added you to the ${state.workspace.name} workspace on Business OS. ${accessLine}\n\nTo get in:\n1. Open ${location.origin}/login#signup\n2. Create an account with this same address, ${email}, and pick a password\n3. You land inside ${state.workspace.name} straight away\n\nAgiele Finance\nhttps://finance.agiele.com`;
-        const href = "mailto:" + email + "?subject=" + encodeURIComponent("You have been added to " + state.workspace.name + " on Business OS") + "&body=" + encodeURIComponent(note);
+        const who = ($("tmName").value || "").trim();
         await renderView();
         const box = $("tmMsg");
         if (!box) return;
-        box.innerHTML = `<div style="margin-bottom:8px">Seat reserved for ${esc(email)}. Nothing has been emailed yet. Send the note below, or ask Juno to send it.</div>
+        const sent = await sendInviteMail({ email, name: who, access: accessLine, workspaceId: state.workspace.id, origin: location.origin });
+        if (sent.ok) {
+          box.innerHTML = `<div style="color:#166534">Seat reserved for ${esc(email)} and the invite was emailed from clientsuccess@agiele.com.</div>`;
+          const cp0 = $("tmCopy");
+          if (cp0) cp0.remove();
+          return;
+        }
+        const note = inviteNoteText({ name: who, workspace: state.workspace.name, email: email, origin: location.origin, access: accessLine });
+        const href = "mailto:" + email + "?subject=" + encodeURIComponent("You are invited to the " + state.workspace.name + " workspace on Business OS") + "&body=" + encodeURIComponent(note);
+        box.innerHTML = `<div style="margin-bottom:8px">Seat reserved for ${esc(email)}, but the automatic mail did not go out: ${esc(sent.error)}. Send the note below yourself.</div>
           <textarea class="input" id="tmNote" rows="7" style="width:100%;max-width:640px;font-family:ui-monospace,monospace;font-size:12px">${esc(note)}</textarea>
           <div style="display:flex;gap:10px;margin-top:8px;flex-wrap:wrap"><a class="btn btn-ghost" href="${esc(href)}">Open in mail app</a><button class="btn" id="tmCopy" type="button">Copy note</button></div>`;
         const cp = $("tmCopy");
