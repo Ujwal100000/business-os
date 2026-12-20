@@ -747,7 +747,7 @@ const ONBOARD_ADMIN_STEPS = [
 const ONBOARD_EMPLOYEE_STEPS = [
   { title: "Log in to your work email", detail: "Sign in at your work address and send one test mail to confirm it sends and receives." },
   { title: "Sign in to Business OS", detail: "Open runbusinessos.vercel.app/login, sign in with your work email and confirm you can open the sections for your role." },
-  { title: "Add the standard email signature", detail: "One per line, in this order: your name, your role, Agiele Finance, finance.agiele.com, your work email, (628) 800-6840, 3553 Tyco Dr, Riverside, CA 92501." },
+  { title: "Add the standard email signature", detail: "Open Your email signature at the top of this page. Add your full name, work email, phone and a photo, click Save my details, then Copy signature. In Gmail open Settings, Accounts and Import, add your work address under Send mail as and paste the card into its signature box. The guide beside this step walks through the whole setup." },
   { title: "Add your work mail to your phone", detail: "Turn on the work account in your phone mail app so replies reach you." },
   { title: "Download the contractor form and send it to clientsuccess@agiele.com", detail: "Download the form for where you work: W-9 if you are in the United States (runbusinessos.vercel.app/assets/forms/fw9.pdf), W-8BEN if you are outside the United States (runbusinessos.vercel.app/assets/forms/fw8ben.pdf). Fill it in, sign it, save it as a PDF and email it to clientsuccess@agiele.com. If a form card is waiting for you on this page, you can fill and sign it there instead." },
   { title: "Tell your manager you are set up", detail: "Reply to the onboarding mail once everything above is done." },
@@ -799,22 +799,23 @@ const ONBOARD_GUIDE = [
   },
   {
     key: "signature",
-    label: "Set your email signature",
+    label: "Set up your email signature",
     steps: [
-      "In the work mailbox open Settings, then See all settings, then General.",
-      "Scroll to Signature, click Create new, name it Work.",
-      "Type the seven lines below exactly, one per line. No logo, no colours, no extra quotes.",
-      "Tick Work for new mails and for replies, then click Save changes at the bottom.",
-      "Mail yourself once to check it lands at the bottom of the message.",
+      "Open Your email signature at the top of Onboarding. Type your full name, your work email and your phone number, and upload a clear square photo of yourself.",
+      "Click Save my details, then Copy signature. The card is copied as formatted text, ready to paste.",
+      "Sign in at mail.hostinger.com with your work address and the first password your manager gave you, then set a new password you keep to yourself.",
+      "Open Gmail with your personal account, click the gear, then See all settings, then Accounts and Import.",
+      "Under Send mail as click Add another email address. Name: your full name. Email: your work address. Untick Treat as an alias. Click Next.",
+      "SMTP server smtp.hostinger.com, port 587, Secured connection using TLS, username your work address, password your new work password. Click Add account.",
+      "Gmail mails a code to your work inbox. Open mail.hostinger.com, copy the code, paste it in Gmail and click Verify.",
+      "Back in Send mail as click edit info beside the work address, paste your card into the Signature box, then click Save.",
+      "Write a mail and pick your work address in the From line. The card sits at the bottom of the message.",
     ],
     preview: `<div style="border:1px solid #e2e8f0;border-radius:12px;padding:16px;background:#fff;max-width:320px;font-size:13px;line-height:1.5">
-        <div style="font-weight:700">Your Name</div>
-        <div>Sales</div>
-        <div>Agiele Finance</div>
-        <div>finance.agiele.com</div>
-        <div>firstname@agiele.com</div>
-        <div>(628) 800-6840</div>
-        <div>3553 Tyco Dr, Riverside, CA 92501</div>
+        <div style="font-weight:640;margin-bottom:8px">Send mail as</div>
+        <div style="border:1px solid #dbe3ef;border-radius:8px;padding:8px 10px;margin-bottom:8px">Your Name &lt;firstname@agiele.com&gt;</div>
+        <div style="border:1px solid #dbe3ef;border-radius:8px;padding:8px 10px">your card, pasted into the Signature box</div>
+        <div class="mini" style="margin-top:10px">Copy the card on this page. Paste it in the Signature box.</div>
       </div>`,
   },
   {
@@ -887,6 +888,203 @@ const stepGuideKey = (title) => {
 };
 
 /* Web links and mail addresses inside step text become clickable. */
+/* ---------------- email signature ---------------- */
+/* Each person fills their own details once and their signature card is built
+   from them. Copy signature puts the card on the clipboard as formatted HTML
+   so it can be pasted straight into the signature box of the work address in
+   Gmail. Tables and inline styles only, so Gmail keeps the layout. */
+const SIG = {
+  role: "Account Specialist",
+  brand: "Agiele Finance",
+  partner: "Your Trusted Finance Partner",
+  region: "USA &amp; Canada &middot; Cross-Border Tax",
+  services: "INCORPORATION &nbsp;&middot;&nbsp; BOOKKEEPING &nbsp;&middot;&nbsp; TAX ADVISORY &nbsp;&middot;&nbsp; CFO SERVICES",
+  site: "finance.agiele.com",
+  siteUrl: "https://finance.agiele.com",
+  bookUrl: "https://calendly.com/clientsuccess-agiele/30min",
+  consult: "Free 30-Minute Consultation",
+  consultSub: "Book online &middot; reply within 1 business day",
+  addrTitle: "Accounts &amp; Tax, USA &amp; Canada",
+  addr: "3553 Tyco Dr, Riverside, CA 92501",
+  motto: "BUILD BOLD. GROW CONFIDENT.",
+  notice: "Confidentiality notice: This email and any attachments are confidential, may be privileged, and are intended only for the use of the addressee(s). Anyone else is prohibited from using, disclosing, distributing, or reproducing them. If you received this in error, please immediately notify the sender by return email and delete all copies.",
+  assets: "https://runbusinessos.vercel.app/assets/sig/",
+};
+
+function sigInitials(name) {
+  const parts = String(name || "").trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return "AF";
+  const a = parts[0].charAt(0);
+  const b = parts.length > 1 ? parts[parts.length - 1].charAt(0) : "";
+  return (a + b).toUpperCase();
+}
+
+/* The card. Plain tables, inline styles, 600px wide, so Gmail, Outlook and
+   Apple Mail all render it the same way. */
+function sigCardHtml(p) {
+  const F = "font-family:Arial,Helvetica,sans-serif;";
+  const name = String(p.full_name || "").trim() || "Your Name";
+  const role = String(p.title || "").trim() || SIG.role;
+  const mail = String(p.work_email || "").trim();
+  const phone = String(p.phone || "").trim();
+  const photo = String(p.photo_url || "").trim();
+  let li = String(p.linkedin || "").trim();
+  if (li && !/^https?:/i.test(li)) li = "https://" + li.replace(/^\/+/, "");
+  const av = photo
+    ? `<img src="${esc(photo)}" width="84" height="84" alt="${esc(name)}" style="display:block;width:84px;height:84px;border:2px solid #E0A44A;border-radius:14px;object-fit:cover;${F}" />`
+    : `<table cellpadding="0" cellspacing="0" border="0" role="presentation" style="border-collapse:collapse;"><tr><td align="center" valign="middle" width="84" height="84" style="width:84px;height:84px;background:#1D3557;border:2px solid #E0A44A;border-radius:14px;color:#FFFFFF;${F}font-size:26px;font-weight:bold;letter-spacing:1px;">${esc(sigInitials(name))}</td></tr></table>`;
+  const ic = (file, w) => `<img src="${esc(SIG.assets + file)}" width="${w || 14}" height="${w || 14}" alt="" style="border:0;vertical-align:middle;margin-right:6px;display:inline-block;" />`;
+  const cell = (inner) => `<td style="padding:0 16px 0 0;vertical-align:middle;white-space:nowrap;${F}font-size:13px;font-weight:bold;color:#16294A;">${inner}</td>`;
+  const contacts = [
+    phone ? cell(`${ic("phone.png")}<a href="tel:${esc(phone.replace(/[^0-9+]/g, ""))}" style="color:#16294A;text-decoration:none;${F}font-size:13px;font-weight:bold;">${esc(phone)}</a>`) : "",
+    mail ? cell(`${ic("mail.png")}<a href="mailto:${esc(mail)}" style="color:#16294A;text-decoration:none;${F}font-size:13px;font-weight:bold;">${esc(mail)}</a>`) : "",
+    cell(`${ic("globe.png")}<a href="${esc(SIG.siteUrl)}" style="color:#16294A;text-decoration:none;${F}font-size:13px;font-weight:bold;">${esc(SIG.site)}</a>`),
+    li ? cell(`${ic("linkedin.png")}<a href="${esc(li)}" style="color:#16294A;text-decoration:none;${F}font-size:13px;font-weight:bold;">LinkedIn</a>`) : "",
+  ].join("");
+  const box = (title, sub, border, bg, ink, link) => `<td width="48%" valign="top" style="width:48%;border:1px solid ${border};border-radius:10px;background:${bg};padding:12px 14px;">
+      <div style="${F}font-size:14px;font-weight:bold;color:${ink};line-height:1.3;">${link ? `<a href="${link}" style="color:${ink};text-decoration:none;">${title}</a>` : title}</div>
+      <div style="${F}font-size:11px;color:#64748B;padding-top:4px;line-height:1.4;">${sub}</div>
+    </td>`;
+  return `<table cellpadding="0" cellspacing="0" border="0" role="presentation" width="600" style="border-collapse:collapse;width:600px;max-width:600px;background:#FFFFFF;${F}">
+  <tr><td style="padding:0;">
+    <table cellpadding="0" cellspacing="0" border="0" role="presentation" width="100%" style="border-collapse:collapse;background:#16294A;">
+      <tr>
+        <td width="104" valign="top" style="width:104px;padding:22px 0 6px 24px;">${av}</td>
+        <td valign="top" style="padding:22px 8px 6px 14px;">
+          <div style="${F}font-size:22px;font-weight:bold;color:#FFFFFF;line-height:1.2;">${esc(name)}</div>
+          <div style="${F}font-size:13px;color:#C7D4E8;padding-top:5px;">${esc(role)}</div>
+          <div style="padding-top:12px;"><img src="${esc(SIG.assets + "agiele-logo-white.png")}" width="128" height="38" alt="Agiele Finance" style="display:block;border:0;width:128px;height:38px;" /></div>
+        </td>
+        <td width="188" valign="top" align="right" style="width:188px;padding:24px 24px 6px 6px;">
+          <div style="${F}font-size:15px;font-weight:bold;color:#FFFFFF;line-height:1.3;">Your Trusted<br />Finance Partner</div>
+          <div style="${F}font-size:11px;color:#E0A44A;padding-top:6px;">${SIG.region}</div>
+          <table cellpadding="0" cellspacing="0" border="0" role="presentation" style="border-collapse:separate;margin-top:12px;margin-left:auto;"><tr>
+            <td bgcolor="#E0A44A" style="background:#E0A44A;border-radius:16px;padding:8px 15px;${F}font-size:12px;font-weight:bold;white-space:nowrap;"><a href="${esc(SIG.bookUrl)}" style="color:#16294A;text-decoration:none;${F}font-size:12px;font-weight:bold;">Schedule a Meeting &rarr;</a></td>
+          </tr></table>
+        </td>
+      </tr>
+      <tr><td colspan="3" style="padding:10px 24px 18px 24px;">
+        <table cellpadding="0" cellspacing="0" border="0" role="presentation" width="100%" style="border-collapse:collapse;"><tr>
+          <td style="border-top:1px solid #2E4568;padding-top:10px;${F}font-size:11px;letter-spacing:1.1px;color:#C7D4E8;">${SIG.services}</td>
+        </tr></table>
+      </td></tr>
+    </table>
+  </td></tr>
+  <tr><td align="center" style="padding:14px 24px 2px 24px;${F}font-size:11px;letter-spacing:3px;color:#8A5A12;">${SIG.motto}</td></tr>
+  <tr><td style="padding:12px 24px 0 24px;">
+    <table cellpadding="0" cellspacing="0" border="0" role="presentation" width="100%" style="border-collapse:collapse;background:#F1F5FB;border:1px solid #DCE5F1;">
+      <tr><td style="padding:12px 6px 12px 14px;">
+        <table cellpadding="0" cellspacing="0" border="0" role="presentation" style="border-collapse:collapse;"><tr>${contacts}</tr></table>
+      </td></tr>
+    </table>
+  </td></tr>
+  <tr><td style="padding:12px 24px 0 24px;">
+    <table cellpadding="0" cellspacing="0" border="0" role="presentation" width="100%" style="border-collapse:collapse;"><tr>
+      ${box(SIG.consult, SIG.consultSub, "#DCE5F1", "#FFFFFF", "#16294A", esc(SIG.bookUrl))}
+      <td width="4%" style="width:4%;font-size:1px;line-height:1px;">&nbsp;</td>
+      ${box(SIG.addrTitle, SIG.addr, "#EBD9B4", "#FBF7EE", "#8A5A12", "")}
+    </tr></table>
+  </td></tr>
+  <tr><td style="padding:14px 24px 22px 24px;${F}font-size:10px;line-height:1.55;color:#94A3B8;">${SIG.notice}</td></tr>
+</table>`;
+}
+
+/* Puts the card on the clipboard as formatted HTML, with a plain text copy
+   beside it. The contenteditable route is the fallback on browsers that
+   refuse the async clipboard for HTML. */
+async function sigCopy(html) {
+  const plain = String(html)
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/(div|tr|p|table)>/gi, "\n")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&middot;/g, "-")
+    .replace(/&rarr;/g, "->")
+    .replace(/&amp;/g, "&")
+    .replace(/[ \t]+/g, " ")
+    .replace(/\n\s+/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+  try {
+    if (navigator.clipboard && window.ClipboardItem) {
+      await navigator.clipboard.write([new ClipboardItem({
+        "text/html": new Blob([html], { type: "text/html" }),
+        "text/plain": new Blob([plain], { type: "text/plain" }),
+      })]);
+      toast("Signature copied. Paste it into the signature box in Gmail.");
+      return true;
+    }
+  } catch (e) { console.warn("signature copy", e && e.message); }
+  const box = document.createElement("div");
+  box.contentEditable = "true";
+  box.style.cssText = "position:fixed;left:-9999px;top:0;width:700px;background:#fff;";
+  box.innerHTML = html;
+  document.body.appendChild(box);
+  const range = document.createRange();
+  range.selectNodeContents(box);
+  const sel = window.getSelection();
+  sel.removeAllRanges();
+  sel.addRange(range);
+  let ok = false;
+  try { ok = document.execCommand("copy"); } catch (e) {}
+  sel.removeAllRanges();
+  document.body.removeChild(box);
+  toast(ok ? "Signature copied. Paste it into the signature box in Gmail." : "The browser blocked the copy. Select the card by hand and copy it.");
+  return ok;
+}
+
+function sigDefaults(email, team) {
+  const t = (team || []).find((x) => String(x.email || "").toLowerCase() === String(email || "").toLowerCase()) || {};
+  const nm = String(t.name || "").trim();
+  const first = (nm.split(/\s+/)[0] || "").toLowerCase().replace(/[^a-z]/g, "");
+  return { name: nm, title: SIG.role, work: first ? first + "@agiele.com" : "" };
+}
+
+/* The five fields the card is built from. Photo is uploaded and squared off
+   in the browser before it goes to the public bucket. */
+function sigFormHtml(prof, dft) {
+  const g = (k, d) => esc((prof && prof[k]) || d || "");
+  const lb = "display:block;font-size:12px;color:#64748b;margin-bottom:4px;";
+  return `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px">
+    <label><span style="${lb}">Full name</span><input class="input" data-sg="full_name" value="${g("full_name", dft.name)}" placeholder="Your full name" /></label>
+    <label><span style="${lb}">Title</span><input class="input" data-sg="title" value="${g("title", dft.title)}" placeholder="${esc(SIG.role)}" /></label>
+    <label><span style="${lb}">Work email</span><input class="input" data-sg="work_email" value="${g("work_email", dft.work)}" placeholder="firstname@agiele.com" /></label>
+    <label><span style="${lb}">Phone</span><input class="input" data-sg="phone" value="${g("phone", "")}" placeholder="+1 (628) 800-6840" /></label>
+    <label><span style="${lb}">LinkedIn link (optional)</span><input class="input" data-sg="linkedin" value="${g("linkedin", "")}" placeholder="linkedin.com/in/your-name" /></label>
+    <label><span style="${lb}">Profile photo</span><input class="input" type="file" accept="image/*" data-sgphoto /></label>
+  </div>`;
+}
+
+async function sigPhoto(file, id) {
+  if (!file || !/^image\//.test(file.type || "")) throw new Error("Pick an image file.");
+  const dataUrl = await new Promise((res, rej) => {
+    const fr = new FileReader();
+    fr.onload = () => res(fr.result);
+    fr.onerror = () => rej(new Error("Could not read the photo."));
+    fr.readAsDataURL(file);
+  });
+  const img = await new Promise((res, rej) => {
+    const i = new Image();
+    i.onload = () => res(i);
+    i.onerror = () => rej(new Error("Could not open the photo."));
+    i.src = dataUrl;
+  });
+  const S = 320;
+  const c = document.createElement("canvas");
+  c.width = S;
+  c.height = S;
+  const ctx = c.getContext("2d");
+  const side = Math.min(img.width || S, img.height || S);
+  ctx.drawImage(img, ((img.width || S) - side) / 2, ((img.height || S) - side) / 2, side, side, 0, 0, S, S);
+  const blob = await new Promise((res) => c.toBlob(res, "image/jpeg", 0.86));
+  if (!blob) throw new Error("Could not prepare the photo.");
+  const path = state.workspace.id + "/" + id + ".jpg";
+  const up = await db.storage.from("profile-photos").upload(path, blob, { contentType: "image/jpeg", upsert: true });
+  if (up.error) throw new Error(up.error.message);
+  const base = db.storage.from("profile-photos").getPublicUrl(path).data.publicUrl;
+  return { url: base + "?v=" + Date.now(), path: path };
+}
+
 const linkify = (raw) => esc(String(raw == null ? "" : raw)).replace(/([\w.+-]+@[\w-]+\.[\w.]+)|((?:https?:\/\/)?(?:[a-z0-9-]+\.)+(?:com|app|org|net|io|ai|ca)(?:\/[^\s<]*)?)/gi, (m, mail) => {
   if (mail) return `<a href="mailto:${mail}">${m}</a>`;
   const href = /^https?:/i.test(m) ? m : "https://" + m;
@@ -1559,6 +1757,8 @@ async function renderOnboarding(view, team) {
   const tasks = rows.slice().sort((a, b) => (Number(a.position || 0) - Number(b.position || 0)) || String(a.created_at || "").localeCompare(String(b.created_at || "")));
   const dropCache = () => { Object.keys(state.cache).forEach((k) => { if (k.indexOf("onboarding_tasks") === 0) delete state.cache[k]; }); };
   const taxForms = await get("contractor_tax_forms", { workspace_id: state.workspace.id });
+  const profiles = await get("staff_profiles", { workspace_id: state.workspace.id });
+  const profOf = (email) => profiles.find((p) => String(p.email || "").toLowerCase() === String(email || "").toLowerCase()) || null;
   const byEmail = (email) => tasks.filter((t) => String(t.email || "").toLowerCase() === String(email || "").toLowerCase());
   const progress = (list) => (list.length ? list.filter((t) => t.status === "done").length + " of " + list.length + " done" : "no steps yet");
   const tagOf = (email) => String(email || "").replace(/[^a-zA-Z0-9@._-]/g, "");
@@ -1658,15 +1858,82 @@ async function renderOnboarding(view, team) {
     }));
   };
 
+  /* The signature block: five fields, then the card built from them, then
+     Copy signature. The photo is squared off and uploaded by the app, so no
+     one has to collect photos or phone numbers by hand. */
+  const sigOwnHtml = (prof, dft) => `<div class="sec"><div class="sec-head"><h2>Your email signature</h2><span class="mini">Built from your details, then copied into Gmail</span></div>
+    <div class="card">
+      <div class="mini">Fill this in once and the card below is built from it. Copy signature puts it on the clipboard as formatted text, ready to paste in the signature box of your work address in Gmail. The guide on the Add the standard email signature step has the whole setup, including adding the work address in Gmail.</div>
+      <div style="margin-top:12px">${sigFormHtml(prof, dft)}</div>
+      <div style="display:flex;gap:10px;align-items:center;margin-top:12px;flex-wrap:wrap">
+        <button class="btn btn-primary" type="button" data-sgsave>Save my details</button>
+        <span class="mini">${prof && prof.photo_url ? "Photo on file." : "A clear square photo works best."}</span>
+      </div>
+      <div style="margin-top:16px;overflow-x:auto">${sigCardHtml(prof || { full_name: dft.name, title: dft.title, work_email: dft.work })}</div>
+      <div style="display:flex;gap:10px;align-items:center;margin-top:12px;flex-wrap:wrap">
+        <button class="btn" type="button" data-sgcopy>Copy signature</button>
+        <span class="mini">Then paste it in Gmail: Settings, Accounts and Import, Send mail as, edit info, Signature.</span>
+      </div>
+    </div></div>`;
+
+  const wireSig = (email, existing) => {
+    const val = (k) => String((view.querySelector('[data-sg="' + k + '"]') || {}).value || "").trim();
+    const save = async () => {
+      const patch = {
+        full_name: val("full_name") || null,
+        title: val("title") || SIG.role,
+        work_email: val("work_email") || null,
+        phone: val("phone") || null,
+        linkedin: val("linkedin") || null,
+        updated_at: new Date().toISOString(),
+      };
+      const id = existing && existing.id ? existing.id : ((window.crypto && crypto.randomUUID) ? crypto.randomUUID() : "00000000-0000-4000-8000-" + String(Date.now()).slice(-12));
+      const fileEl = view.querySelector("[data-sgphoto]");
+      const file = fileEl && fileEl.files && fileEl.files[0];
+      if (file) {
+        try { const up = await sigPhoto(file, id); patch.photo_url = up.url; patch.photo_path = up.path; }
+        catch (e) { toast(e && e.message ? e.message : "The photo did not upload."); }
+      }
+      let rec = null;
+      if (existing && existing.id) {
+        const { data, error } = await db.from("staff_profiles").update(patch).eq("id", existing.id).select().single();
+        if (error) { toast(error.message); return null; }
+        rec = data;
+      } else {
+        const { data, error } = await db.from("staff_profiles").insert(Object.assign({ id: id, workspace_id: state.workspace.id, email: email }, patch)).select().single();
+        if (error) { toast(error.message); return null; }
+        rec = data;
+      }
+      Object.keys(state.cache).forEach((k) => { if (k.indexOf("staff_profiles") === 0) delete state.cache[k]; });
+      return rec;
+    };
+    view.querySelectorAll("[data-sgsave]").forEach((b) => b.addEventListener("click", async () => {
+      b.disabled = true;
+      const rec = await save();
+      if (rec) { toast("Saved."); existing = rec; await renderView(); }
+      else b.disabled = false;
+    }));
+    view.querySelectorAll("[data-sgcopy]").forEach((b) => b.addEventListener("click", async () => {
+      b.disabled = true;
+      let rec = existing;
+      if (view.querySelector('[data-sg="phone"]')) { rec = await save(); if (!rec) { b.disabled = false; return; } existing = rec; }
+      if (rec) await sigCopy(sigCardHtml(rec));
+      b.disabled = false;
+      if (view.querySelector('[data-sg="phone"]')) await renderView();
+    }));
+  };
+
   /* An employee sees their own list only, with no admin side and no way to add or remove steps. */
   if (!isBoss) {
     const mine = byEmail(myEmail).filter((t) => t.side === "employee");
+    const myProf = profOf(myEmail);
+    const myDft = sigDefaults(myEmail, team);
     const myTax = taxForms.filter((f) => String(f.email || "").toLowerCase() === myEmail);
     const myDocs = myTax.some((f) => (TAX_FORMS[f.form_code] || {}).doc);
     const myTaxHtml = myTax.length
       ? `<div class="sec"><div class="sec-head"><h2>${myDocs ? "Your forms to sign" : "Your tax form"}</h2><span class="mini">${myTax.every((f) => f.status === "signed") ? "signed" : "fill in and sign"}</span></div>${myTax.map((f) => taxFormPanelHtml(f, false)).join("")}<div class="stat-sub">${myDocs ? "Read each document, fill in the fields, draw your signature, then sign. Your manager keeps the signed copy." : "Where you work decides the form. Fill in the fields, draw your signature, then sign. Your manager keeps the signed copy."}</div></div>`
       : "";
-    view.innerHTML = `<div class="sec"><div class="sec-head"><h2>Your onboarding</h2><span class="mini">${esc(progress(mine))}</span></div>
+    view.innerHTML = `${sigOwnHtml(myProf, myDft)}<div class="sec"><div class="sec-head"><h2>Your onboarding</h2><span class="mini">${esc(progress(mine))}</span></div>
       ${mine.length
         ? `<div class="card">${mine.map((t, i) => stepRow(t, true, i)).join("")}</div>
            <div class="stat-sub">Work down the list one step at a time. Click a step to see the instructions and how it should look, then tick it when it is done. Your manager handles the account setup, so those steps stay on their list.</div>`
@@ -1675,6 +1942,7 @@ async function renderOnboarding(view, team) {
     wireTicks();
     wireOpens();
     wireObTog();
+    wireSig(myEmail, myProf);
     wireTaxForms(view, myTax, team);
     return;
   }
@@ -1684,6 +1952,9 @@ async function renderOnboarding(view, team) {
   const empLeft = tasks.filter((t) => t.side === "employee" && t.status !== "done").length;
   const started = people.filter((p) => byEmail(p.email).length);
   const finished = started.filter((p) => byEmail(p.email).every((t) => t.status === "done")).length;
+
+  const ownProf = profOf(myEmail);
+  const ownDft = sigDefaults(myEmail, team);
 
   const colBlock = (label, side, list, tag) => {
     const adminSide = side === "admin";
@@ -1713,6 +1984,7 @@ async function renderOnboarding(view, team) {
         <div>
           <div style="font-size:15px;font-weight:640">${esc(p.name || String(p.email).split("@")[0])}</div>
           <div class="mini">${esc(p.email)} · ${esc(p.role || "member")} · ${esc(p.status || "invited")}</div>
+          ${(() => { const pf = profOf(p.email); return `<div class="mini" style="margin-top:4px">Signature: ${pf && pf.phone ? `ready${pf.photo_url ? " with photo" : " (no photo yet)"} <button class="link-btn" type="button" data-sgcopyemail="${esc(p.email)}">Copy signature</button>` : "waiting for the person to add their phone and photo"}</div>`; })()}
         </div>
         <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">${mine.length
           ? `<span class="pill ${allDone ? "green" : "amber"}">${esc(allDone ? "all steps done" : progress(mine))}</span>`
@@ -1824,6 +2096,7 @@ async function renderOnboarding(view, team) {
         </div>
         <div id="obMsg" class="stat-sub" style="margin-top:10px">Adds the person to Team as an invited member and seeds the admin and employee checklists. Their sections and companies are set under Access. Nothing is emailed from this screen, so send the note that appears here.</div>
       </div></div>
+    ${sigOwnHtml(ownProf, ownDft)}
     <div class="tabs" style="margin:20px 0 22px">${obTabs.map((t) => `<button class="tab${obTab === t[0] ? " on" : ""}" type="button" data-obtab="${t[0]}">${esc(t[1])}</button>`).join("")}</div>
     <div data-obtabpanel="template" class="${obTab === "template" ? "" : "hide"}">${tplHtml}</div>
     <div data-obtabpanel="people" class="${obTab === "people" ? "" : "hide"}">
@@ -2061,6 +2334,11 @@ async function renderOnboarding(view, team) {
     });
   });
 
+  view.querySelectorAll("[data-sgcopyemail]").forEach((b) => b.addEventListener("click", async () => {
+    const pf = profOf(b.dataset.sgcopyemail);
+    if (pf) await sigCopy(sigCardHtml(pf));
+  }));
+  wireSig(myEmail, ownProf);
   wireTicks();
   wireTaxForms(view, taxForms, team);
 }
