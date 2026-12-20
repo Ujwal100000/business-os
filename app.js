@@ -755,7 +755,7 @@ const ONBOARD_EMPLOYEE_STEPS = [
   { title: "Install Signal for internal chat", detail: "Signal is the team chat. Install it, set a username and join the Agiele work group." },
   { title: "Set up GetJuno", detail: "GetJuno is the AI workspace the team works in every day. Sign in with your work email so your work stays inside the Agiele workspace." },
   { title: "Fill in your payroll details", detail: "Payroll needs your account type, legal name, SIN, date of birth, home address, phone, personal email and bank account.\n- Keep it ready for your one setup email at the end, never post it in chat\n- Add a photo of a void cheque or a bank letter\n- Check your first pay slip against these numbers" },
-  { title: "Schedule a meeting with Ujwal", detail: "Book a 30 minute call with Ujwal in your first week. He goes through what is clear, what is confusing and what you need to get started. Pick a slot at calendly.com/clientsuccess-agiele/30min" },
+  { title: "Schedule a meeting with your Manager", detail: "Book a 30 minute call with your Manager once the onboarding is complete.\nHe goes through what is clear, what is confusing and what you need to get started.\nPick a slot at calendly.com/clientsuccess-agiele/30min" },
   { title: "Send your setup email with everything to clientsuccess@agiele.com", detail: "One email only, from your work address to clientsuccess@agiele.com, with everything the team needs together:\n- Subject: Set up done, your full name\n- Attach the signed contractor form as a PDF\n- Attach your payroll details and the void cheque photo\n- Put your Calendly link in the body\n- The signature card sits at the bottom of the mail" },
 ];
 
@@ -779,7 +779,7 @@ const ONBOARD_FLOW_ORDER = [
   ["employee", "Install Signal for internal chat"],
   ["employee", "Set up GetJuno"],
   ["employee", "Fill in your payroll details"],
-  ["employee", "Schedule a meeting with Ujwal"],
+  ["employee", "Schedule a meeting with your Manager"],
   ["employee", "Send your setup email with everything to clientsuccess@agiele.com"],
 ];
 const ONBOARD_FLOW = ONBOARD_FLOW_ORDER.map(([side, title]) => {
@@ -1003,7 +1003,7 @@ const ONBOARD_GUIDE = [
     steps: [
       "Install Signal from signal.org or your phone app store. The team does not use any other chat app.",
       "Register with your own phone number, then set a username in settings so clients never see the number.",
-      "Ask Ujwal for the Agiele work group invite link and join the group.",
+      "Ask your Manager for the Agiele work group invite link and join the group.",
       "Turn on the group notifications you want, and check the group name is the Agiele one before you post.",
       "Keep client details and money matters out of chat. Mail clientsuccess@agiele.com instead.",
     ],
@@ -1018,7 +1018,7 @@ const ONBOARD_GUIDE = [
     label: "Set up GetJuno",
     steps: [
       "Open app.getjuno.com in a browser and sign in with your work email address.",
-      "Check the workspace name shows Agiele. If it does not, ask Ujwal for the invite and sign in again.",
+      "Check the workspace name shows Agiele. If it does not, ask your Manager for the invite and sign in again.",
       "On your phone, open app.getjuno.com and choose Add to Home Screen so the app sits with the rest.",
       "Turn on notifications, so scheduled work and replies reach you.",
       "Ask it one real question from your own work, such as summarising a client mail, and read the answer before you send anything.",
@@ -1051,19 +1051,19 @@ const ONBOARD_GUIDE = [
       </div>`,
   },
   {
-    key: "ujwal",
-    label: "Schedule a meeting with Ujwal",
+    key: "manager",
+    label: "Schedule a meeting with your Manager",
     steps: [
       "Open calendly.com/clientsuccess-agiele/30min and pick a 30 minute slot in your first week.",
       "Use your work email address when you book, so the invite lands on your work calendar.",
       "Write one line on what you want to cover: what is clear, what is confusing, what you need to start.",
       "Add it to your calendar and accept the invite.",
       "Before the call, jot down three things that work well and three that do not.",
-      "After the call, send your notes to Ujwal directly. Your setup email is the only mail the clientsuccess inbox needs from you.",
+      "After the call, send your notes to your Manager directly. Your setup email is the only mail the clientsuccess inbox needs from you.",
     ],
     preview: `<div style="border:1px solid #e2e8f0;border-radius:12px;padding:16px;background:#fff;max-width:320px;font-size:13px">
         <div style="font-weight:640;margin-bottom:4px">First week feedback</div>
-        <div class="mini" style="margin-bottom:10px">30 min with Ujwal</div>
+        <div class="mini" style="margin-bottom:10px">30 min with your Manager</div>
         <div style="border:1px solid #dbe3ef;border-radius:8px;padding:8px 10px;margin-bottom:6px">What is clear and what is not</div>
         <div style="border:1px solid #dbe3ef;border-radius:8px;padding:8px 10px">What you need to start</div>
       </div>`,
@@ -1104,7 +1104,7 @@ const ONBOARD_GUIDE_FOR_STEP = [
   { title: "Install Signal for internal chat", key: "signal" },
   { title: "Set up GetJuno", key: "juno" },
   { title: "Fill in your payroll details", key: "payroll" },
-  { title: "Schedule a meeting with Ujwal", key: "ujwal" },
+  { title: "Schedule a meeting with your Manager", key: "manager" },
 ];
 const guideForKey = (key) => ONBOARD_GUIDE.find((g) => g.key === key) || null;
 const stepGuideKey = (title) => {
@@ -2345,7 +2345,11 @@ async function renderOnboarding(view, team) {
       return `<div style="border:1px solid #e2e8f0;border-radius:10px;overflow:hidden;background:#fff">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:6px 10px;background:#f8fafc;border-bottom:1px solid #e2e8f0">
           <span style="font-size:12px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${n + 1}. ${esc(picName(v))}</span>
-          <button class="link-btn" type="button" data-tplpicdel="${n}" style="flex:none;color:#b42318;white-space:nowrap">Delete picture</button>
+          <span style="display:flex;gap:10px;flex:none;white-space:nowrap">
+            ${n > 0 ? `<button class="link-btn" type="button" data-tplpicup="${n}">Move up</button>` : ""}
+            ${n < (list || []).length - 1 ? `<button class="link-btn" type="button" data-tplpicdn="${n}">Move down</button>` : ""}
+            <button class="link-btn" type="button" data-tplpicdel="${n}" style="color:#b42318">Delete picture</button>
+          </span>
         </div>
         <div style="padding:10px">${h}</div>
       </div>`;
@@ -2542,6 +2546,14 @@ async function renderOnboarding(view, team) {
       const delPic = (n) => { pics.splice(Number(n), 1); redraw(); };
       row.querySelectorAll("[data-tplpicrm]").forEach((b) => b.addEventListener("click", () => delPic(b.dataset.tplpicrm)));
       row.querySelectorAll("[data-tplpicdel]").forEach((b) => b.addEventListener("click", () => delPic(b.dataset.tplpicdel)));
+      const movePic = (n, by) => {
+        const a = Number(n), b = a + by;
+        if (b < 0 || b >= pics.length) return;
+        const tmp = pics[a]; pics[a] = pics[b]; pics[b] = tmp;
+        redraw();
+      };
+      row.querySelectorAll("[data-tplpicup]").forEach((b) => b.addEventListener("click", () => movePic(b.dataset.tplpicup, -1)));
+      row.querySelectorAll("[data-tplpicdn]").forEach((b) => b.addEventListener("click", () => movePic(b.dataset.tplpicdn, 1)));
       const addSel = row.querySelector("[data-tplpicadd]");
       if (addSel) addSel.addEventListener("change", () => {
         const v = addSel.value;
