@@ -745,10 +745,10 @@ const ONBOARD_ADMIN_STEPS = [
 ];
 
 const ONBOARD_EMPLOYEE_STEPS = [
-  { title: "Log in to your work email", detail: "Sign in at your work address and send one test mail to confirm it sends and receives." },
+  { title: "Log in to your work email", detail: "Your onboarding mail with the signed agreement is waiting in your work inbox. Open it, click Choose your password, set your password and sign in. Then send one test mail to clientsuccess@agiele.com to confirm your work address sends and receives." },
   { title: "Add the standard email signature", detail: "Open the Email signature tab. Add your full name, work email, phone and a photo, click Save my details, then Copy signature. In Gmail open Settings, Accounts and Import, add your work address under Send mail as and paste the card into its signature box. The guide beside this step walks through the whole setup." },
   { title: "Add your work mail to your phone", detail: "Turn on the work account in your phone mail app so replies reach you." },
-  { title: "Download the contractor form and send it to clientsuccess@agiele.com", detail: "Download the form for where you work. W-9 if you are in the United States: runbusinessos.vercel.app/assets/forms/fw9.pdf. W-8BEN if you are outside the United States: runbusinessos.vercel.app/assets/forms/fw8ben.pdf. Fill it in, sign it, save it as a PDF and email it to clientsuccess@agiele.com. If a form card is waiting for you on this page, you can fill and sign it there instead." },
+  { title: "Download the contractor form and send it to clientsuccess@agiele.com", detail: "Pick the form for where you work:\n- In the United States: W-9, runbusinessos.vercel.app/assets/forms/fw9.pdf\n- Outside the United States: W-8BEN, runbusinessos.vercel.app/assets/forms/fw8ben.pdf\nFill it in, sign it, save it as a PDF and email it to clientsuccess@agiele.com. If a form card is waiting for you on this page, you can fill and sign it there instead." },
   { title: "Email clientsuccess@agiele.com from your work address", detail: "Open Gmail, click Compose and pick your work address in the From line. Send it to clientsuccess@agiele.com with the subject Set up done and your name. The signature card sits at the bottom of the mail. Open Sent to confirm the From line is your work address and the card is in the mail." },
 ];
 
@@ -818,11 +818,11 @@ const ONBOARD_GUIDE = [
     key: "email",
     label: "Log in to your work email",
     steps: [
-      "Your work address is firstname@agiele.com. The team sends it with the first password when your seat is opened.",
-      "Open mail.google.com in a browser and sign in with the work address and the first password.",
-      "Set a new password you keep to yourself, at least 12 characters. Do not reuse a personal one.",
-      "If it asks for a phone number for recovery, use your own mobile number.",
-      "Send one test mail to clientsuccess@agiele.com to confirm it sends and receives.",
+      "Open your work inbox. The onboarding mail and the signed agreement are waiting there.",
+      "Open the mail and click Choose your password.",
+      "Set a password of at least 8 characters. Do not reuse a personal one.",
+      "You land in Business OS. From now on sign in with your work address and that password.",
+      "Send one test mail to clientsuccess@agiele.com to confirm your work address sends and receives.",
     ],
     preview: `<div style="border:1px solid #e2e8f0;border-radius:12px;padding:16px;background:#fff;max-width:300px">
         <div style="font-weight:640;margin-bottom:10px">Sign in</div>
@@ -857,14 +857,18 @@ const ONBOARD_GUIDE = [
     key: "signature",
     label: "Set up your email signature",
     steps: [
-      "Open the Email signature tab at the top of Onboarding. Type your full name, your work email and your phone number, upload a clear square photo of yourself, and paste your own Calendly link in Booking link if you have one. Without one, the house booking link is used.",
-      "Click Save my details, then Copy signature. The card is copied as formatted text, ready to paste.",
-      "Hostinger webmail at mail.hostinger.com is for reference only, for a code or a quick look. You do not work there day to day. Gmail is where you write and send.",
-      "Open Gmail, click the gear, then See all settings, then Accounts and Import.",
-      "Under Send mail as click Add another email address. Name: your full name. Email: your work address. Untick Treat as an alias. Click Next.",
-      "SMTP server smtp.hostinger.com, port 465, Secured connection using SSL, username your work address, password your work password. Click Add account.",
-      "Gmail mails a code to your work inbox. Open mail.hostinger.com, copy the code, paste it in Gmail and click Verify.",
-      "Back in Send mail as click edit info beside the work address, paste your card into the Signature box, then click Save Changes.",
+      "Open the Email signature tab at the top of Onboarding. Fill your details and click Save my details.",
+      "Click Copy signature. The card is copied as formatted text.",
+      "Open Gmail and sign in with your own account.",
+      "Click the gear at the top right, then See all settings.",
+      "Open the Accounts and Import tab.",
+      "Under Send mail as, click Add another email address.",
+      "Name: your full name. Email: your work address. Untick Treat as an alias. Click Next.",
+      "SMTP server smtp.hostinger.com, port 465, Secured connection using SSL.",
+      "Username your work address, password your work password. Click Add account.",
+      "Gmail mails a code to your work inbox. Open mail.hostinger.com, copy the code, paste it in Gmail and click Verify. Hostinger webmail is for reference only.",
+      "Back in Send mail as, click edit info beside the work address.",
+      "Paste the card into the Signature box, then click Save Changes.",
       "Write a mail and pick your work address in the From line. The card sits at the bottom of the message.",
     ],
     preview: `<div><img src="https://runbusinessos.vercel.app/assets/sig/gmail-signature-setup.png" alt="Gmail Accounts and Import, Send mail as with the work address, and the signature card in the Signature box" style="display:block;width:100%;max-width:520px;border:1px solid #e2e8f0;border-radius:10px" /><div class="mini" style="margin-top:8px">The finished view in Gmail: Send mail as shows your work address, and the card sits in its Signature box.</div></div>`,
@@ -917,6 +921,26 @@ const ONBOARD_GUIDE = [
     preview: `<div><img src="https://runbusinessos.vercel.app/assets/sig/gmail-compose-sent.png" alt="Gmail compose window sent from the work address with the signature card at the bottom" style="display:block;width:100%;max-width:520px;border:1px solid #e2e8f0;border-radius:10px" /><div class="mini" style="margin-top:8px">After you click Send: From your work address, the card at the bottom, Message sent.</div></div>`,
   },
 ];
+
+/* Step text may run over several lines. A line that starts with a dash becomes a bullet. */
+function stepDetailHtml(raw) {
+  const lines = String(raw == null ? "" : raw).split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
+  let out = "";
+  let bullets = [];
+  const flush = () => {
+    if (!bullets.length) return;
+    out += `<ul style="margin:6px 0 0;padding-left:18px;display:grid;gap:5px">${bullets.map((x) => `<li>${linkify(x)}</li>`).join("")}</ul>`;
+    bullets = [];
+  };
+  lines.forEach((ln) => {
+    const b = ln.match(/^[-\u2022*]\s+(.*)$/);
+    if (b) { bullets.push(b[1]); return; }
+    flush();
+    out += `<div${out ? ' style="margin-top:6px"' : ""}>${linkify(ln)}</div>`;
+  });
+  flush();
+  return out;
+}
 
 /* Which checklist step opens which guide. Titles match the standard steps. */
 const ONBOARD_GUIDE_FOR_STEP = [
@@ -1124,13 +1148,13 @@ async function sigPhoto(file, id) {
 }
 
 const linkify = (raw) => esc(String(raw == null ? "" : raw)).replace(/([\w.+-]+@[\w-]+\.[\w.]+)|((?:https?:\/\/)?(?:[a-z0-9-]+\.)+(?:com|app|org|net|io|ai|ca)(?:\/[^\s<]*)?)/gi, (m, mail) => {
-  if (mail) return `<a href="mailto:${mail}">${m}</a>`;
   /* Full stops, commas and closing brackets after a link belong to the sentence, not the address. */
   let u = m;
   let tail = "";
   const tm = u.match(/[).,;:!?]+$/);
   if (tm) { tail = tm[0]; u = u.slice(0, u.length - tail.length); }
   if (!u) return m;
+  if (mail) return `<a href="mailto:${u}">${u}</a>` + tail;
   const href = /^https?:/i.test(u) ? u : "https://" + u;
   return `<a href="${esc(href)}" target="_blank" rel="noopener">${u}</a>` + tail;
 });
@@ -1849,11 +1873,10 @@ async function renderOnboarding(view, team) {
             <span class="mini" style="margin-left:auto;white-space:nowrap;flex:none">${open ? "Close" : "Open"} &#8250;</span>
           </button>
           ${open ? `<div style="margin-top:6px">
-            <div class="mini" style="line-height:1.55">${t.detail ? linkify(t.detail) : "No description yet. Use Edit to add one."}</div>
+            <div class="mini" style="line-height:1.55">${t.detail ? stepDetailHtml(t.detail) : "No description yet. Use Edit to add one."}</div>
             ${t.status === "done" && t.done_by ? `<div class="mini" style="margin-top:2px">Ticked by ${esc(t.done_by)}</div>` : ""}
             ${g ? `<div style="margin-top:10px">
-              <button class="link-btn" type="button" data-obopen="${esc(gk)}"><span data-obmore>How it should look &rsaquo;</span></button>
-              <div class="hide" data-obpanel style="margin-top:10px;border:1px solid #e6ebf3;border-radius:12px;padding:14px;background:#fff">
+              <div data-obpanel style="border:1px solid #e6ebf3;border-radius:12px;padding:14px;background:#fff">
                 <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:18px">
                   <div>
                     <div class="mini" style="text-transform:uppercase;letter-spacing:.04em;font-weight:600;margin-bottom:8px">Do this</div>
