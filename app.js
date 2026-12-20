@@ -2378,8 +2378,8 @@ async function renderOnboarding(view, team) {
       box.innerHTML = `<div style="color:#166534">Invite emailed to ${esc(email)} from clientsuccess@agiele.com, and the steps are on their workflow.</div>`;
       return;
     }
-    const note = inviteNoteText({ name: name, workspace: state.workspace.name, email: email, origin: location.origin });
-    const href = "mailto:" + email + "?subject=" + encodeURIComponent("You are invited to the " + state.workspace.name + " workspace on Business OS") + "&body=" + encodeURIComponent(note);
+    const note = inviteNoteText({ name: name, workspace: "Agiele", email: email, origin: location.origin });
+    const href = "mailto:" + email + "?subject=" + encodeURIComponent("You are invited to the Agiele workspace on Business OS") + "&body=" + encodeURIComponent(note);
     box.innerHTML = `<div style="margin-bottom:8px">Started for ${esc(email)}, but the automatic mail did not go out: ${esc(sent.error)}. Send the note below yourself.</div>
       <textarea class="input" id="obNote" rows="8" style="width:100%;max-width:640px;font-family:ui-monospace,monospace;font-size:12px">${esc(note)}</textarea>
       <div style="display:flex;gap:10px;margin-top:8px;flex-wrap:wrap"><a class="btn btn-ghost" href="${esc(href)}">Open in mail app</a><button class="btn" id="obCopy" type="button">Copy note</button></div>`;
@@ -3334,8 +3334,8 @@ async function renderView() {
           if (cp0) cp0.remove();
           return;
         }
-        const note = inviteNoteText({ name: who, workspace: state.workspace.name, email: email, origin: location.origin, access: accessLine });
-        const href = "mailto:" + email + "?subject=" + encodeURIComponent("You are invited to the " + state.workspace.name + " workspace on Business OS") + "&body=" + encodeURIComponent(note);
+        const note = inviteNoteText({ name: who, workspace: "Agiele", email: email, origin: location.origin, access: accessLine });
+        const href = "mailto:" + email + "?subject=" + encodeURIComponent("You are invited to the Agiele workspace on Business OS") + "&body=" + encodeURIComponent(note);
         box.innerHTML = `<div style="margin-bottom:8px">Seat reserved for ${esc(email)}, but the automatic mail did not go out: ${esc(sent.error)}. Send the note below yourself.</div>
           <textarea class="input" id="tmNote" rows="7" style="width:100%;max-width:640px;font-family:ui-monospace,monospace;font-size:12px">${esc(note)}</textarea>
           <div style="display:flex;gap:10px;margin-top:8px;flex-wrap:wrap"><a class="btn btn-ghost" href="${esc(href)}">Open in mail app</a><button class="btn" id="tmCopy" type="button">Copy note</button></div>`;
