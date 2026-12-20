@@ -745,7 +745,7 @@ const ONBOARD_ADMIN_STEPS = [
 ];
 
 const ONBOARD_EMPLOYEE_STEPS = [
-  { title: "Log in to your work email", detail: "Your email for setting a password for your work email, with the signed agreement, is waiting in your personal email.\nOpen it, click Choose your password, set your password and sign in." },
+  { title: "Log in to your work email and Agiele Business O/S", detail: "Your onboarding mail with the signed agreement is waiting in your personal email. Open it, click the invite link to join Agiele Business OS and create your password.\nFrom there you have your work email address and your Business OS workspace." },
   { title: "Add the standard email signature", detail: "Open the Email signature tab. Add your full name, work email, phone and a photo, click Save my details, then Copy signature. In Gmail open Settings, Accounts and Import, add your work address under Send mail as and paste the card into its signature box. The guide beside this step walks through the whole setup." },
   { title: "Add your work mail to your phone", detail: "Turn on the work account in your phone mail app so replies reach you." },
   { title: "Download and sign the contractor form", detail: "Pick the form for where you work:\n- In the United States: W-9, runbusinessos.vercel.app/assets/forms/fw9.pdf\n- Outside the United States: W-8BEN, runbusinessos.vercel.app/assets/forms/fw8ben.pdf\nFill it in, sign it and save it as a PDF. Keep it ready, it goes in your one setup email at the end. If a form card is waiting for you on this page, you can fill and sign it there instead." },
@@ -764,7 +764,7 @@ const ONBOARD_EMPLOYEE_STEPS = [
    on the right person's list. */
 const ONBOARD_FLOW_ORDER = [
   ["admin", "Create the work email address"],
-  ["employee", "Log in to your work email"],
+  ["employee", "Log in to your work email and Agiele Business O/S"],
   ["admin", "Reserve the Business OS seat"],
   ["admin", "Set their access"],
   ["admin", "Send the sign in note"],
@@ -830,13 +830,13 @@ async function sendInviteMail(o) {
 const ONBOARD_GUIDE = [
   {
     key: "email",
-    label: "Log in to your work email",
+    label: "Log in to your work email and Agiele Business O/S",
     steps: [
-      "Open your personal email. The mail for setting your work email password, with the signed agreement, is waiting there.",
-      "Open the mail and click Choose your password.",
-      "Set a password of at least 8 characters. Do not reuse a personal one.",
-      "You land in Business OS. From now on sign in with your work address and that password.",
-      "Send a test mail to yourself from your work address to confirm it sends and receives.",
+      "Open your personal email. The onboarding mail with the signed agreement is waiting there.",
+      "Open the mail and click the invite link to join Agiele Business OS.",
+      "Create your password, at least 8 characters. Do not reuse a personal one.",
+      "You are in. From now on sign in with your work email address and that password.",
+      "Now you have your work email address and the Business OS workspace to work in.",
     ],
     preview: `<div style="border:1px solid #e2e8f0;border-radius:12px;padding:16px;background:#fff;max-width:300px">
         <div style="font-weight:640;margin-bottom:10px">Sign in</div>
@@ -1092,7 +1092,7 @@ function stepDetailHtml(raw) {
 
 /* Which checklist step opens which guide. Titles match the standard steps. */
 const ONBOARD_GUIDE_FOR_STEP = [
-  { title: "Log in to your work email", key: "email" },
+  { title: "Log in to your work email and Agiele Business O/S", key: "email" },
   { title: "Add your work mail to your phone", key: "phone" },
   { title: "Add the standard email signature", key: "signature" },
   { title: "Send your headshot", key: "headshot" },
@@ -1108,8 +1108,12 @@ const ONBOARD_GUIDE_FOR_STEP = [
 ];
 const guideForKey = (key) => ONBOARD_GUIDE.find((g) => g.key === key) || null;
 const stepGuideKey = (title) => {
-  const hit = ONBOARD_GUIDE_FOR_STEP.find((x) => x.title.toLowerCase() === String(title || "").toLowerCase());
-  return hit ? hit.key : null;
+  const t = String(title || "").toLowerCase().trim();
+  const hit = ONBOARD_GUIDE_FOR_STEP.find((x) => x.title.toLowerCase() === t);
+  if (hit) return hit.key;
+  /* A step renamed by hand still finds its guide when the words match. */
+  const soft = ONBOARD_GUIDE_FOR_STEP.find((x) => t.startsWith(x.title.toLowerCase()) || t.includes(x.title.toLowerCase()));
+  return soft ? soft.key : null;
 };
 
 /* Web links and mail addresses inside step text become clickable. */
