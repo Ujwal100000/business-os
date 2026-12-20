@@ -31,6 +31,12 @@
         <div class="field">
           <label for="password">New password</label>
           <input class="input" id="password" type="password" autocomplete="new-password" required minlength="8" placeholder="At least 8 characters" />
+          <div style="display:flex;gap:4px;margin-top:8px" aria-hidden="true">
+            <span id="bar1" style="height:4px;flex:1;border-radius:2px;background:#e2e8f0"></span>
+            <span id="bar2" style="height:4px;flex:1;border-radius:2px;background:#e2e8f0"></span>
+            <span id="bar3" style="height:4px;flex:1;border-radius:2px;background:#e2e8f0"></span>
+          </div>
+          <div class="mini" id="pwHint" style="margin-top:6px;font-size:12px;color:#64748b">Use at least 8 characters, with letters and numbers. A longer mix of capitals, numbers and a symbol is stronger.</div>
         </div>
         <div class="field">
           <label for="confirm">Confirm password</label>
@@ -85,12 +91,53 @@
   }
   ready();
 
+  const COMMON = ["password", "password1", "password123", "12345678", "123456789", "1234567890", "qwerty123", "qwertyuiop", "iloveyou", "welcome1", "agiele123", "businessos", "letmein123", "abc12345", "11111111", "00000000"];
+
+  function pwScore(pw) {
+    const v = String(pw || "");
+    const low = v.toLowerCase();
+    const hasLetter = /[a-z]/i.test(v);
+    const hasDigit = /[0-9]/.test(v);
+    const hasSymbol = /[^A-Za-z0-9]/.test(v);
+    const hasUpper = /[A-Z]/.test(v);
+    if (!v) return { score: 0, hint: "Use at least 8 characters, with letters and numbers." };
+    if (v.length < 8) return { score: 1, hint: "Too short. Use at least 8 characters." };
+    if (COMMON.indexOf(low) >= 0 || /^(.)\1+$/.test(v)) {
+      return { score: 1, hint: "That password is easy to guess. Pick something less common, with letters and numbers." };
+    }
+    if (!hasLetter || (!hasDigit && !hasSymbol)) {
+      return { score: 1, hint: "Weak. Add numbers or a symbol so it is not just letters or just numbers." };
+    }
+    if (v.length >= 12 && hasUpper && hasDigit && (hasSymbol || /[a-z]/.test(v))) {
+      return { score: 3, hint: "Strong password." };
+    }
+    return { score: 2, hint: "Good. Add a capital letter or a symbol, or make it longer, to make it stronger." };
+  }
+
+  function paintPw() {
+    const pw = $("password").value;
+    const r = pwScore(pw);
+    const cols = ["#e2e8f0", "#dc2626", "#d97706", "#16a34a"];
+    for (let i = 1; i <= 3; i++) {
+      const el = $("bar" + i);
+      if (!el) continue;
+      const on = r.score >= 3 || (r.score === 2 && i <= 2) || (r.score === 1 && i === 1);
+      el.style.background = on ? cols[r.score] : "#e2e8f0";
+    }
+    const hint = $("pwHint");
+    if (hint) {
+      hint.textContent = pw ? r.hint : "Use at least 8 characters, with letters and numbers. A longer mix of capitals, numbers and a symbol is stronger.";
+      hint.style.color = pw ? (r.score === 1 ? "#b91c1c" : r.score === 2 ? "#92400e" : "#166534") : "#64748b";
+    }
+  }
+  if ($("password")) $("password").addEventListener("input", paintPw);
+
   $("form").addEventListener("submit", async (e) => {
     e.preventDefault();
     const pw = $("password").value;
     const pw2 = $("confirm").value;
     if (pw !== pw2) { alertMsg("The two passwords do not match."); return; }
-    if (pw.length < 8) { alertMsg("Use at least 8 characters."); return; }
+    if (pwScore(pw).score < 2) { alertMsg(pwScore(pw).hint); $("password").focus(); return; }
     $("submit").disabled = true;
     $("submit").textContent = "Saving";
     const { error } = await client.auth.updateUser({ password: pw });
