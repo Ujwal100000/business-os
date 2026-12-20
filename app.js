@@ -2339,8 +2339,18 @@ async function renderOnboarding(view, team) {
       <button class="link-btn" type="button" data-tplpicrm="${n}">Remove</button>
     </div>`).join("")}</div>` : `<div class="mini">No picture on this step yet.</div>`;
   const tplPicPrev = (list) => {
-    const html = (list || []).map((v) => picHtmlFor(v)).filter(Boolean);
-    return html.length ? `<div style="display:grid;gap:14px">${html.join("")}</div>` : "";
+    const cards = (list || []).map((v, n) => {
+      const h = picHtmlFor(v);
+      if (!h) return "";
+      return `<div style="border:1px solid #e2e8f0;border-radius:10px;overflow:hidden;background:#fff">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:6px 10px;background:#f8fafc;border-bottom:1px solid #e2e8f0">
+          <span style="font-size:12px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${n + 1}. ${esc(picName(v))}</span>
+          <button class="link-btn" type="button" data-tplpicdel="${n}" style="flex:none;color:#b42318;white-space:nowrap">Delete picture</button>
+        </div>
+        <div style="padding:10px">${h}</div>
+      </div>`;
+    }).filter(Boolean);
+    return cards.length ? `<div style="display:grid;gap:14px">${cards.join("")}</div>` : "";
   };
   const guideRows = (lines) => Math.min(9, Math.max(3, (lines || 0) + 1));
   const tplRowHtml = (x, i) => {
@@ -2529,10 +2539,9 @@ async function renderOnboarding(view, team) {
       if (!Array.isArray(tplWork[i].pictures)) tplWork[i].pictures = [];
       const pics = tplWork[i].pictures;
       const redraw = () => { tplWork[i].open = true; renderTplRows(); };
-      row.querySelectorAll("[data-tplpicrm]").forEach((b) => b.addEventListener("click", () => {
-        pics.splice(Number(b.dataset.tplpicrm), 1);
-        redraw();
-      }));
+      const delPic = (n) => { pics.splice(Number(n), 1); redraw(); };
+      row.querySelectorAll("[data-tplpicrm]").forEach((b) => b.addEventListener("click", () => delPic(b.dataset.tplpicrm)));
+      row.querySelectorAll("[data-tplpicdel]").forEach((b) => b.addEventListener("click", () => delPic(b.dataset.tplpicdel)));
       const addSel = row.querySelector("[data-tplpicadd]");
       if (addSel) addSel.addEventListener("change", () => {
         const v = addSel.value;
