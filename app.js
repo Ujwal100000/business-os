@@ -782,7 +782,14 @@ const ONBOARD_FLOW = ONBOARD_FLOW_ORDER.map(([side, title]) => {
 function inviteNoteText(o) {
   const lines = ["Hi " + (o.name || "there") + ",", "", "You are invited to the " + o.workspace + " workspace on Business OS."];
   if (o.access) lines.push("", o.access);
-  lines.push("", "To get in:", "1. Open " + o.origin + "/login#signup", "2. Create an account with this same address, " + o.email + ", and pick a password", "3. Open Onboarding in the app for the steps to complete", "", "Welcome aboard.", "Agiele Finance", "https://finance.agiele.com");
+  lines.push("", "To get in:");
+  if (o.url) {
+    lines.push("1. Open this link and choose your password", "   " + o.url, "2. Pick a password. You land in Business OS straight away", "3. Open Onboarding in the app for the steps to complete");
+    lines.push("", "The link is yours alone and works for the next 24 hours. If it has expired, press Forgot password? on the sign in page.");
+  } else {
+    lines.push("1. Open " + o.origin + "/login and press Forgot password?", "2. Open the email that arrives and pick a password", "3. Open Onboarding in the app for the steps to complete");
+  }
+  lines.push("", "Welcome aboard.", "Agiele Finance", "https://finance.agiele.com");
   return lines.join("\n");
 }
 
@@ -800,8 +807,8 @@ async function sendInviteMail(o) {
       body: JSON.stringify({ token: token, to: o.email, name: o.name || "", access: o.access || "", workspaceId: o.workspaceId, origin: location.origin }),
     });
     const j = await r.json().catch(() => ({}));
-    if (!r.ok || !j.ok) return { ok: false, error: j.error || ("Mail service said " + r.status) };
-    return { ok: true, id: j.id || null };
+    if (!r.ok || !j.ok) return { ok: false, error: j.error || ("Mail service said " + r.status), link: j.link || "" };
+    return { ok: true, id: j.id || null, link: j.link || "" };
   } catch (e) {
     return { ok: false, error: String((e && e.message) || e) };
   }
@@ -2378,7 +2385,7 @@ async function renderOnboarding(view, team) {
       box.innerHTML = `<div style="color:#166534">Invite emailed to ${esc(email)} from clientsuccess@agiele.com, and the steps are on their workflow.</div>`;
       return;
     }
-    const note = inviteNoteText({ name: name, workspace: "Agiele", email: email, origin: location.origin });
+    const note = inviteNoteText({ name: name, workspace: "Agiele", email: email, origin: location.origin, url: sent.link || "" });
     const href = "mailto:" + email + "?subject=" + encodeURIComponent("You are invited to the Agiele workspace on Business OS") + "&body=" + encodeURIComponent(note);
     box.innerHTML = `<div style="margin-bottom:8px">Started for ${esc(email)}, but the automatic mail did not go out: ${esc(sent.error)}. Send the note below yourself.</div>
       <textarea class="input" id="obNote" rows="8" style="width:100%;max-width:640px;font-family:ui-monospace,monospace;font-size:12px">${esc(note)}</textarea>
@@ -3334,7 +3341,7 @@ async function renderView() {
           if (cp0) cp0.remove();
           return;
         }
-        const note = inviteNoteText({ name: who, workspace: "Agiele", email: email, origin: location.origin, access: accessLine });
+        const note = inviteNoteText({ name: who, workspace: "Agiele", email: email, origin: location.origin, access: accessLine, url: sent.link || "" });
         const href = "mailto:" + email + "?subject=" + encodeURIComponent("You are invited to the Agiele workspace on Business OS") + "&body=" + encodeURIComponent(note);
         box.innerHTML = `<div style="margin-bottom:8px">Seat reserved for ${esc(email)}, but the automatic mail did not go out: ${esc(sent.error)}. Send the note below yourself.</div>
           <textarea class="input" id="tmNote" rows="7" style="width:100%;max-width:640px;font-family:ui-monospace,monospace;font-size:12px">${esc(note)}</textarea>
