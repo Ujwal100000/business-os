@@ -747,11 +747,11 @@ const ONBOARD_ADMIN_STEPS = [
 const ONBOARD_EMPLOYEE_STEPS = [
   { title: "Log in to your work email", detail: "Sign in at your work address and send one test mail to confirm it sends and receives." },
   { title: "Sign in to Business OS", detail: "Open runbusinessos.vercel.app/login, sign in with your work email and confirm you can open the sections for your role." },
-  { title: "Add the standard email signature", detail: "Open Your email signature at the top of this page. Add your full name, work email, phone and a photo, click Save my details, then Copy signature. In Gmail open Settings, Accounts and Import, add your work address under Send mail as and paste the card into its signature box. The guide beside this step walks through the whole setup." },
+  { title: "Add the standard email signature", detail: "Open the Email signature tab. Add your full name, work email, phone and a photo, click Save my details, then Copy signature. In Gmail open Settings, Accounts and Import, add your work address under Send mail as and paste the card into its signature box. The guide beside this step walks through the whole setup." },
   { title: "Add your work mail to your phone", detail: "Turn on the work account in your phone mail app so replies reach you." },
   { title: "Download the contractor form and send it to clientsuccess@agiele.com", detail: "Download the form for where you work: W-9 if you are in the United States (runbusinessos.vercel.app/assets/forms/fw9.pdf), W-8BEN if you are outside the United States (runbusinessos.vercel.app/assets/forms/fw8ben.pdf). Fill it in, sign it, save it as a PDF and email it to clientsuccess@agiele.com. If a form card is waiting for you on this page, you can fill and sign it there instead." },
-  { title: "Tell your manager you are set up", detail: "Reply to the onboarding mail once everything above is done." },
-  { title: "Sign in to https://app.getjuno.com/ using your company email address", detail: "Open app.getjuno.com in a browser, sign in with your company email address and the first password your manager shared, then set your own password." },
+  { title: "Tell the team you are set up", detail: "Reply to the onboarding mail once everything above is done." },
+  { title: "Sign in to https://app.getjuno.com/ using your company email address", detail: "Open app.getjuno.com in a browser, sign in with your company email address and the first password you were given, then set your own password." },
 ];
 
 /* One onboarding workflow: admin steps and employee steps mixed in the order
@@ -770,7 +770,7 @@ const ONBOARD_FLOW_ORDER = [
   ["admin", "Add them to the shared drive folders"],
   ["admin", "Collect the tax form and Schedule C"],
   ["employee", "Download the contractor form and send it to clientsuccess@agiele.com"],
-  ["employee", "Tell your manager you are set up"],
+  ["employee", "Tell the team you are set up"],
 ];
 const ONBOARD_FLOW = ONBOARD_FLOW_ORDER.map(([side, title]) => {
   const src = (side === "admin" ? ONBOARD_ADMIN_STEPS : ONBOARD_EMPLOYEE_STEPS).find((x) => x.title === title) || {};
@@ -784,7 +784,7 @@ function inviteNoteText(o) {
   if (o.access) lines.push("", o.access);
   lines.push("", "To get in:");
   if (o.url) {
-    lines.push("1. Open this link and choose your password", "   " + o.url, "2. Pick a password. You land in Business OS straight away", "3. Open Onboarding in the app for the steps to complete");
+    lines.push("1. Open this link and choose your password", "   " + o.url, "2. Pick a password of at least 8 characters. You land in Business OS straight away", "3. Open Onboarding in the app for the steps to complete");
     lines.push("", "The link is yours alone and works for the next 24 hours. If it has expired, press Forgot password? on the sign in page.");
   } else {
     lines.push("1. Open " + o.origin + "/login and press Forgot password?", "2. Open the email that arrives and pick a password", "3. Open Onboarding in the app for the steps to complete");
@@ -822,11 +822,11 @@ const ONBOARD_GUIDE = [
     key: "email",
     label: "Log in to your work email",
     steps: [
-      "Your work address is firstname@agiele.com. Your manager sends it with the first password when your seat is opened.",
+      "Your work address is firstname@agiele.com. The team sends it with the first password when your seat is opened.",
       "Open mail.google.com in a browser and sign in with the work address and the first password.",
       "Set a new password you keep to yourself, at least 12 characters. Do not reuse a personal one.",
       "If it asks for a phone number for recovery, use your own mobile number.",
-      "Send one test mail to your manager to confirm it sends and receives.",
+      "Send one test mail to clientsuccess@agiele.com to confirm it sends and receives.",
     ],
     preview: `<div style="border:1px solid #e2e8f0;border-radius:12px;padding:16px;background:#fff;max-width:300px">
         <div style="font-weight:640;margin-bottom:10px">Sign in</div>
@@ -843,7 +843,7 @@ const ONBOARD_GUIDE = [
       "iPhone: Settings, then Mail, then Accounts, then Add Account, then Google.",
       "Android: open the Gmail app, tap your photo, then Add another account, then Google.",
       "Sign in with the work address and the new password you set.",
-      "Allow mail and calendar when it asks. Leave contacts off unless your manager asked for it.",
+      "Allow mail and calendar when it asks. Leave contacts off unless the team asked for it.",
       "Send a mail from the phone to confirm the account is the work one.",
     ],
     preview: `<div style="border:1px solid #e2e8f0;border-radius:18px;padding:14px;background:#fff;max-width:220px">
@@ -861,9 +861,9 @@ const ONBOARD_GUIDE = [
     key: "signature",
     label: "Set up your email signature",
     steps: [
-      "Open Your email signature at the top of Onboarding. Type your full name, your work email and your phone number, upload a clear square photo of yourself, and paste your own Calendly link in Booking link if you have one. Without one, the house booking link is used.",
+      "Open the Email signature tab. Type your full name, your work email and your phone number, upload a clear square photo of yourself, and paste your own Calendly link in Booking link if you have one. Without one, the house booking link is used.",
       "Click Save my details, then Copy signature. The card is copied as formatted text, ready to paste.",
-      "Sign in at mail.hostinger.com with your work address and the first password your manager gave you, then set a new password you keep to yourself.",
+      "Sign in at mail.hostinger.com with your work address and the first password you were given, then set a new password you keep to yourself.",
       "Open Gmail with your personal account, click the gear, then See all settings, then Accounts and Import.",
       "Under Send mail as click Add another email address. Name: your full name. Email: your work address. Untick Treat as an alias. Click Next.",
       "SMTP server smtp.hostinger.com, port 587, Secured connection using TLS, username your work address, password your new work password. Click Add account.",
@@ -886,7 +886,7 @@ const ONBOARD_GUIDE = [
       "Head and shoulders in the frame, face in the top half, looking straight at the camera.",
       "No sunglasses, no hat, no heavy filters or edits.",
       "Crop to a square, about 1000 by 1000 pixels, save as JPG or PNG named firstname-headshot.",
-      "Send the file to your manager. It goes on your profile and your mail account.",
+      "Send the file to clientsuccess@agiele.com. It goes on your profile and your mail account.",
     ],
     preview: `<div style="display:flex;gap:14px;flex-wrap:wrap;align-items:flex-start">
         <div style="width:150px;height:150px;border-radius:12px;border:1px solid #e2e8f0;background:#eef2f7;position:relative;overflow:hidden">
@@ -917,8 +917,8 @@ const ONBOARD_GUIDE = [
     label: "Sign in to Business OS",
     steps: [
       "Open runbusinessos.vercel.app/login and sign in with your work email and the password you chose.",
-      "You land inside Plan 99 with the companies your manager ticked for you.",
-      "You only see the sections you were given. If one is missing, ask your manager, they can add it on Team.",
+      "You land inside your workspace with the companies set up for you.",
+      "You only see the sections you were given. If one is missing, ask the team, they can add it on Team.",
       "Open Onboarding and tick these steps as you finish them.",
       "Do not share your login. Everyone gets their own seat.",
     ],
@@ -1823,12 +1823,12 @@ async function renderOnboarding(view, team) {
     return base.map((x) => ({ side: x.side === "employee" ? "employee" : "admin", title: String(x.title || "").trim(), detail: String(x.detail || "").trim() })).filter((x) => x.title);
   };
 
-  const stepRow = (t, canTick, idx, tint) => {
+  const stepRow = (t, canTick, idx, tint, noChip) => {
     const sc = t.side === "employee" ? "employee" : "admin";
     const sink = sc === "admin" ? "#16294A" : "#8a5a12";
     const pad = tint ? "9px 10px" : "9px 0";
     const wrap = tint ? `background:${sc === "admin" ? "#f3f7fc" : "#fbf7ee"};border:1px solid ${sc === "admin" ? "#c9d8ee" : "#ecd9b4"};border-radius:10px;margin-top:8px;` : "border-top:1px solid rgba(0,0,0,.08);";
-    const chip = tint ? `<span style="display:inline-block;padding:1px 7px;border-radius:999px;background:${sc === "admin" ? "#dbe7f7" : "#f3e3c3"};color:${sink};font-size:10px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;flex:none">${sc === "admin" ? "Admin" : "Employee"}</span>` : "";
+    const chip = (tint && !noChip) ? `<span style="display:inline-block;padding:1px 7px;border-radius:999px;background:${sc === "admin" ? "#dbe7f7" : "#f3e3c3"};color:${sink};font-size:10px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;flex:none">${sc === "admin" ? "Admin" : "Employee"}</span>` : "";
     if (isBoss && state.obEdit === t.id) {
       return `<div style="${tint ? "margin-top:8px;" : ""}padding:10px 0;border-top:1px solid #eef2f7" data-obeditrow="${esc(t.id)}">
         <input class="input" data-obetitle value="${esc(t.title || "")}" placeholder="Step title" style="width:100%" />
@@ -1920,7 +1920,7 @@ async function renderOnboarding(view, team) {
   /* The signature block: five fields, then the card built from them, then
      Copy signature. The photo is squared off and uploaded by the app, so no
      one has to collect photos or phone numbers by hand. */
-  const sigOwnHtml = (prof, dft) => `<div class="sec"><div class="sec-head"><h2>Your email signature</h2><span class="mini">Built from your details, then copied into Gmail</span></div>
+  const sigOwnHtml = (prof, dft, bare) => `<div class="sec">${bare ? "" : `<div class="sec-head"><h2>Your email signature</h2><span class="mini">Built from your details, then copied into Gmail</span></div>`}
     <div class="card">
       <div class="mini">Fill this in once and the card below is built from it. Copy signature puts it on the clipboard as formatted text, ready to paste in the signature box of your work address in Gmail. The guide on the Add the standard email signature step has the whole setup, including adding the work address in Gmail.</div>
       <div style="margin-top:12px">${sigFormHtml(prof, dft)}</div>
@@ -1991,14 +1991,24 @@ async function renderOnboarding(view, team) {
     const myTax = taxForms.filter((f) => String(f.email || "").toLowerCase() === myEmail);
     const myDocs = myTax.some((f) => (TAX_FORMS[f.form_code] || {}).doc);
     const myTaxHtml = myTax.length
-      ? `<div class="sec"><div class="sec-head"><h2>${myDocs ? "Your forms to sign" : "Your tax form"}</h2><span class="mini">${myTax.every((f) => f.status === "signed") ? "signed" : "fill in and sign"}</span></div>${myTax.map((f) => taxFormPanelHtml(f, false)).join("")}<div class="stat-sub">${myDocs ? "Read each document, fill in the fields, draw your signature, then sign. Your manager keeps the signed copy." : "Where you work decides the form. Fill in the fields, draw your signature, then sign. Your manager keeps the signed copy."}</div></div>`
+      ? `<div class="sec"><div class="sec-head"><h2>${myDocs ? "Your forms to sign" : "Your tax form"}</h2><span class="mini">${myTax.every((f) => f.status === "signed") ? "signed" : "fill in and sign"}</span></div>${myTax.map((f) => taxFormPanelHtml(f, false)).join("")}<div class="stat-sub">${myDocs ? "Read each document, fill in the fields, draw your signature, then sign. The signed copy is kept on file." : "Where you work decides the form. Fill in the fields, draw your signature, then sign. The signed copy is kept on file."}</div></div>`
       : "";
-    view.innerHTML = `${sigOwnHtml(myProf, myDft)}<div class="sec"><div class="sec-head"><h2>Your onboarding</h2><span class="mini">${esc(progress(mine))}</span></div>
+    const myTab = state.empTab === "signature" ? "signature" : "onboarding";
+    const obSec = `<div class="sec"><div class="sec-head"><h2>Your onboarding</h2><span class="mini">${esc(progress(mine))}</span></div>
       ${mine.length
-        ? `<div class="card" style="padding:12px 16px 16px">${mine.map((t, i) => stepRow(t, true, i, true)).join("")}</div>
-           <div class="stat-sub">Work down the list one step at a time. Click a step to see the instructions and how it should look, then tick it when it is done. Your manager handles the account setup, so those steps stay on their list.</div>`
-        : `<div class="empty">Nothing on your list yet. Your manager will add the steps when your account is ready.</div>`}
-    </div>${myTaxHtml}`;
+        ? `<div class="card" style="padding:12px 16px 16px">${mine.map((t, i) => stepRow(t, true, i, true, true)).join("")}</div>
+           <div class="stat-sub">Work down the list one step at a time. Click a step to see the instructions and how it should look, then tick it when it is done.</div>`
+        : `<div class="empty">Nothing on your list yet. The steps appear here as soon as your account is set up.</div>`}
+    </div>`;
+    view.innerHTML = `<div class="tabs" style="margin:0 0 14px">${[["onboarding", "Onboarding"], ["signature", "Email signature"]].map((t) => `<button class="tab${myTab === t[0] ? " on" : ""}" type="button" data-emptab="${t[0]}">${esc(t[1])}</button>`).join("")}</div>
+      <div data-emptabpanel="onboarding" class="${myTab === "onboarding" ? "" : "hide"}">${obSec}</div>
+      <div data-emptabpanel="signature" class="${myTab === "signature" ? "" : "hide"}">${sigOwnHtml(myProf, myDft, true)}</div>
+      ${myTaxHtml}`;
+    view.querySelectorAll("[data-emptab]").forEach((b) => b.addEventListener("click", () => {
+      state.empTab = b.dataset.emptab;
+      view.querySelectorAll("[data-emptab]").forEach((x) => x.classList.toggle("on", x.dataset.emptab === state.empTab));
+      view.querySelectorAll("[data-emptabpanel]").forEach((pn) => pn.classList.toggle("hide", pn.dataset.emptabpanel !== state.empTab));
+    }));
     wireTicks();
     wireOpens();
     wireObTog();
