@@ -112,7 +112,7 @@ module.exports = async function handler(req, res) {
   if (!Array.isArray(tm) || !tm.length) { res.status(403).json({ ok: false, error: "Add the person to the team first." }); return; }
 
   /* 4. the invite always speaks for the Agiele workspace, whatever the row is
-     called (Ujwal's call, 2026-12-19: the workspace row reads "Plan 99"). */
+     called (team call, 2026-12-19: the workspace row reads "Plan 99"). */
   const workspace = "Agiele";
 
   const o = { to: to, name: name || clean((tm[0] || {}).name), workspace: workspace, access: access, link: origin, url: "" };
