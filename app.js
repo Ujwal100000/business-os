@@ -3415,18 +3415,25 @@ async function renderView() {
       let shown = list.filter(hit);
       const repTabsHtml = ownScope ? `<div class="mini" style="margin-bottom:10px">These are the leads assigned to you.</div>`
         : `<div class="tabs" style="margin-bottom:6px">${repChoices.map((r) => `<button class="tab${r.email === repNow ? " on" : ""}" data-rep="${esc(r.email)}">${esc(r.name)} ${n0(repCount(r.email))}</button>`).join("")}</div>`;
-      const repOpts = (id) => `<select class="input" id="${id}" style="max-width:190px"><option value="">Pick a person</option>${assignPeople(mine).map((r) => `<option value="${esc(r.email)}">${esc(r.name)}</option>`).join("")}</select>`;
+      /* The people picker is multi select: tap as many as needed. One person
+         takes everything shown, several share it in turn so counts stay even. */
+      const asgAll = assignPeople(mine);
+      const nameSeen = {};
+      asgAll.forEach((r) => { nameSeen[r.name] = (nameSeen[r.name] || 0) + 1; });
+      const asgLabel = (r) => (nameSeen[r.name] > 1 ? r.name + " (" + r.email.split("@")[0] + ")" : r.name);
+      const picked = (state.asgPick || []).filter((e) => asgAll.some((r) => r.email === e));
+      state.asgPick = picked;
+      const pickHint = picked.length === 0 ? "Pick one or more people above."
+        : picked.length === 1 ? "All of them go to " + repName(picked[0]) + "."
+        : "Shared in turn between " + picked.map((e) => repName(e)).join(", ") + ", oldest leads first, so each person gets the same count.";
       const assignCard = ownScope ? "" : `<div class="card" style="margin-bottom:12px">
-        <div class="mini">Assign the leads listed below</div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px">
-          ${repOpts("asgOne")}
-          <button class="btn" type="button" id="asgOneBtn">Assign the ${n0(shown.length)} shown to this person</button>
-          <span class="mini">or</span>
-          ${repOpts("asgA")}
-          ${repOpts("asgB")}
-          <button class="btn btn-primary" type="button" id="asgSplitBtn">Split the ${n0(shown.length)} shown evenly</button>
+        <div class="mini">Assign the leads listed below to</div>
+        <div class="tabs" style="margin-top:8px;margin-bottom:0">${asgAll.map((r) => `<button class="tab${picked.indexOf(r.email) >= 0 ? " on" : ""}" type="button" data-asgpick="${esc(r.email)}">${esc(asgLabel(r))}</button>`).join("")}</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px">
+          <button class="btn btn-primary" type="button" id="asgGo"${picked.length ? "" : " disabled"}>Assign the ${n0(shown.length)} shown</button>
+          <span class="mini">${esc(pickHint)}</span>
         </div>
-        <div class="mini" style="margin-top:8px">What gets assigned is the list in the tabs below: pick Everyone, Unassigned or one person, a stage, and the search box narrows it further. A split puts the first half, oldest leads first, on the first person and the rest on the second. Each lead can also be moved on its own record.</div>
+        <div class="mini" style="margin-top:8px">Tap the names to pick more than one. What gets assigned is the list in the tabs below: pick Everyone, Unassigned or one person, a stage, and the search box narrows it further. Each lead can also be moved on its own record.</div>
       </div>`;
       view.innerHTML = `<div class="grid g4">
         ${kpi("Contacts", n0(mine.length), ownScope ? "Assigned to you" : "Outbound and SEO leads for " + c.name)}
@@ -3462,41 +3469,33 @@ async function renderView() {
         const rows = list.filter((l) => !q2 || [l.name, l.company, l.contact_name, l.email].some((v) => String(v || "").toLowerCase().indexOf(q2) >= 0));
         listEl.innerHTML = rows.length ? rows.slice(0, 300).map((l) => leadRowHtml(l, l.id === state.leadId)).join("") : `<div class="mini" style="padding:12px 4px">${list.length ? "No match." : "Nothing in this stage."}</div>`;
         shown = rows;
-        const ob = view.querySelector("#asgOneBtn");
-        if (ob && !ob.disabled) ob.textContent = "Assign the " + n0(rows.length) + " shown to this person";
-        const sb = view.querySelector("#asgSplitBtn");
-        if (sb && !sb.disabled) sb.textContent = "Split the " + n0(rows.length) + " shown evenly";
+        const gb = view.querySelector("#asgGo");
+        if (gb && !gb.disabled) gb.textContent = "Assign the " + n0(rows.length) + " shown";
       });
       view.querySelectorAll(".tab[data-stage]").forEach((el) => el.addEventListener("click", () => { state.pipelineStage = el.dataset.stage; renderView(); }));
       view.querySelectorAll(".tab[data-rep]").forEach((el) => el.addEventListener("click", () => { state.pipelineRep = el.dataset.rep; state.pipelineStage = "All"; renderView(); }));
-      const oneBtn = view.querySelector("#asgOneBtn");
-      if (oneBtn) oneBtn.addEventListener("click", async () => {
-        const who = (view.querySelector("#asgOne").value || "");
-        if (!who) { toast("Pick a person first."); return; }
-        if (!shown.length) { toast("No leads in this view."); return; }
-        const n = shown.length;
-        oneBtn.disabled = true; oneBtn.textContent = "Assigning...";
-        const err = await assignLeads(shown.map((l) => l.id), who);
-        if (err) { toast(err); oneBtn.disabled = false; oneBtn.textContent = "Assign the " + n0(n) + " shown to this person"; return; }
-        dropLeadCache();
-        toast(n0(n) + " leads assigned to " + repName(who) + ".");
+      view.querySelectorAll("[data-asgpick]").forEach((b2) => b2.addEventListener("click", () => {
+        const em = b2.dataset.asgpick;
+        const cur = (state.asgPick || []).slice();
+        const at = cur.indexOf(em);
+        if (at >= 0) cur.splice(at, 1); else cur.push(em);
+        state.asgPick = cur;
         renderView();
-      });
-      const splitBtn = view.querySelector("#asgSplitBtn");
-      if (splitBtn) splitBtn.addEventListener("click", async () => {
-        const a = (view.querySelector("#asgA").value || ""), b = (view.querySelector("#asgB").value || "");
-        if (!a || !b) { toast("Pick two people first."); return; }
-        if (a === b) { toast("Pick two different people."); return; }
+      }));
+      const goBtn = view.querySelector("#asgGo");
+      if (goBtn) goBtn.addEventListener("click", async () => {
+        const who = (state.asgPick || []).slice();
+        if (!who.length) { toast("Pick one or more people first."); return; }
+        if (!shown.length) { toast("No leads in this view."); return; }
         const order = shown.slice().sort((x, y) => String(x.created_at || "").localeCompare(String(y.created_at || "")));
-        if (!order.length) { toast("No leads in this view."); return; }
-        const n = order.length;
-        const half = Math.ceil(n / 2);
-        splitBtn.disabled = true; splitBtn.textContent = "Splitting...";
-        const e1 = await assignLeads(order.slice(0, half).map((l) => l.id), a);
-        const e2 = e1 ? "" : await assignLeads(order.slice(half).map((l) => l.id), b);
-        if (e1 || e2) { toast(e1 || e2); splitBtn.disabled = false; splitBtn.textContent = "Split the " + n0(n) + " shown evenly"; return; }
+        const buckets = {};
+        order.forEach((l, i) => { const k = who[i % who.length]; (buckets[k] = buckets[k] || []).push(l.id); });
+        goBtn.disabled = true; goBtn.textContent = "Assigning...";
+        let err = "";
+        for (const k of Object.keys(buckets)) { err = await assignLeads(buckets[k], k); if (err) break; }
+        if (err) { toast(err); goBtn.disabled = false; goBtn.textContent = "Assign the " + n0(order.length) + " shown"; return; }
         dropLeadCache();
-        toast(n0(half) + " leads to " + repName(a) + ", " + n0(n - half) + " to " + repName(b) + ".");
+        toast(n0(order.length) + " leads assigned. " + Object.keys(buckets).map((k) => repName(k) + " " + buckets[k].length).join(", ") + ".");
         renderView();
       });
       if (state.leadId) loadLeadPanel(state.leadId);
