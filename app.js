@@ -1163,6 +1163,8 @@ const SIG = {
   bookUrl: "https://calendly.com/clientsuccess-agiele/30min",
   addr: "3553 Tyco Dr, Riverside, CA 92501",
   motto: "BUILD BOLD. GROW CONFIDENT.",
+  referral: "Earn $1,000 per referral",
+  referralNote: "Paid on every successful client you send us.",
   notice: "Confidentiality notice: This email and any attachments are confidential and may be privileged. If you received this in error, please notify the sender and delete all copies.",
   assets: "https://runbusinessos.vercel.app/assets/sig/",
 };
@@ -1235,7 +1237,12 @@ function sigCardHtml(p) {
       </td></tr>
     </table>
   </td></tr>
-  <tr><td align="center" style="padding:12px 22px;background:#16294A;${F}font-size:10px;font-weight:bold;letter-spacing:2.4px;color:#E0A44A;">${SIG.motto}</td></tr>
+  <tr><td style="padding:11px 22px;background:#16294A;">
+    <table cellpadding="0" cellspacing="0" border="0" role="presentation" width="100%" style="border-collapse:collapse;"><tr>
+      <td style="${F}font-size:10px;font-weight:bold;letter-spacing:2.4px;color:#E0A44A;white-space:nowrap;">${SIG.motto}</td>
+      <td align="right" style="${F}font-size:10px;line-height:1.45;padding-left:14px;"><span style="font-weight:bold;color:#FFFFFF;">${SIG.referral}</span><br /><span style="font-size:9px;color:#C9D6EA;">${SIG.referralNote}</span></td>
+    </tr></table>
+  </td></tr>
   <tr><td style="padding:14px 22px 18px 22px;background:#FFFFFF;${F}font-size:10px;line-height:1.5;color:#94A3B8;">${SIG.notice}</td></tr>
 </table>`;
 }
