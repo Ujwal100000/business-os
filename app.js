@@ -3484,7 +3484,7 @@ async function renderView() {
         <div class="split">
           <div class="card split-list">
             <input class="input" id="leadSearch" placeholder="Search company or contact" value="${esc(state.leadQ || "")}" style="width:100%" />
-            ${ownScope ? "" : `<div class="sel-bar" id="selBar"${selCount ? "" : " hidden"}><span class="mini"><strong id="selN">${n0(selCount)}</strong> ticked. Assign to:</span>${asgAll.map((r) => `<button class="btn" type="button" data-selto="${esc(r.email)}">${esc(asgLabel(r))}</button>`).join("")}</div>`}
+            ${ownScope ? "" : `<div class="sel-bar" id="selBar"${selCount ? "" : " hidden"}><div class="mini" style="width:100%"><strong id="selN">${n0(selCount)}</strong> ticked. Assign them to:</div>${asgAll.map((r) => `<button class="btn" type="button" data-selto="${esc(r.email)}">${esc(asgLabel(r))}</button>`).join("")}</div>`}
             <div class="lead-list" id="leadList">${shown.length ? shown.slice(0, 300).map((l) => ownScope ? leadRowHtml(l, l.id === state.leadId) : pickRowHtml(l, l.id === state.leadId, (state.leadSel || []).indexOf(l.id) >= 0)).join("") : `<div class="mini" style="padding:12px 4px">${list.length ? "No match." : "Nothing in this stage."}</div>`}</div>
             ${shown.length > 300 ? `<div class="mini" style="margin-top:8px">Showing the first 300 of ${n0(shown.length)}. Search narrows it.</div>` : ""}
           </div>
