@@ -3447,13 +3447,32 @@ async function renderView() {
       </div>`;
       function asgRefresh() {
         const who = (state.asgPick || []).slice();
+        const live = shown.filter((l) => (state.leadSel || []).indexOf(l.id) >= 0).length;
         const gb = view.querySelector("#asgGo");
         const hint = view.querySelector("#asgHint");
-        const n = selCount || shown.length;
-        if (gb) { gb.disabled = !who.length || !n; gb.textContent = "Assign the " + n0(n) + " " + (selCount ? "ticked" : "shown") + (who.length ? " to " + who.map((e) => repName(e)).join(" and ") : ""); }
+        const n = live || shown.length;
+        if (gb) { gb.disabled = !who.length || !n; gb.textContent = "Assign the " + n0(n) + " " + (live ? "ticked" : "shown") + (who.length ? " to " + who.map((e) => repName(e)).join(" and ") : ""); }
         if (hint) hint.textContent = who.length <= 1 ? "Tick one or more names above." : "Shared in turn between " + who.map((e) => repName(e)).join(", ") + ", oldest leads first, so each person gets the same count.";
         const nb = view.querySelector("#selNone");
-        if (nb) nb.disabled = !selCount;
+        if (nb) nb.disabled = !live;
+        const bar = view.querySelector("#selBar");
+        if (bar) bar.hidden = !live;
+        const sn = view.querySelector("#selN");
+        if (sn) sn.textContent = n0(live);
+      }
+      /* Quick move for ticked leads: one click on a name sends the ticked
+         leads to that person. Shown only while something is ticked. */
+      async function assignTicked(email) {
+        const ids = selIds();
+        if (!ids.length) { toast("Tick the leads you want to move first."); return; }
+        const bar = view.querySelector("#selBar");
+        if (bar) bar.querySelectorAll("button").forEach((b) => { b.disabled = true; });
+        const err = await assignLeads(ids, email);
+        if (err) { toast(err); if (bar) bar.querySelectorAll("button").forEach((b) => { b.disabled = false; }); return; }
+        dropLeadCache();
+        state.leadSel = [];
+        toast(n0(ids.length) + " leads assigned to " + repName(email) + ".");
+        renderView();
       }
       view.innerHTML = `<div class="grid g4">
         ${kpi("Contacts", n0(mine.length), ownScope ? "Assigned to you" : "Outbound and SEO leads for " + c.name)}
@@ -3465,6 +3484,7 @@ async function renderView() {
         <div class="split">
           <div class="card split-list">
             <input class="input" id="leadSearch" placeholder="Search company or contact" value="${esc(state.leadQ || "")}" style="width:100%" />
+            ${ownScope ? "" : `<div class="sel-bar" id="selBar"${selCount ? "" : " hidden"}><span class="mini"><strong id="selN">${n0(selCount)}</strong> ticked. Assign to:</span>${asgAll.map((r) => `<button class="btn" type="button" data-selto="${esc(r.email)}">${esc(asgLabel(r))}</button>`).join("")}</div>`}
             <div class="lead-list" id="leadList">${shown.length ? shown.slice(0, 300).map((l) => ownScope ? leadRowHtml(l, l.id === state.leadId) : pickRowHtml(l, l.id === state.leadId, (state.leadSel || []).indexOf(l.id) >= 0)).join("") : `<div class="mini" style="padding:12px 4px">${list.length ? "No match." : "Nothing in this stage."}</div>`}</div>
             ${shown.length > 300 ? `<div class="mini" style="margin-top:8px">Showing the first 300 of ${n0(shown.length)}. Search narrows it.</div>` : ""}
           </div>
@@ -3499,6 +3519,11 @@ async function renderView() {
         state.leadSel = shown.map((l) => l.id);
         listEl.querySelectorAll("input[data-leadpick]").forEach((c) => { c.checked = true; });
         asgRefresh();
+      });
+      const selBar = view.querySelector("#selBar");
+      if (selBar) selBar.addEventListener("click", (e) => {
+        const b = e.target && e.target.closest ? e.target.closest("[data-selto]") : null;
+        if (b) assignTicked(b.dataset.selto);
       });
       const selNoneBtn = view.querySelector("#selNone");
       if (selNoneBtn) selNoneBtn.addEventListener("click", () => {
