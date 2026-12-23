@@ -27,6 +27,7 @@ const MODULES = [
   { key: "marketing", label: "Marketing", sub: [
     { key: "social", label: "Social posts" },
     { key: "blog-plan", label: "Blog Plan" },
+    { key: "brand-assets", label: "Brand assets" },
   ] },
   { key: "technology", label: "Technology", noOverview: true, sub: [
     { key: "build", label: "Build" },
@@ -3301,6 +3302,8 @@ async function renderView() {
         <div class="card">${channels.length ? table(["Channel", "Handle", "Followers", "Posts", "Last post"], channels.map((ch) => `<tr><td>${esc(ch.platform === "instagram" ? "Instagram" : ch.platform === "facebook" ? "Facebook" : ch.platform)}</td><td class="mini">${esc(ch.handle || "")}</td><td class="num">${n0(ch.followers)}</td><td class="num">${ch.total_posts ? n0(ch.total_posts) : socialPosts.filter((p) => p.platform === ch.platform).length}</td><td class="mini">${ch.last_post_at ? new Date(ch.last_post_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "not recorded"}</td></tr>`)) : `<div class="empty">No social channels read for this company yet.</div>`}</div></div>
       <div class="sec"><div class="sec-head"><h2>Content</h2><span class="mini"><a href="#/${esc(c.slug)}/blog-plan">Open blog plan</a></span></div>
         <div class="card">${plan.length ? table(["Title", "Target query", "Stage"], plan.slice().sort((a, b) => (CONTENT_STAGES.indexOf(a.stage || "Ideated") - CONTENT_STAGES.indexOf(b.stage || "Ideated")) || String(a.title).localeCompare(String(b.title))).slice(0, 8).map((p) => `<tr><td>${esc(p.title)}</td><td class="mini">${esc(p.target_query || "not set")}</td><td><span class="pill">${esc(p.stage || "")}</span></td></tr>`)) : `<div class="empty">No blog pieces planned for this company yet.</div>`}</div></div>
+      <div class="sec"><div class="sec-head"><h2>Brand assets</h2><span class="mini"><a href="#/${esc(c.slug)}/brand-assets">Open brand assets</a></span></div>
+        <div class="card"><div class="mini">Logos, profile and cover art, brand colours and business details, each with a download button.</div></div></div>
       <div class="sec"><div class="sec-head"><h2>Search and content</h2></div>
         <div class="grid g3">
           ${kpi("Search impressions, 3 months", n0(imp90), "Google Search only")}
@@ -3308,6 +3311,74 @@ async function renderView() {
           ${kpi("Sessions, latest month", gaRecent ? n0(gaRecent.sessions) : "not measured", "GA4")}
         </div></div>`;
       break;
+
+    case "brand-assets": {
+      const kit = await get("brand_assets", { company_id: c.id }, { column: "sort_order", asc: true });
+      if (!kit.length) {
+        view.innerHTML = `<div class="empty"><strong>No brand assets yet for ${esc(c.name)}.</strong>
+          <p>Logos, artwork, colours and business details added to this company will show here with download buttons.</p></div>`;
+        break;
+      }
+      const of = (cat) => kit.filter((a) => a.category === cat);
+      const logos = of("logo"), profiles = of("profile"), covers = of("cover"), social = of("social"), docs = of("document"), colours = of("colour"), details = of("detail");
+      const fileCount = kit.filter((a) => a.file_url).length;
+      const dlHref = (a) => { const u = String(a.file_url || ""); return u + (u.indexOf("?") >= 0 ? "&" : "?") + "download=" + encodeURIComponent(a.file_name || "download"); };
+      const assetCard = (a) => `<div class="asset-card">
+          ${a.file_url ? `<a class="asset-thumb" href="${esc(a.file_url)}" target="_blank" rel="noopener" aria-label="Open ${esc(a.title)}"><img src="${esc(a.file_url)}" alt="${esc(a.title)}" loading="lazy" /></a>` : ""}
+          <div class="asset-body">
+            <div class="asset-title">${esc(a.title)}</div>
+            ${a.subtitle ? `<div class="asset-sub">${esc(a.subtitle)}</div>` : ""}
+            ${a.description ? `<div class="asset-desc">${esc(a.description)}</div>` : ""}
+            ${a.file_url ? `<div class="asset-actions"><a class="btn btn-primary btn-sm" href="${esc(dlHref(a))}" rel="noopener">Download</a><a class="link-btn" href="${esc(a.file_url)}" target="_blank" rel="noopener">Open</a></div>` : ""}
+          </div>
+        </div>`;
+      const fileSection = (title, items, emptyMsg) => `<div class="sec"><div class="sec-head"><h2>${title}</h2><span class="mini">${items.length ? n0(items.length) + (items.length === 1 ? " file" : " files") : "nothing added yet"}</span></div>
+        ${items.length ? `<div class="asset-grid">${items.map(assetCard).join("")}</div>` : `<div class="empty">${emptyMsg}</div>`}</div>`;
+      const heroLogo = logos[0] || profiles[0];
+      const swatches = colours.length ? `<div class="brand-swatches">${colours.map((s) => `<button class="swatch" type="button" data-copyhex="${esc(s.description || "")}" title="Copy ${esc(s.description || "")}"><div class="swatch-chip" style="background:${esc(s.description || "#fff")}"></div><div class="swatch-name">${esc(s.title)}</div><div class="swatch-hex">${esc(s.description || "")}</div></button>`).join("")}</div>` : `<div class="empty">No brand colours added yet.</div>`;
+      const detailsText = c.name + "\n\n" + details.map((d) => d.title + ": " + (d.description || "")).join("\n") + "\n";
+      const detailBlock = details.length ? `<div class="detail-grid">${details.map((d) => `<div class="detail-item"><div class="detail-label">${esc(d.title)}</div><div class="detail-value">${esc(d.description || "")}</div></div>`).join("")}</div>
+        <div class="brand-detail-actions"><button class="btn btn-ghost btn-sm" type="button" data-copykit="1">Copy details</button><a class="link-btn" href="#" data-dlkit="1">Download details (.txt)</a></div>`
+        : `<div class="empty">No business details added yet.</div>`;
+      view.innerHTML = `<div class="brand-hero">
+        <div class="card">
+          <div class="brand-id">
+            ${heroLogo ? `<div class="brand-mark"><img src="${esc(heroLogo.file_url)}" alt="${esc(c.name)} logo" /></div>` : ""}
+            <div>
+              <div class="mini">${esc(c.industry || "Brand")}</div>
+              <h2 class="brand-name">${esc(c.name)}</h2>
+              <div class="stat-sub">${esc(c.tagline || "No tagline entered")}</div>
+              <p class="brand-desc">${esc(c.description || "")}</p>
+              <div class="mini" style="margin-top:8px">${c.domain ? `<a href="https://${esc(c.domain)}" target="_blank" rel="noopener">${esc(c.domain)}</a>` : "Website not live yet"} · ${n0(fileCount)} downloadable ${fileCount === 1 ? "file" : "files"}</div>
+            </div>
+          </div>
+        </div>
+        <div class="card"><h3>Brand colours</h3>${swatches}</div>
+      </div>
+      ${fileSection("Logos and marks", logos, "No logos added yet.")}
+      ${fileSection("Profile and cover art", profiles.concat(covers), "No profile or cover art added yet.")}
+      ${fileSection("Social and marketing material", social.concat(docs), "No social or marketing material added yet.")}
+      <div class="sec"><div class="sec-head"><h2>Business details</h2><span class="mini">Ready to copy into profiles, invoices and briefs</span></div>
+        <div class="card">${detailBlock}</div></div>`;
+      view.querySelectorAll("[data-copyhex]").forEach((b) => b.addEventListener("click", async () => {
+        try { await navigator.clipboard.writeText(b.dataset.copyhex || ""); toast((b.dataset.copyhex || "") + " copied"); } catch (e) { toast("Could not copy"); }
+      }));
+      const copyDetails = view.querySelector("[data-copykit]");
+      if (copyDetails) copyDetails.addEventListener("click", async () => {
+        try { await navigator.clipboard.writeText(detailsText); toast("Business details copied"); } catch (e) { toast("Could not copy"); }
+      });
+      const dlDetails = view.querySelector("[data-dlkit]");
+      if (dlDetails) dlDetails.addEventListener("click", (ev) => {
+        ev.preventDefault();
+        const blob = new Blob([detailsText], { type: "text/plain;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url; a.download = (c.slug || "brand") + "-brand-details.txt";
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1500);
+      });
+      break;
+    }
 
     case "social": {
       const platName = (p) => (p === "instagram" ? "Instagram" : p === "facebook" ? "Facebook" : p === "linkedin" ? "LinkedIn" : p);
