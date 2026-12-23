@@ -40,6 +40,10 @@ const MODULES = [
   { key: "profile", label: "Company profile" },
 ];
 
+/* Every module owns a Playbook sub-tab, always last in its strip. */
+const isPlaybookKey = (key) => typeof key === "string" && key.slice(-9) === "-playbook";
+MODULES.forEach((m) => { m.sub = (m.sub || []).concat([{ key: m.key + "-playbook", label: "Playbook" }]); });
+
 /* Each module owns its own sub-items, so a sub-item can never drift into the
    wrong group. NAV_ITEMS flattens them for routing and titles. */
 const SUB_ITEMS = MODULES.reduce((acc, m) => acc.concat(m.sub || []), []);
@@ -51,8 +55,9 @@ function moduleAllowed(key) {
   /* Onboarding is always open: a new hire limited to one section still needs
      the checklist of things to do before the first day. */
   if (key === "onboarding") return true;
-  /* Access is the place where a rule is set, so it stays with owners and admins. */
-  if (key === "access") return !!(state.isBoss);
+  /* Access and its playbook are the place where a rule is set, so they stay
+     with owners and admins. */
+  if (key === "access" || key.indexOf("access-") === 0) return !!(state.isBoss);
   const list = state.access && state.access.modules ? state.access.modules : null;
   if (!list || !list.length) return true;
   if (list.indexOf(key) >= 0) return true;
@@ -236,7 +241,8 @@ function renderNav() {
   $("moduleNav").innerHTML = MODULES.filter((x) => moduleAllowed(x.key)).map((x) => {
     const kidOn = (x.sub || []).some((k) => k.key === m);
     const cls = m === x.key ? " on" : kidOn ? " grp" : "";
-    return `<button class="module-item${cls}${x.sub ? " has-sub" : ""}" data-mod="${x.key}">${x.label}</button>`;
+    const realSub = (x.sub || []).filter((k) => !isPlaybookKey(k.key));
+    return `<button class="module-item${cls}${realSub.length ? " has-sub" : ""}" data-mod="${x.key}">${x.label}</button>`;
   }).join("");
   $("moduleNav").querySelectorAll(".module-item").forEach((el) => {
     el.addEventListener("click", () => {
@@ -261,7 +267,7 @@ function renderSubNav(parent) {
   const self = MODULES.find((x) => x.key === state.module && x.sub);
   const owner = parent ? MODULES.find((x) => x.key === parent.key) : self || null;
   if (!owner) { el.innerHTML = ""; return; }
-  const tabs = (owner.noOverview ? [] : [{ key: owner.key, label: owner.label + " overview" }]).concat(owner.sub.filter((k) => moduleAllowed(k.key)));
+  const tabs = (owner.noOverview ? [] : [{ key: owner.key, label: owner.label === "Overview" ? "Overview" : owner.label + " overview" }]).concat(owner.sub.filter((k) => moduleAllowed(k.key)));
   el.innerHTML = tabs.map((k) => `<button class="subnav-tab${state.module === k.key ? " on" : ""}" data-mod="${k.key}">${k.label}</button>`).join("");
   el.querySelectorAll(".subnav-tab").forEach((b) => {
     b.addEventListener("click", () => {
@@ -3129,6 +3135,103 @@ document.addEventListener("click", (e) => {
   else location.hash = target;
 });
 
+/* ---------------- playbooks ---------------- */
+/* Every module has a Playbook sub-tab. The guides ship with the app in
+   playbooks.js, so the same reference opens for every company and nothing is
+   fetched from the database. */
+function pbFallbackCopy(text, done) {
+  const ta = document.createElement("textarea");
+  ta.value = text;
+  ta.setAttribute("readonly", "");
+  ta.style.position = "fixed";
+  ta.style.opacity = "0";
+  document.body.appendChild(ta);
+  ta.select();
+  try { document.execCommand("copy"); done(); } catch (e) { toast("Copy failed"); }
+  document.body.removeChild(ta);
+}
+
+function pbSectionsHtml(pb, idx, moduleKey, slug) {
+  const chapter = pb.chapters[idx] || { sections: [] };
+  return (chapter.sections || []).map((sec) => {
+    if (sec.type === "lead") return `<p class="pb-lead">${esc(sec.text || "")}</p>`;
+    const title = sec.title ? `<div class="pb-sec-title">${esc(sec.title)}</div>` : "";
+    if (sec.type === "callout") return `<div class="pb-callout">${title}<p>${esc(sec.text || "")}</p></div>`;
+    if (sec.type === "steps") return `<div class="pb-block">${title}<ol class="pb-steps">${(sec.items || []).map((t) => `<li>${esc(t)}</li>`).join("")}</ol></div>`;
+    if (sec.type === "checklist") return `<div class="pb-block">${title}<ul class="pb-check">${(sec.items || []).map((t) => `<li><span class="pb-box" aria-hidden="true"></span><span>${esc(t)}</span></li>`).join("")}</ul></div>`;
+    if (sec.type === "bullets") return `<div class="pb-block">${title}<ul class="pb-list">${(sec.items || []).map((t) => `<li>${esc(t)}</li>`).join("")}</ul></div>`;
+    if (sec.type === "table") {
+      const heads = (sec.headers || []).map((h) => `<th>${esc(h)}</th>`).join("");
+      const rows = (sec.rows || []).map((r) => `<tr>${(r || []).map((v) => `<td>${esc(v)}</td>`).join("")}</tr>`).join("");
+      return `<div class="pb-block">${title}<div class="pb-table-wrap"><table class="pb-table"><thead><tr>${heads}</tr></thead><tbody>${rows}</tbody></table></div></div>`;
+    }
+    if (sec.type === "templates") {
+      const cards = (sec.items || []).map((t) => `<div class="pb-tmpl"><div class="pb-tmpl-head"><span class="pb-tmpl-title">${esc(t.title || "")}</span><button class="pb-copy" type="button" data-copy="${encodeURIComponent(t.body || "")}">Copy</button></div><pre>${esc(t.body || "")}</pre></div>`).join("");
+      return `<div class="pb-block">${title}${cards}</div>`;
+    }
+    if (sec.type === "playbooks") {
+      const all = window.PLAYBOOKS || {};
+      const rows = Object.keys(all).map((k) => {
+        const meta = (MODULES.find((m) => m.key === k) || {}).label || (all[k] && all[k].module) || k;
+        const on = k === moduleKey ? " on" : "";
+        return `<a class="pb-dir-row${on}" href="#/${esc(k)}-playbook/${esc(slug)}"><span class="pb-dir-name">${esc(meta)}</span><span class="pb-dir-desc">${esc((all[k] && all[k].summary) || "")}</span></a>`;
+      }).join("");
+      return `<div class="pb-block">${title}${sec.text ? `<p class="pb-dir-lead">${esc(sec.text)}</p>` : ""}<div class="pb-dir">${rows}</div></div>`;
+    }
+    return "";
+  }).join("");
+}
+
+function wirePbCopy(scope) {
+  scope.querySelectorAll(".pb-copy").forEach((b) => {
+    if (b.dataset.pbBound) return;
+    b.dataset.pbBound = "1";
+    b.addEventListener("click", () => {
+      const text = decodeURIComponent(b.dataset.copy || "");
+      const done = () => toast("Copied to clipboard");
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(done).catch(() => pbFallbackCopy(text, done));
+      } else {
+        pbFallbackCopy(text, done);
+      }
+    });
+  });
+}
+
+function renderPlaybook(view, moduleKey, c) {
+  const pb = (window.PLAYBOOKS || {})[moduleKey];
+  const modLabel = (MODULES.find((m) => m.key === moduleKey) || {}).label || moduleKey;
+  if (!pb || !(pb.chapters || []).length) {
+    view.innerHTML = `<div class="empty"><strong>No playbook yet.</strong><p>This section does not have a playbook in the workspace.</p></div>`;
+    return;
+  }
+  state.pbCh = state.pbCh || {};
+  let idx = Number(state.pbCh[moduleKey] || 0);
+  if (!idx || idx < 0 || idx >= pb.chapters.length) idx = 0;
+  state.pbCh[moduleKey] = idx;
+  const slug = c ? c.slug : "";
+  const tabs = pb.chapters.map((ch, i) => `<button class="pb-tab${i === idx ? " on" : ""}" type="button" data-pb-ch="${i}">${esc(ch.label || ("Part " + (i + 1)))}</button>`).join("");
+  view.innerHTML = `<div class="pb">
+    <div class="pb-hero">
+      <div class="pb-kicker">${esc(modLabel)} playbook</div>
+      <h2 class="pb-title">${esc(pb.title || modLabel + " Playbook")}</h2>
+      <p class="pb-summary">${esc(pb.summary || "")}</p>
+    </div>
+    ${pb.chapters.length > 1 ? `<div class="pb-tabs">${tabs}</div>` : ""}
+    <div class="pb-body" id="pbBody">${pbSectionsHtml(pb, idx, moduleKey, slug)}</div>
+  </div>`;
+  view.querySelectorAll("[data-pb-ch]").forEach((b) => {
+    b.addEventListener("click", () => {
+      const i = Number(b.dataset.pbCh || 0);
+      state.pbCh[moduleKey] = i;
+      $("pbBody").innerHTML = pbSectionsHtml(pb, i, moduleKey, slug);
+      view.querySelectorAll(".pb-tab").forEach((t) => t.classList.toggle("on", Number(t.dataset.pbCh) === i));
+      wirePbCopy(view);
+    });
+  });
+  wirePbCopy(view);
+}
+
 async function renderView() {
   const c = currentCompany();
   if (!moduleAllowed(state.module)) {
@@ -3156,6 +3259,11 @@ async function renderView() {
   $("pageTitle").textContent = c.name;
   $("headRight").innerHTML = `<span class="pill">${esc(c.industry || "Industry not entered")}</span>`;
   const view = $("view");
+  /* A Playbook tab reads a guide, not live tables, so it skips the data load. */
+  if (isPlaybookKey(state.module)) {
+    renderPlaybook(view, state.module.slice(0, -9), c);
+    return;
+  }
   view.innerHTML = `<div class="empty">Loading</div>`;
 
   const search = await get("search_metrics", { company_id: c.id }, { column: "month", asc: true });
