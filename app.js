@@ -54,7 +54,7 @@ const NAV_ITEMS = MODULES.concat(SUB_ITEMS);
 function moduleAllowed(key) {
   /* Onboarding is always open: a new hire limited to one section still needs
      the checklist of things to do before the first day. */
-  if (key === "onboarding") return true;
+  if (key === "onboarding" || key.indexOf("onboarding-") === 0) return true;
   /* Access and its playbook are the place where a rule is set, so they stay
      with owners and admins. */
   if (key === "access" || key.indexOf("access-") === 0) return !!(state.isBoss);
