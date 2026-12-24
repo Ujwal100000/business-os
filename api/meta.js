@@ -300,7 +300,7 @@ module.exports = async function handler(req, res) {
         const base = {
           name: "Agiele Finance | US | Free consult request",
           locale: "en_US",
-          privacy_policy: JSON.stringify({ link: "https://finance.agiele.com/privacy" }),
+          privacy_policy: JSON.stringify({ url: "https://finance.agiele.com/privacy", link_text: "Privacy policy" }),
           follow_up_action_url: CALENDLY,
         };
         const qs = [
