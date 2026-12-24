@@ -96,6 +96,7 @@ module.exports = async function handler(req, res) {
         hasApp: !!(cfg && cfg.app_id && cfg.app_secret),
         appId: cfg && cfg.app_id ? String(cfg.app_id) : "",
         graphVersion: G,
+        loginConfigId: cfg && cfg.login_config_id ? String(cfg.login_config_id) : "",
         connected: !!(conn && conn.access_token),
         account: conn && conn.ad_account_id ? { id: conn.ad_account_id, name: conn.ad_account_name || "" } : null,
         page: conn && conn.page_id ? { id: conn.page_id, name: conn.page_name || "" } : null,
@@ -116,7 +117,7 @@ module.exports = async function handler(req, res) {
       const appSecret = clean(body.appSecret);
       const gv = clean(body.graphVersion) || G;
       if (!appId || appSecret.length < 16) { res.status(400).json({ ok: false, error: "Paste the App ID and App Secret from the Meta app settings." }); return; }
-      const up = await svc("/rest/v1/meta_app_config?on_conflict=id", "POST", [{ id: 1, app_id: appId, app_secret: appSecret, graph_version: gv, updated_at: new Date().toISOString(), updated_by: user.id }], "resolution=merge-duplicates,return=minimal");
+      const up = await svc("/rest/v1/meta_app_config?on_conflict=id", "POST", [{ id: 1, app_id: appId, app_secret: appSecret, graph_version: gv, login_config_id: clean(body.loginConfigId) || null, updated_at: new Date().toISOString(), updated_by: user.id }], "resolution=merge-duplicates,return=minimal");
       if (!up.ok) { res.status(500).json({ ok: false, error: "Could not save the app details." }); return; }
       log(true, { step: "save_app", app_id: appId });
       res.status(200).json({ ok: true, appId: appId, graphVersion: gv });

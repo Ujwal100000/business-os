@@ -910,12 +910,13 @@ async function renderAds(view) {
       <p class="mini" style="margin:0 0 14px;max-width:640px">Step 1 of 2. Create a Meta app in your developers account, then paste its App ID and App Secret here. They stay on the server and are never shown again.</p>
       <div class="field" style="max-width:420px"><label for="adsAppId">App ID</label><input class="input" id="adsAppId" placeholder="1234567890" autocomplete="off"></div>
       <div class="field" style="max-width:420px"><label for="adsAppSecret">App Secret</label><input class="input" id="adsAppSecret" type="password" placeholder="32 characters" autocomplete="off"></div>
+      <div class="field" style="max-width:420px"><label for="adsCfgId">Login configuration ID (optional)</label><input class="input" id="adsCfgId" placeholder="Paste it if you created one, otherwise leave blank" autocomplete="off"></div>
       <div id="adsMsg"></div>
       <button class="btn btn-primary" id="adsSaveApp" type="button">Save app details</button>`;
     $("adsSaveApp").addEventListener("click", async () => {
       const b = $("adsSaveApp");
       b.disabled = true; b.textContent = "Saving";
-      const r = await metaApi("save_app", { appId: $("adsAppId").value, appSecret: $("adsAppSecret").value });
+      const r = await metaApi("save_app", { appId: $("adsAppId").value, appSecret: $("adsAppSecret").value, loginConfigId: $("adsCfgId") ? $("adsCfgId").value : "" });
       if (!r.ok) { $("adsMsg").replaceChildren(msg(r.error)); b.disabled = false; b.textContent = "Save app details"; return; }
       await renderAds(view);
     });
@@ -940,10 +941,11 @@ async function renderAds(view) {
         <p class="mini" style="margin:0 0 12px">Saved app ID: ${esc(st.appId)}. Paste new values to replace them.</p>
         <div class="field" style="max-width:420px"><label for="adsAppId">App ID</label><input class="input" id="adsAppId" placeholder="1234567890" autocomplete="off"></div>
         <div class="field" style="max-width:420px"><label for="adsAppSecret">App Secret</label><input class="input" id="adsAppSecret" type="password" placeholder="32 characters" autocomplete="off"></div>
+      <div class="field" style="max-width:420px"><label for="adsCfgId">Login configuration ID (optional)</label><input class="input" id="adsCfgId" value="${esc(st.loginConfigId || "")}" placeholder="Paste it if you created one, otherwise leave blank" autocomplete="off"></div>
         <div id="adsMsg"></div>
         <button class="btn btn-primary" id="adsSaveApp" type="button">Save app details</button>`;
       $("adsSaveApp").addEventListener("click", async () => {
-        const r = await metaApi("save_app", { appId: $("adsAppId").value, appSecret: $("adsAppSecret").value });
+        const r = await metaApi("save_app", { appId: $("adsAppId").value, appSecret: $("adsAppSecret").value, loginConfigId: $("adsCfgId") ? $("adsCfgId").value : "" });
         if (!r.ok) { $("adsMsg").replaceChildren(msg(r.error)); return; }
         await renderAds(view);
       });
@@ -964,7 +966,7 @@ async function renderAds(view) {
         const r = await metaApi("save_token", { fbToken: resp.authResponse.accessToken, fbUserId: resp.authResponse.userID, expiresIn: resp.authResponse.expiresIn, scopes: ADS_SCOPE });
         if (!r.ok) { $("adsMsg").replaceChildren(msg(r.error)); b.disabled = false; b.textContent = "Connect Facebook"; return; }
         await renderAds(view);
-      }, { scope: ADS_SCOPE, return_scopes: true });
+      }, st.loginConfigId ? { config_id: st.loginConfigId, response_type: "token", override_default_response_type: true } : { scope: ADS_SCOPE, return_scopes: true });
     });
     return;
   }
