@@ -165,10 +165,18 @@ module.exports = async function handler(req, res) {
     if (action === "accounts") {
       const acc = await gget("/me/adaccounts", { fields: "id,name,account_status,currency,timezone_name,amount_spent", limit: "100" });
       const pgs = await gget("/me/accounts", { fields: "id,name", limit: "100" }).catch(() => ({ data: [] }));
+      const pages = (pgs.data || []).map((p) => ({ id: p.id, name: p.name || p.id, ig: "", followers: 0 }));
+      await Promise.all(pages.map(async (p) => {
+        try {
+          const d = await gget("/" + p.id, { fields: "instagram_business_account{username},followers_count" });
+          p.ig = d && d.instagram_business_account ? String(d.instagram_business_account.username || "") : "";
+          p.followers = d && d.followers_count ? Number(d.followers_count) || 0 : 0;
+        } catch (e) { p.ig = ""; }
+      }));
       res.status(200).json({
         ok: true,
         adAccounts: (acc.data || []).map((a) => ({ id: a.id, name: a.name || a.id, status: a.account_status, currency: a.currency || "", timezone: a.timezone_name || "" })),
-        pages: (pgs.data || []).map((p) => ({ id: p.id, name: p.name || p.id })),
+        pages,
         selected: { adAccountId: conn.ad_account_id || "", pageId: conn.page_id || "" },
       });
       return;

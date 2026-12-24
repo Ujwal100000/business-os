@@ -1021,7 +1021,7 @@ async function renderAds() {
       host = $("adsBody"); if (!host) return;
       if (!acc.ok) { host.innerHTML = `<div style="color:#b91c1c">${esc(acc.error || "Meta did not answer.")}</div>`; return; }
       const optAcc = (acc.adAccounts || []).map((a) => `<option value="${esc(a.id)}">${esc(a.name)} (${esc(a.id)})</option>`).join("");
-      const optPg = (acc.pages || []).map((p) => `<option value="${esc(p.id)}">${esc(p.name)} (${esc(p.id)})</option>`).join("");
+      const optPg = (acc.pages || []).map((p) => `<option value="${esc(p.id)}">${esc(p.name)} (${esc(p.id)})${p.ig ? " · Instagram @" + esc(p.ig) : " · no Instagram linked"}</option>`).join("");
       host.innerHTML = `
         <h3 style="margin:0 0 6px">Pick the ad account</h3>
         <p class="mini" style="margin:0 0 12px">Signed in to Facebook as ${esc(st.fbUser || "your account")}.</p>
