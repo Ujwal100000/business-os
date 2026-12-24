@@ -323,11 +323,14 @@ module.exports = async function handler(req, res) {
       }
       const leadMode = !!formId;
 
-      const camp = await step("campaign", () => gpost("/" + accId + "/campaigns", {
-        name: CAMP_NAME, objective: leadMode ? "OUTCOME_LEADS" : "OUTCOME_TRAFFIC",
-        status: "PAUSED", buying_type: "AUCTION",
-        special_ad_categories: JSON.stringify(["FINANCIAL_PRODUCTS_SERVICES"]),
-      }));
+      const camp = await step("campaign", async () => {
+        const mk = (cats) => gpost("/" + accId + "/campaigns", {
+          name: CAMP_NAME, objective: leadMode ? "OUTCOME_LEADS" : "OUTCOME_TRAFFIC",
+          status: "PAUSED", buying_type: "AUCTION",
+          special_ad_categories: JSON.stringify(cats),
+        });
+        try { return await mk(["NONE"]); } catch (e) { return await mk([]); }
+      });
 
       const mkSet = (name, budget, start, end) => step("ad set: " + name, () => {
         const payload = {
