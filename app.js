@@ -59,6 +59,8 @@ function moduleAllowed(key) {
   /* Access and its playbook are the place where a rule is set, so they stay
      with owners and admins. */
   if (key === "access" || key.indexOf("access-") === 0) return !!(state.isBoss);
+  /* Meta Ads holds the ads account and its token: owners and admins only. */
+  if (key === "ads") return !!(state.isBoss);
   const list = state.access && state.access.modules ? state.access.modules : null;
   if (!list || !list.length) return true;
   if (list.indexOf(key) >= 0) return true;
@@ -890,175 +892,188 @@ function loadFbSdk(appId, version) {
 
 const ADS_SCOPE = "ads_management,ads_read,business_management,pages_show_list,pages_read_engagement,pages_manage_ads";
 
-async function renderAds(view) {
-  const host = view.querySelector("#adsBody") || $("adsBody");
-  if (!host) return;
-  const msg = (text, kind) => {
+/* Builds the Ads tab in place. Every step looks the container up again after it
+   waits, so a second render never wires buttons that are no longer on screen. */
+async function renderAds() {
+  const host0 = $("adsBody");
+  if (!host0) return;
+  const msg = (text) => {
     const el = document.createElement("div");
-    el.style.cssText = "margin:10px 0;font-size:13px;color:" + (kind === "ok" ? "#166534" : "#b91c1c");
+    el.style.cssText = "margin:10px 0;font-size:13px;color:#b91c1c";
     el.textContent = text;
     return el;
   };
+  const say = (text) => { const m = $("adsMsg"); if (m) m.replaceChildren(msg(text)); };
+  try {
+    const st = await metaApi("status");
+    let host = $("adsBody");
+    if (!host) return;
+    if (!st.ok) { host.innerHTML = `<div style="color:#b91c1c">${esc(st.error || "Meta did not answer.")}</div>`; return; }
 
-  const st = await metaApi("status");
-  if (!st.ok) { host.innerHTML = `<div style="color:#b91c1c">${esc(st.error)}</div>`; return; }
-
-  /* Step 1: the Meta app details, once per workspace. */
-  if (!st.hasApp) {
-    host.innerHTML = `
-      <h3 style="margin:0 0 6px">Connect Meta Ads</h3>
-      <p class="mini" style="margin:0 0 14px;max-width:640px">Step 1 of 2. Create a Meta app in your developers account, then paste its App ID and App Secret here. They stay on the server and are never shown again.</p>
-      <div class="field" style="max-width:420px"><label for="adsAppId">App ID</label><input class="input" id="adsAppId" placeholder="1234567890" autocomplete="off"></div>
-      <div class="field" style="max-width:420px"><label for="adsAppSecret">App Secret</label><input class="input" id="adsAppSecret" type="password" placeholder="32 characters" autocomplete="off"></div>
-      <div class="field" style="max-width:420px"><label for="adsCfgId">Login configuration ID (optional)</label><input class="input" id="adsCfgId" placeholder="Paste it if you created one, otherwise leave blank" autocomplete="off"></div>
-      <div id="adsMsg"></div>
-      <button class="btn btn-primary" id="adsSaveApp" type="button">Save app details</button>`;
-    $("adsSaveApp").addEventListener("click", async () => {
-      const b = $("adsSaveApp");
-      b.disabled = true; b.textContent = "Saving";
-      const r = await metaApi("save_app", { appId: $("adsAppId").value, appSecret: $("adsAppSecret").value, loginConfigId: $("adsCfgId") ? $("adsCfgId").value : "" });
-      if (!r.ok) { $("adsMsg").replaceChildren(msg(r.error)); b.disabled = false; b.textContent = "Save app details"; return; }
-      await renderAds(view);
-    });
-    return;
-  }
-
-  const expiredNote = st.expired ? `<div style="color:#b91c1c;margin:8px 0">The Meta connection expired. Press Connect to renew it.</div>` : "";
-
-  /* Step 2: the Facebook login. */
-  if (!st.connected || st.expired) {
-    host.innerHTML = `
-      <h3 style="margin:0 0 6px">Connect your Facebook account</h3>
-      <p class="mini" style="margin:0 0 14px;max-width:640px">Step 2 of 2. Sign in with the Facebook account that administers the Agiele Finance page and ad account, and allow ads access.</p>
-      ${expiredNote}
-      <div id="adsMsg"></div>
-      <button class="btn btn-primary" id="adsConnect" type="button">Connect Facebook</button>
-      <button class="btn btn-ghost" id="adsEditApp" type="button" style="margin-left:8px">Change app details</button>`;
-    loadFbSdk(st.appId, st.graphVersion).catch(() => {});
-    $("adsEditApp").addEventListener("click", async () => {
+    /* Step 1: the Meta app details, once per workspace. */
+    if (!st.hasApp) {
       host.innerHTML = `
-        <h3 style="margin:0 0 6px">Meta app details</h3>
-        <p class="mini" style="margin:0 0 12px">Saved app ID: ${esc(st.appId)}. Paste new values to replace them.</p>
-        <div class="field" style="max-width:420px"><label for="adsAppId">App ID</label><input class="input" id="adsAppId" placeholder="1234567890" autocomplete="off"></div>
-        <div class="field" style="max-width:420px"><label for="adsAppSecret">App Secret</label><input class="input" id="adsAppSecret" type="password" placeholder="32 characters" autocomplete="off"></div>
-      <div class="field" style="max-width:420px"><label for="adsCfgId">Login configuration ID (optional)</label><input class="input" id="adsCfgId" value="${esc(st.loginConfigId || "")}" placeholder="Paste it if you created one, otherwise leave blank" autocomplete="off"></div>
+        <h3 style="margin:0 0 6px">Connect Meta Ads</h3>
+        <p class="mini" style="margin:0 0 14px;max-width:640px">Step 1 of 2. Create a Meta app in your developers account, then paste its App ID and App Secret here. They stay on the server and are never shown again.</p>
+        <div class="field" style="max-width:520px"><label for="adsAppId">App ID</label><input class="input" id="adsAppId" placeholder="1234567890" autocomplete="off"></div>
+        <div class="field" style="max-width:520px"><label for="adsAppSecret">App Secret</label><input class="input" id="adsAppSecret" type="password" placeholder="32 characters" autocomplete="off"></div>
+        <div class="field" style="max-width:520px"><label for="adsCfgId">Login configuration ID (optional)</label><input class="input" id="adsCfgId" placeholder="Paste it if you created one, otherwise leave blank" autocomplete="off"></div>
         <div id="adsMsg"></div>
         <button class="btn btn-primary" id="adsSaveApp" type="button">Save app details</button>`;
-      $("adsSaveApp").addEventListener("click", async () => {
+      const b = $("adsSaveApp");
+      if (b) b.addEventListener("click", async () => {
+        b.disabled = true; b.textContent = "Saving";
         const r = await metaApi("save_app", { appId: $("adsAppId").value, appSecret: $("adsAppSecret").value, loginConfigId: $("adsCfgId") ? $("adsCfgId").value : "" });
-        if (!r.ok) { $("adsMsg").replaceChildren(msg(r.error)); return; }
-        await renderAds(view);
+        if (!r.ok) { say(r.error); b.disabled = false; b.textContent = "Save app details"; return; }
+        await renderAds();
       });
-    });
-    $("adsConnect").addEventListener("click", async () => {
-      const b = $("adsConnect");
-      b.disabled = true; b.textContent = "Opening Facebook";
-      let FB;
-      try { FB = await loadFbSdk(st.appId, st.graphVersion); }
-      catch (e) { $("adsMsg").replaceChildren(msg(String(e.message || e))); b.disabled = false; b.textContent = "Connect Facebook"; return; }
-      FB.login(async (resp) => {
-        if (!resp || !resp.authResponse || !resp.authResponse.accessToken) {
-          $("adsMsg").replaceChildren(msg("Facebook did not finish the sign in. Try again and press Continue on the Facebook prompt."));
-          b.disabled = false; b.textContent = "Connect Facebook";
-          return;
-        }
-        b.textContent = "Saving";
-        const r = await metaApi("save_token", { fbToken: resp.authResponse.accessToken, fbUserId: resp.authResponse.userID, expiresIn: resp.authResponse.expiresIn, scopes: ADS_SCOPE });
-        if (!r.ok) { $("adsMsg").replaceChildren(msg(r.error)); b.disabled = false; b.textContent = "Connect Facebook"; return; }
-        await renderAds(view);
-      }, st.loginConfigId ? { config_id: st.loginConfigId, response_type: "token", override_default_response_type: true } : { scope: ADS_SCOPE, return_scopes: true });
-    });
-    return;
-  }
+      return;
+    }
 
-  /* Step 3: pick the ad account and the page. */
-  if (!st.account) {
+    const expiredNote = st.expired ? `<div style="color:#b91c1c;margin:8px 0">The Meta connection expired. Press Connect again to renew it.</div>` : "";
+
+    /* Step 2: the Facebook login. */
+    if (!st.connected || st.expired) {
+      host.innerHTML = `
+        <h3 style="margin:0 0 6px">Connect your Facebook account</h3>
+        <p class="mini" style="margin:0 0 14px;max-width:640px">Step 2 of 2. Sign in with the Facebook account that administers the page and the ad account, and allow ads access.</p>
+        ${expiredNote}
+        <div id="adsMsg"></div>
+        <button class="btn btn-primary" id="adsConnect" type="button">Connect Facebook</button>
+        <button class="btn btn-ghost" id="adsEditApp" type="button" style="margin-left:8px">Change app details</button>`;
+      loadFbSdk(st.appId, st.graphVersion).catch(() => {});
+      const edit = $("adsEditApp");
+      if (edit) edit.addEventListener("click", async () => {
+        const h = $("adsBody"); if (!h) return;
+        h.innerHTML = `
+          <h3 style="margin:0 0 6px">Meta app details</h3>
+          <p class="mini" style="margin:0 0 12px">Saved app ID: ${esc(st.appId)}. Paste new values to replace them.</p>
+          <div class="field" style="max-width:520px"><label for="adsAppId">App ID</label><input class="input" id="adsAppId" placeholder="1234567890" autocomplete="off"></div>
+          <div class="field" style="max-width:520px"><label for="adsAppSecret">App Secret</label><input class="input" id="adsAppSecret" type="password" placeholder="32 characters" autocomplete="off"></div>
+          <div class="field" style="max-width:520px"><label for="adsCfgId">Login configuration ID (optional)</label><input class="input" id="adsCfgId" value="${esc(st.loginConfigId || "")}" placeholder="Paste it if you created one, otherwise leave blank" autocomplete="off"></div>
+          <div id="adsMsg"></div>
+          <button class="btn btn-primary" id="adsSaveApp" type="button">Save app details</button>`;
+        const sb = $("adsSaveApp");
+        if (!sb) return;
+        sb.addEventListener("click", async () => {
+          sb.disabled = true; sb.textContent = "Saving";
+          const r = await metaApi("save_app", { appId: $("adsAppId").value, appSecret: $("adsAppSecret").value, loginConfigId: $("adsCfgId") ? $("adsCfgId").value : "" });
+          if (!r.ok) { say(r.error); sb.disabled = false; sb.textContent = "Save app details"; return; }
+          await renderAds();
+        });
+      });
+      const cbtn = $("adsConnect");
+      if (cbtn) cbtn.addEventListener("click", async () => {
+        cbtn.disabled = true; cbtn.textContent = "Opening Facebook";
+        let FB;
+        try { FB = await loadFbSdk(st.appId, st.graphVersion); }
+        catch (e) { say(String((e && e.message) || e)); cbtn.disabled = false; cbtn.textContent = "Connect Facebook"; return; }
+        const opts = st.loginConfigId
+          ? { config_id: st.loginConfigId, response_type: "token", override_default_response_type: true }
+          : { scope: ADS_SCOPE, return_scopes: true };
+        FB.login(async (resp) => {
+          if (!resp || !resp.authResponse || !resp.authResponse.accessToken) {
+            say("Facebook did not finish the sign in. Press Connect again and press Continue on the Facebook prompt.");
+            cbtn.disabled = false; cbtn.textContent = "Connect Facebook";
+            return;
+          }
+          cbtn.textContent = "Saving";
+          const r = await metaApi("save_token", { fbToken: resp.authResponse.accessToken, fbUserId: resp.authResponse.userID, expiresIn: resp.authResponse.expiresIn, scopes: ADS_SCOPE });
+          if (!r.ok) { say(r.error); cbtn.disabled = false; cbtn.textContent = "Connect Facebook"; return; }
+          await renderAds();
+        }, opts);
+      });
+      return;
+    }
+
+    /* Step 3: pick the ad account and the page. */
+    if (!st.account) {
+      host.innerHTML = `<h3 style="margin:0 0 6px">Pick the ad account</h3><p class="mini" style="margin:0 0 12px">Signed in to Facebook as ${esc(st.fbUser || "your account")}.</p><div id="adsMsg"><div class="mini">Loading ad accounts.</div></div>`;
+      const acc = await metaApi("accounts");
+      host = $("adsBody"); if (!host) return;
+      if (!acc.ok) { host.innerHTML = `<div style="color:#b91c1c">${esc(acc.error || "Meta did not answer.")}</div>`; return; }
+      const optAcc = (acc.adAccounts || []).map((a) => `<option value="${esc(a.id)}">${esc(a.name)} (${esc(a.id)})</option>`).join("");
+      const optPg = (acc.pages || []).map((p) => `<option value="${esc(p.id)}">${esc(p.name)} (${esc(p.id)})</option>`).join("");
+      host.innerHTML = `
+        <h3 style="margin:0 0 6px">Pick the ad account</h3>
+        <p class="mini" style="margin:0 0 12px">Signed in to Facebook as ${esc(st.fbUser || "your account")}.</p>
+        <div class="field" style="max-width:520px"><label for="adsAcc">Ad account</label><select class="input" id="adsAcc">${optAcc || `<option value="">No ad accounts found</option>`}</select></div>
+        <div class="field" style="max-width:520px"><label for="adsPg">Facebook page</label><select class="input" id="adsPg">${optPg || `<option value="">No pages found</option>`}</select></div>
+        <div id="adsMsg"></div>
+        <button class="btn btn-primary" id="adsPick" type="button">Save and open ads</button>`;
+      const pick = $("adsPick");
+      if (pick) pick.addEventListener("click", async () => {
+        const aId = $("adsAcc") ? $("adsAcc").value : "";
+        if (!aId) { say("No ad account available. Check that your Facebook user can see the ad account in Business Manager."); return; }
+        const a = (acc.adAccounts || []).find((x) => x.id === aId) || {};
+        const pId = $("adsPg") ? $("adsPg").value : "";
+        const pg = (acc.pages || []).find((x) => x.id === pId) || {};
+        const r = await metaApi("select", { adAccountId: aId, adAccountName: a.name || "", pageId: pId, pageName: pg.name || "" });
+        if (!r.ok) { say(r.error); return; }
+        await renderAds();
+      });
+      return;
+    }
+
+    /* Connected: account header, campaigns, sync. */
+    host.innerHTML = `<div class="mini">Loading campaigns.</div>`;
+    const camp = await metaApi("campaigns");
+    host = $("adsBody"); if (!host) return;
+    const cur = st.account.name || st.account.id;
+    const exp = st.expiresAt ? new Date(st.expiresAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "";
+    const rows = (camp.ok ? camp.campaigns : []).map((c) => {
+      const live = c.effective === "ACTIVE";
+      return `<tr>
+        <td><strong>${esc(c.name)}</strong><div class="mini">${esc(c.objective || "")}</div></td>
+        <td><span class="pill ${live ? "green" : "amber"}">${esc(c.effective || c.status)}</span></td>
+        <td>${c.budget ? "$" + Number(c.budget).toFixed(2) : "-"}</td>
+        <td>$${Number(c.spend || 0).toFixed(2)}</td>
+        <td>${n0(c.impressions || 0)}</td>
+        <td>${n0(c.clicks || 0)}</td>
+        <td>${n0(c.leads || 0)}</td>
+        <td><button class="btn btn-ghost" type="button" data-adstoggle="${esc(c.id)}" data-next="${live ? "PAUSED" : "ACTIVE"}" style="padding:4px 10px">${live ? "Pause" : "Turn on"}</button></td>
+      </tr>`;
+    }).join("");
     host.innerHTML = `
-      <h3 style="margin:0 0 6px">Pick the ad account</h3>
-      <p class="mini" style="margin:0 0 12px">Signed in to Facebook as ${esc(st.fbUser || "your account")}.</p>
-      <div id="adsMsg"><div class="mini">Loading ad accounts.</div></div>`;
-    const acc = await metaApi("accounts");
-    if (!acc.ok) { host.innerHTML = `<div style="color:#b91c1c">${esc(acc.error)}</div>`; return; }
-    const optAcc = (acc.adAccounts || []).map((a) => `<option value="${esc(a.id)}">${esc(a.name)} (${esc(a.id)})</option>`).join("");
-    const optPg = (acc.pages || []).map((p) => `<option value="${esc(p.id)}">${esc(p.name)} (${esc(p.id)})</option>`).join("");
-    host.innerHTML = `
-      <h3 style="margin:0 0 6px">Pick the ad account</h3>
-      <p class="mini" style="margin:0 0 12px">Signed in to Facebook as ${esc(st.fbUser || "your account")}.</p>
-      <div class="field" style="max-width:480px"><label for="adsAcc">Ad account</label><select class="input" id="adsAcc">${optAcc || `<option value="">No ad accounts found</option>`}</select></div>
-      <div class="field" style="max-width:480px"><label for="adsPg">Facebook page</label><select class="input" id="adsPg">${optPg || `<option value="">No pages found</option>`}</select></div>
+      <div style="display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;align-items:flex-start">
+        <div>
+          <h3 style="margin:0 0 4px">Meta Ads</h3>
+          <div class="mini">Ad account ${esc(cur)}${st.page ? " · Page " + esc(st.page.name || st.page.id) : ""}${exp ? " · Access good to " + esc(exp) : ""}</div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="btn btn-ghost" id="adsSync" type="button">Sync last 7 days</button>
+          <button class="btn btn-ghost" id="adsSwap" type="button">Change account</button>
+          <button class="btn btn-ghost" id="adsOut" type="button">Disconnect</button>
+        </div>
+      </div>
+      ${st.lastSyncAt ? `<div class="mini" style="margin-top:6px">Last sync ${esc(new Date(st.lastSyncAt).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }))}</div>` : ""}
       <div id="adsMsg"></div>
-      <button class="btn btn-primary" id="adsPick" type="button">Save and open ads</button>`;
-    $("adsPick").addEventListener("click", async () => {
-      const aId = $("adsAcc").value;
-      if (!aId) { $("adsMsg").replaceChildren(msg("No ad account available. Make sure your Facebook user can see the ad account in Business Manager.")); return; }
-      const a = (acc.adAccounts || []).find((x) => x.id === aId) || {};
-      const pId = $("adsPg").value;
-      const pg = (acc.pages || []).find((x) => x.id === pId) || {};
-      const r = await metaApi("select", { adAccountId: aId, adAccountName: a.name || "", pageId: pId, pageName: pg.name || "" });
-      if (!r.ok) { $("adsMsg").replaceChildren(msg(r.error)); return; }
-      await renderAds(view);
+      ${camp.ok ? (rows
+        ? `<div class="table-wrap" style="margin-top:14px"><table class="table"><thead><tr><th>Campaign</th><th>Status</th><th>Daily budget</th><th>Spend, 30 days</th><th>Impressions</th><th>Clicks</th><th>Leads</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`
+        : `<div class="mini" style="margin-top:14px">No campaigns on this ad account yet.</div>`)
+        : `<div style="color:#b91c1c;margin-top:10px">${esc(camp.error || "Meta did not answer.")}</div>`}`;
+
+    host.querySelectorAll("[data-adstoggle]").forEach((btn) => btn.addEventListener("click", async () => {
+      btn.disabled = true;
+      const r = await metaApi("set_status", { campaignId: btn.dataset.adstoggle, status: btn.dataset.next });
+      if (!r.ok) { say(r.error); btn.disabled = false; return; }
+      await renderAds();
+    }));
+    const syncBtn = $("adsSync");
+    if (syncBtn) syncBtn.addEventListener("click", async () => {
+      syncBtn.disabled = true; syncBtn.textContent = "Syncing";
+      const r = await metaApi("sync");
+      if (!r.ok) { say(r.error); syncBtn.disabled = false; syncBtn.textContent = "Sync last 7 days"; return; }
+      await renderAds();
     });
-    return;
+    const swapBtn = $("adsSwap");
+    if (swapBtn) swapBtn.addEventListener("click", async () => { await metaApi("select", { clear: true }); await renderAds(); });
+    const outBtn = $("adsOut");
+    if (outBtn) outBtn.addEventListener("click", async () => { await metaApi("disconnect"); await renderAds(); });
+  } catch (e) {
+    const h = $("adsBody");
+    if (h) h.innerHTML = `<div style="color:#b91c1c">Ads could not load: ${esc(String((e && e.message) || e))}</div>`;
   }
-
-  /* Connected: account header, campaigns, sync. */
-  host.innerHTML = `<div class="mini">Loading campaigns.</div>`;
-  const camp = await metaApi("campaigns");
-  const cur = st.account.name || st.account.id;
-  const exp = st.expiresAt ? new Date(st.expiresAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "";
-  const rows = (camp.ok ? camp.campaigns : []).map((c) => {
-    const live = c.effective === "ACTIVE";
-    return `<tr>
-      <td><strong>${esc(c.name)}</strong><div class="mini">${esc(c.objective || "")}</div></td>
-      <td><span class="pill ${live ? "green" : "amber"}">${esc(c.effective || c.status)}</span></td>
-      <td>${c.budget ? "$" + c.budget.toFixed(2) : "-"}</td>
-      <td>$${Number(c.spend || 0).toFixed(2)}</td>
-      <td>${n0(c.impressions || 0)}</td>
-      <td>${n0(c.clicks || 0)}</td>
-      <td>${n0(c.leads || 0)}</td>
-      <td><button class="btn btn-ghost" type="button" data-adstoggle="${esc(c.id)}" data-next="${live ? "PAUSED" : "ACTIVE"}" style="padding:4px 10px">${live ? "Pause" : "Turn on"}</button></td>
-    </tr>`;
-  }).join("");
-  host.innerHTML = `
-    <div style="display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;align-items:flex-start">
-      <div>
-        <h3 style="margin:0 0 4px">Meta Ads</h3>
-        <div class="mini">Ad account ${esc(cur)}${st.page ? " · Page " + esc(st.page.name || st.page.id) : ""}${exp ? " · Access good to " + esc(exp) : ""}</div>
-      </div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap">
-        <button class="btn btn-ghost" id="adsSync" type="button">Sync last 7 days</button>
-        <button class="btn btn-ghost" id="adsSwap" type="button">Change account</button>
-        <button class="btn btn-ghost" id="adsOut" type="button">Disconnect</button>
-      </div>
-    </div>
-    ${st.lastSyncAt ? `<div class="mini" style="margin-top:6px">Last sync ${esc(new Date(st.lastSyncAt).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }))}</div>` : ""}
-    <div id="adsMsg"></div>
-    ${camp.ok ? (rows
-      ? `<div class="table-wrap" style="margin-top:14px"><table class="table"><thead><tr><th>Campaign</th><th>Status</th><th>Daily budget</th><th>Spend, 30 days</th><th>Impressions</th><th>Clicks</th><th>Leads</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`
-      : `<div class="mini" style="margin-top:14px">No campaigns on this ad account yet. The four US creatives are ready to launch once this connection is in place.</div>`)
-      : `<div style="color:#b91c1c;margin-top:10px">${esc(camp.error)}</div>`}`;
-
-  host.querySelectorAll("[data-adstoggle]").forEach((b) => b.addEventListener("click", async () => {
-    b.disabled = true;
-    const r = await metaApi("set_status", { campaignId: b.dataset.adstoggle, status: b.dataset.next });
-    if (!r.ok) { $("adsMsg").replaceChildren(msg(r.error)); b.disabled = false; return; }
-    await renderAds(view);
-  }));
-  $("adsSync").addEventListener("click", async () => {
-    const b = $("adsSync");
-    b.disabled = true; b.textContent = "Syncing";
-    const r = await metaApi("sync");
-    if (!r.ok) { $("adsMsg").replaceChildren(msg(r.error)); b.disabled = false; b.textContent = "Sync last 7 days"; return; }
-    await renderAds(view);
-  });
-  $("adsSwap").addEventListener("click", async () => {
-    await metaApi("select", { clear: true });
-    await renderAds(view);
-  });
-  $("adsOut").addEventListener("click", async () => {
-    await metaApi("disconnect");
-    await renderAds(view);
-  });
 }
 
 /* ---------------- onboarding guide ---------------- */
@@ -4885,7 +4900,7 @@ async function renderView() {
     }
     case "ads": {
       view.innerHTML = `<div class="card" style="padding:22px"><div id="adsBody"><div class="mini">Loading Meta Ads.</div></div></div>`;
-      await renderAds(view);
+      await renderAds();
       break;
     }
     case "tools": {
