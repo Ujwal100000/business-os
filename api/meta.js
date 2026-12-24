@@ -279,8 +279,7 @@ module.exports = async function handler(req, res) {
       if (!Array.isArray(assets) || !assets.length) { res.status(500).json({ ok: false, error: "The creative files are missing from the deploy." }); return; }
 
       const ex = await gget("/" + accId + "/campaigns", { fields: "id,name", limit: "200" }).catch(() => ({ data: [] }));
-      const found = (ex.data || []).find((c) => String(c.name) === CAMP_NAME);
-      if (found) { res.status(409).json({ ok: false, error: "This campaign is already on the ad account. Nothing was created again.", campaignId: found.id }); return; }
+      const found = (ex.data || []).find((c) => String(c.name) === CAMP_NAME) || null;
 
       const step = async (label, fn) => {
         try { return await fn(); } catch (e) { throw new Error(label + ": " + String((e && e.message) || e)); }
@@ -323,7 +322,7 @@ module.exports = async function handler(req, res) {
       }
       const leadMode = !!formId;
 
-      const camp = await step("campaign", async () => {
+      const camp = found ? { id: found.id } : await step("campaign", async () => {
         const mk = (cats) => gpost("/" + accId + "/campaigns", {
           name: CAMP_NAME, objective: leadMode ? "OUTCOME_LEADS" : "OUTCOME_TRAFFIC",
           status: "PAUSED", buying_type: "AUCTION",
@@ -333,9 +332,15 @@ module.exports = async function handler(req, res) {
         try { return await mk(["NONE"]); } catch (e) { return await mk([]); }
       });
 
-      const mkSet = (name, budget, start, end) => step("ad set: " + name, () => {
+      const existSets = await gget("/" + camp.id + "/adsets", { fields: "id,name", limit: "50" }).catch(() => ({ data: [] }));
+      const setByName = (n) => (existSets.data || []).find((x) => String(x.name) === n) || null;
+      const mkSet = async (name, budget, start, end) => {
+        const have = setByName(name);
+        if (have) return { id: have.id };
+        return step("ad set: " + name, () => {
         const payload = {
           name: name, campaign_id: camp.id, daily_budget: String(budget), billing_event: "IMPRESSIONS",
+          bid_strategy: "LOWEST_COST_WITHOUT_CAP",
           optimization_goal: leadMode ? "LEAD_GENERATION" : "LINK_CLICKS", status: "PAUSED",
           start_time: start,
           targeting: JSON.stringify({ geo_locations: { countries: ["US"] }, age_min: 25, age_max: 65 }),
@@ -346,7 +351,8 @@ module.exports = async function handler(req, res) {
         }
         if (end) payload.end_time = end;
         return gpost("/" + accId + "/adsets", payload);
-      });
+        });
+      };
 
       const set1 = await mkSet("US | $10 a day | Dec 27 to Dec 31", 1000, stamp("2026-12-27", 0, 0, 0), stamp("2026-12-31", 23, 59, 59));
       const set2 = await mkSet("US | $20 a day | from Jan 2", 2000, stamp("2027-01-02", 0, 0, 0), null);
