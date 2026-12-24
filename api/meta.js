@@ -303,15 +303,16 @@ module.exports = async function handler(req, res) {
           privacy_policy: JSON.stringify({ link: "https://finance.agiele.com/privacy" }),
           follow_up_action_url: CALENDLY,
         };
-        const extra = { key: "business_structure", type: "CUSTOM", label: "What is your business structure?", options: ["Sole proprietor", "US LLC", "S-Corp", "Partnership", "Not sure yet"] };
+        const qs = [
+          { key: "full_name", type: "FULL_NAME" },
+          { key: "email", type: "EMAIL" },
+          { key: "phone_number", type: "PHONE" },
+          { key: "company_name", type: "COMPANY_NAME" },
+        ];
         try {
-          return await gpost("/" + pageId + "/leadgen_forms", Object.assign({}, base, {
-            questions: JSON.stringify([{ key: "full_name" }, { key: "email" }, { key: "phone_number" }, extra]),
-          }));
+          return await gpost("/" + pageId + "/leadgen_forms", Object.assign({}, base, { questions: JSON.stringify(qs) }));
         } catch (e) {
-          return await gpost("/" + pageId + "/leadgen_forms", Object.assign({}, base, {
-            questions: JSON.stringify([{ key: "full_name" }, { key: "email" }, { key: "phone_number" }]),
-          }));
+          return await gpost("/" + pageId + "/leadgen_forms", Object.assign({}, base, { questions: JSON.stringify(qs.slice(0, 3)) }));
         }
       });
 
