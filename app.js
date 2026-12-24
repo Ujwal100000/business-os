@@ -952,7 +952,9 @@ async function renderAds() {
         ${expiredNote}
         <div id="adsMsg"></div>
         <button class="btn btn-primary" id="adsConnect" type="button">Connect Facebook</button>
-        <button class="btn btn-ghost" id="adsEditApp" type="button" style="margin-left:8px">Change app details</button>`;
+        <button class="btn btn-ghost" id="adsRedirect" type="button" style="margin-left:8px">Sign in this tab instead</button>
+        <button class="btn btn-ghost" id="adsEditApp" type="button" style="margin-left:8px">Change app details</button>
+        <p class="mini" style="margin:12px 0 0;max-width:640px">If no Facebook window opens, press Sign in this tab instead. Facebook asks you on the page, then comes straight back here.</p>`;
       loadFbSdk(st.appId, st.graphVersion).catch(() => {});
       const edit = $("adsEditApp");
       if (edit) edit.addEventListener("click", async () => {
@@ -973,6 +975,12 @@ async function renderAds() {
           if (!r.ok) { say(r.error); sb.disabled = false; sb.textContent = "Save app details"; return; }
           await renderAds();
         });
+      });
+      const rbtn = $("adsRedirect");
+      if (rbtn) rbtn.addEventListener("click", () => {
+        const p = { client_id: st.appId, response_type: "token", redirect_uri: location.origin + "/meta-callback.html" };
+        if (st.loginConfigId) p.config_id = st.loginConfigId; else p.scope = ADS_SCOPE;
+        location.href = "https://www.facebook.com/" + (st.graphVersion || "v23.0") + "/dialog/oauth?" + new URLSearchParams(p).toString();
       });
       const cbtn = $("adsConnect");
       if (cbtn) cbtn.addEventListener("click", async () => {

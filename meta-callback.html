@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Business OS | Meta sign in</title>
+<link rel="stylesheet" href="styles.css" />
+<style>
+  body { font-family: system-ui, sans-serif; background: #f6f7f9; margin: 0; display: grid; place-items: center; min-height: 100vh; }
+  .box { background: #fff; border: 1px solid #e3e6eb; border-radius: 14px; padding: 26px 28px; max-width: 520px; }
+  h1 { font-size: 20px; margin: 0 0 8px; }
+  p { color: #4b5563; font-size: 14px; line-height: 1.5; margin: 0 0 10px; }
+  a { color: #16294A; font-weight: 600; }
+  .bad { color: #b91c1c; }
+  .good { color: #166534; }
+</style>
+</head>
+<body>
+<div class="box">
+  <h1 id="t">Finishing Meta sign in</h1>
+  <p id="m">One moment.</p>
+  <p><a id="back" href="app.html">Back to Business OS</a></p>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="config.js"></script>
+<script>
+(function () {
+  const t = document.getElementById("t");
+  const m = document.getElementById("m");
+  const back = document.getElementById("back");
+  const say = (title, text, cls) => { t.textContent = title; m.textContent = text; m.className = cls || ""; };
+
+  const frag = new URLSearchParams(location.hash.replace(/^#/, ""));
+  const qs = new URLSearchParams(location.search);
+  const err = frag.get("error_description") || frag.get("error_message") || qs.get("error_description") || qs.get("error");
+  const fbToken = frag.get("access_token");
+  const expiresIn = Number(frag.get("expires_in") || 0);
+
+  if (err) { say("Facebook did not allow the sign in", err, "bad"); return; }
+  if (!fbToken) { say("Nothing to save", "Open Marketing, then Ads in Business OS and press Connect Facebook.", "bad"); return; }
+
+  const sb = window.supabase.createClient(window.BOS_CONFIG.supabaseUrl, window.BOS_CONFIG.anonKey);
+  const scopes = "ads_management,ads_read,business_management,pages_show_list,pages_read_engagement,pages_manage_ads";
+
+  (async () => {
+    const s = await sb.auth.getSession();
+    const session = s && s.data ? s.data.session : null;
+    if (!session) { say("Sign in to Business OS first", "Open Business OS, sign in, then press Connect Facebook again.", "bad"); return; }
+    const userRes = await sb.auth.getUser();
+    const uid = userRes && userRes.data && userRes.data.user ? userRes.data.user.id : "";
+    const mem = await sb.from("memberships").select("workspace_id, role").eq("user_id", uid);
+    const rows = (mem && mem.data) || [];
+    const pref = rows.find((r) => r.workspace_id === "07c550a9-646f-4d49-99a2-bee532e76a0e" && (r.role === "owner" || r.role === "admin")) ||
+      rows.find((r) => r.role === "owner" || r.role === "admin") || rows[0];
+    if (!pref) { say("No workspace found", "Ask an owner to add you to a workspace, then try again.", "bad"); return; }
+
+    const r = await fetch("/api/meta", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ action: "save_token", token: session.access_token, workspaceId: pref.workspace_id, fbToken: fbToken, expiresIn: expiresIn, scopes: scopes }),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.ok) { say("Could not save the connection", j.error || ("Server said " + r.status), "bad"); return; }
+    say("Connected", "Signed in as " + (j.fbUser || "your Facebook account") + ". Returning to the Ads tab.", "good");
+    setTimeout(() => { location.replace("app.html#ads/agiele-finance"); }, 900);
+  })().catch((e) => say("Could not finish", String((e && e.message) || e), "bad"));
+})();
+</script>
+</body>
+</html>
