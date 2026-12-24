@@ -1064,7 +1064,7 @@ async function renderAds() {
         <td>${n0(c.impressions || 0)}</td>
         <td>${n0(c.clicks || 0)}</td>
         <td>${n0(c.leads || 0)}</td>
-        <td><button class="btn btn-ghost" type="button" data-adstoggle="${esc(c.id)}" data-next="${live ? "PAUSED" : "ACTIVE"}" style="padding:4px 10px">${live ? "Pause" : "Turn on"}</button></td>
+        <td style="white-space:nowrap"><button class="btn btn-ghost" type="button" data-adsview="${esc(c.id)}" style="padding:4px 10px;margin-right:6px">View</button><button class="btn btn-ghost" type="button" data-adstoggle="${esc(c.id)}" data-next="${live ? "PAUSED" : "ACTIVE"}" style="padding:4px 10px">${live ? "Pause" : "Turn on"}</button></td>
       </tr>`;
     }).join("");
     host.innerHTML = `
@@ -1086,8 +1086,51 @@ async function renderAds() {
       ${camp.ok ? (rows
         ? `<div class="table-wrap" style="margin-top:14px"><table class="table"><thead><tr><th>Campaign</th><th>Status</th><th>Daily budget</th><th>Spend, 30 days</th><th>Impressions</th><th>Clicks</th><th>Leads</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`
         : `<div class="mini" style="margin-top:14px">No campaigns on this ad account yet.</div>`)
-        : `<div style="color:#b91c1c;margin-top:10px">${esc(camp.error || "Meta did not answer.")}</div>`}`;
+        : `<div style="color:#b91c1c;margin-top:10px">${esc(camp.error || "Meta did not answer.")}</div>`}
+      <div id="adsDetail"></div>`;
 
+    const fmtDay = (s) => { if (!s) return ""; const d = new Date(s); return isNaN(d.getTime()) ? "" : d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }); };
+    host.querySelectorAll("[data-adsview]").forEach((btn) => btn.addEventListener("click", async () => {
+      const box = $("adsDetail");
+      if (!box) return;
+      box.innerHTML = `<div class="mini" style="margin-top:14px">Loading the campaign.</div>`;
+      const d = await metaApi("campaign_detail", { campaignId: btn.dataset.adsview });
+      const b2 = $("adsDetail");
+      if (!b2) return;
+      if (!d.ok) { b2.innerHTML = `<div style="color:#b91c1c;margin-top:12px">${esc(d.error || "Meta did not answer.")}</div>`; return; }
+      const c = d.campaign || {};
+      const actId = st.account ? String(st.account.id).replace(/^act_/, "") : "";
+      const mgr = actId ? `https://adsmanager.facebook.com/adsmanager/manage/campaigns?act=${esc(actId)}&selected_campaign_ids=${esc(c.id)}` : "";
+      const setCards = (d.adSets || []).map((s) => `<div style="border:1px solid #dbe3ef;border-radius:10px;padding:12px;margin-bottom:8px">
+          <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap">
+            <strong>${esc(s.name)}</strong>
+            <span class="pill ${s.effective === "ACTIVE" ? "green" : "amber"}">${esc(s.effective || s.status)}</span>
+          </div>
+          <div class="mini" style="margin-top:4px">${s.budget ? "$" + Number(s.budget).toFixed(2) + " a day" : "no daily budget"}${s.start ? " · starts " + esc(fmtDay(s.start)) : ""}${s.end ? " · ends " + esc(fmtDay(s.end)) : s.start ? " · no end date" : ""}</div>
+          <div class="mini">${(s.countries || []).join(", ") || "no country"}${s.ageMin ? " · ages " + esc(s.ageMin) + " to " + esc(s.ageMax) : ""}${s.goal ? " · " + esc(s.goal) : ""}${s.destination ? " · " + esc(s.destination) : ""}</div>
+        </div>`).join("");
+      const adCards = (d.ads || []).map((x) => `<div style="display:flex;gap:12px;border:1px solid #dbe3ef;border-radius:10px;padding:12px;margin-bottom:8px">
+          ${x.image ? `<img src="${esc(x.image)}" alt="" style="width:96px;height:120px;object-fit:cover;border-radius:8px;flex:0 0 auto">` : ""}
+          <div style="min-width:0">
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><strong>${esc(x.headline || x.name)}</strong><span class="pill ${x.effective === "ACTIVE" ? "green" : "amber"}">${esc(x.effective || x.status)}</span></div>
+            <div class="mini" style="margin-top:4px">${esc(x.message || "")}</div>
+            <div class="mini" style="margin-top:4px">${x.link ? `<a href="${esc(x.link)}" target="_blank" rel="noopener">${esc(x.link.replace(/^https?:\/\//, ""))}</a>` : "no link"}</div>
+          </div>
+        </div>`).join("");
+      b2.innerHTML = `<div style="border:1px solid #dbe3ef;border-radius:12px;padding:18px;margin-top:16px;background:#f8fafc">
+        <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:flex-start">
+          <div>
+            <h4 style="margin:0 0 4px">${esc(c.name || "")}</h4>
+            <div class="mini">${esc(c.objective || "")} · ${esc(c.effective || c.status || "")}${c.created ? " · created " + esc(fmtDay(c.created)) : ""}</div>
+          </div>
+          ${mgr ? `<a class="btn btn-ghost" href="${mgr}" target="_blank" rel="noopener">Open in Ads Manager</a>` : ""}
+        </div>
+        <div class="mini" style="margin:14px 0 6px"><strong>Ad sets (${(d.adSets || []).length})</strong></div>
+        ${setCards || `<div class="mini">No ad sets yet.</div>`}
+        <div class="mini" style="margin:14px 0 6px"><strong>Ads (${(d.ads || []).length})</strong></div>
+        ${adCards || `<div class="mini">No ads yet.</div>`}
+      </div>`;
+    }));
     host.querySelectorAll("[data-adstoggle]").forEach((btn) => btn.addEventListener("click", async () => {
       btn.disabled = true;
       const r = await metaApi("set_status", { campaignId: btn.dataset.adstoggle, status: btn.dataset.next });

@@ -370,7 +370,7 @@ module.exports = async function handler(req, res) {
           name: "AF | " + a.headline,
           object_story_spec: JSON.stringify({
             page_id: pageId,
-            link_data: { link: a.link, message: a.primary, name: a.headline, image_hash: hash, call_to_action: cta },
+            link_data: { link: CALENDLY, message: a.primary, name: a.headline, image_hash: hash, call_to_action: cta },
           }),
         }));
         crs.push({ id: cr.id, headline: a.headline });
@@ -392,6 +392,46 @@ module.exports = async function handler(req, res) {
         ok: true, mode: leadMode ? "instant_form" : "website",
         campaign: { id: camp.id, name: CAMP_NAME }, campaignId: camp.id,
         adSets: [{ id: set1.id }, { id: set2.id }], form: formId ? { id: formId } : null, ads: adIds.length,
+      });
+      return;
+    }
+
+    if (action === "campaign_detail") {
+      const cid = clean(body.campaignId).replace(/[^0-9]/g, "");
+      if (!cid) { res.status(400).json({ ok: false, error: "Which campaign?" }); return; }
+      const c = await gget("/" + cid, { fields: "id,name,objective,status,effective_status,start_time,stop_time,special_ad_categories,created_time" });
+      const sets = await gget("/" + cid + "/adsets", {
+        fields: "id,name,status,effective_status,daily_budget,start_time,end_time,optimization_goal,billing_event,destination_type,targeting",
+        limit: "50",
+      });
+      const ads = await gget("/" + cid + "/ads", {
+        fields: "id,name,status,effective_status,adset_id,creative{id,name,image_url,title,body,object_story_spec}",
+        limit: "100",
+      });
+      res.status(200).json({
+        ok: true,
+        campaign: {
+          id: c.id, name: c.name || "", objective: c.objective || "", status: c.status || "",
+          effective: c.effective_status || c.status || "", start: c.start_time || "", stop: c.stop_time || "",
+          created: c.created_time || "",
+        },
+        adSets: (sets.data || []).map((x) => ({
+          id: x.id, name: x.name || "", status: x.status || "", effective: x.effective_status || x.status || "",
+          budget: x.daily_budget ? Number(x.daily_budget) / 100 : 0,
+          start: x.start_time || "", end: x.end_time || "",
+          goal: x.optimization_goal || "", destination: x.destination_type || "",
+          countries: (x.targeting && x.targeting.geo_locations && x.targeting.geo_locations.countries) || [],
+          ageMin: x.targeting ? x.targeting.age_min || 0 : 0, ageMax: x.targeting ? x.targeting.age_max || 0 : 0,
+        })),
+        ads: (ads.data || []).map((a) => {
+          const cr = a.creative || {};
+          const ld = (cr.object_story_spec && cr.object_story_spec.link_data) || {};
+          return {
+            id: a.id, name: a.name || "", status: a.status || "", effective: a.effective_status || a.status || "",
+            adsetId: a.adset_id || "", image: cr.image_url || "", headline: ld.name || cr.title || "",
+            message: ld.message || cr.body || "", link: ld.link || "",
+          };
+        }),
       });
       return;
     }
