@@ -327,6 +327,7 @@ module.exports = async function handler(req, res) {
         const mk = (cats) => gpost("/" + accId + "/campaigns", {
           name: CAMP_NAME, objective: leadMode ? "OUTCOME_LEADS" : "OUTCOME_TRAFFIC",
           status: "PAUSED", buying_type: "AUCTION",
+          is_adset_budget_sharing_enabled: "false",
           special_ad_categories: JSON.stringify(cats),
         });
         try { return await mk(["NONE"]); } catch (e) { return await mk([]); }
