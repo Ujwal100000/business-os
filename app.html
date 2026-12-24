@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Business OS | Workspace</title>
+<link rel="stylesheet" href="styles.css" />
+<link rel="stylesheet" href="app.css?v=33" />
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="config.js"></script>
+</head>
+<body class="app-body">
+<div id="boot" class="boot">Loading workspace</div>
+
+<div id="setup" class="setup hide">
+  <form id="setupForm" class="setup-card">
+    <h1>Create your workspace</h1>
+    <p>One workspace holds all your companies, their numbers and their pipelines.</p>
+    <label for="wsName">Workspace name</label>
+    <input id="wsName" name="wsName" placeholder="Your group name" autocomplete="organization" required />
+    <button class="btn btn-primary btn-block" type="submit">Create workspace</button>
+    <div id="setupAlert" class="alert"></div>
+    <button class="link-btn" type="button" id="signOutSetup">Sign out</button>
+  </form>
+</div>
+
+<div id="shell" class="shell hide">
+  <aside class="rail">
+    <a class="rail-brand" href="app.html">
+      <span class="mark">B</span>
+      <span>Business OS</span>
+    </a>
+
+    <div class="rail-ws">
+      <div class="rail-label">Workspace</div>
+      <div class="rail-ws-name" id="wsNameOut">Workspace</div>
+      <div class="rail-ws-meta" id="wsMeta">0 companies</div>
+    </div>
+
+    <div class="rail-section" id="navSection">
+      <div class="rail-label">Modules</div>
+      <nav id="moduleNav" class="module-nav"></nav>
+    </div>
+
+    <div class="rail-foot">
+      <div class="rail-user" id="userEmail"></div>
+      <button class="rail-signout" id="signOut" type="button">Sign out</button>
+    </div>
+  </aside>
+
+  <aside class="col2">
+    <div class="col2-head">
+      <div class="col2-title" id="colTitle">Companies</div>
+      <div class="col2-sub" id="colSub">In this workspace</div>
+    </div>
+    <div id="companyList" class="company-list"></div>
+    <button class="add-company" id="addCompanyBtn" type="button">Add company</button>
+  </aside>
+
+  <main class="main">
+    <header class="main-head">
+      <div>
+        <div class="crumb" id="crumb">Workspace</div>
+        <h1 id="pageTitle">Overview</h1>
+      </div>
+      <div class="head-right" id="headRight"></div>
+    </header>
+    <div class="subnav" id="subNav"></div>
+    <div id="view" class="view"></div>
+  </main>
+</div>
+
+<div id="companyModal" class="modal hide">
+  <form id="companyForm" class="modal-card">
+    <h3>Add a company</h3>
+    <p class="muted">One company per brand or business you track.</p>
+    <div class="field">
+      <label for="cName">Company name</label>
+      <input class="input" id="cName" required placeholder="Northwind Dental" />
+    </div>
+    <div class="field">
+      <label for="cDomain">Website</label>
+      <input class="input" id="cDomain" placeholder="northwinddental.com" />
+    </div>
+    <div class="field">
+      <label for="cIndustry">Industry</label>
+      <input class="input" id="cIndustry" placeholder="Dental clinic" />
+    </div>
+    <div class="modal-actions">
+      <button class="btn btn-primary" type="submit" id="cSave">Add company</button>
+      <button class="link-btn" type="button" id="cCancel">Cancel</button>
+    </div>
+    <div id="cAlert" class="alert"></div>
+  </form>
+</div>
+
+<script src="playbooks.js?v=2"></script>
+<script src="app.js?v=100"></script>
+</body>
+</html>
