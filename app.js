@@ -1156,11 +1156,12 @@ async function renderAds() {
             <div><div style="font-weight:600;font-size:13px">${esc(d.pageName || "Agiele Finance")}</div><div class="mini">Sponsored</div></div>
           </div>
           <div style="font-size:13px;line-height:1.45;white-space:pre-wrap">${esc(x.primary)}</div>
-          <img src="${x.image}" alt="" style="width:100%;border-radius:8px;margin-top:10px;display:block">
+          <a href="${esc(x.link)}" target="_blank" rel="noopener"><img src="${x.image}" alt="" style="width:100%;border-radius:8px;margin-top:10px;display:block"></a>
           <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;background:#f1f5f9;padding:10px 12px;border-radius:8px;margin-top:10px">
             <div style="min-width:0"><div class="mini" style="text-transform:uppercase">${esc((x.link || "").replace(/^https?:\/\//, "").split("/")[0])}</div><div style="font-weight:600;font-size:13px">${esc(x.headline)}</div></div>
-            <span style="border:1px solid #cbd5e1;border-radius:6px;padding:5px 10px;font-size:12px;font-weight:600;white-space:nowrap">Sign up</span>
+            <a href="${esc(x.link)}" target="_blank" rel="noopener" style="border:1px solid #cbd5e1;border-radius:6px;padding:5px 10px;font-size:12px;font-weight:600;white-space:nowrap;text-decoration:none;color:inherit">Sign up</a>
           </div>
+          <div class="mini" style="margin-top:8px">Button and image open <a href="${esc(x.link)}" target="_blank" rel="noopener">${esc(x.link)}</a></div>
         </div>`).join("");
       b.innerHTML = `<div style="margin-top:16px">
         <div class="mini" style="margin-bottom:8px">How the four ads look in the Facebook feed. One image, one headline, a Sign up button, and the click goes to your Calendly booking page.</div>
