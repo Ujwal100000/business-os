@@ -1,0 +1,271 @@
+/* Meta Ads bridge for Business OS.
+
+   Everything that talks to Meta happens here so no token ever reaches the
+   browser. The browser sends the signed in person's Supabase access token plus
+   an action name. This handler checks the token, checks the caller is an owner
+   or admin of the workspace, then uses the stored long lived Meta token.
+
+   Actions: status, save_app, save_token, accounts, select, campaigns,
+   set_status, sync, disconnect. */
+
+const SB = "https://dprjqnonrnecrocbklcw.supabase.co";
+const ANON = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRwcmpxbm9ucm5lY3JvY2JrbGN3Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYxNDQxNzUsImV4cCI6MjExMTcyMDE3NX0.pTDp2DQlx5sQ9z__TC9l2RtAIAXyx4dQ_WrpMulQPcM";
+
+const clean = (v) => String(v == null ? "" : v).trim();
+
+module.exports = async function handler(req, res) {
+  res.setHeader("Access-Control-Allow-Origin", "*");
+  res.setHeader("Access-Control-Allow-Headers", "content-type");
+  res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
+  if (req.method === "OPTIONS") { res.status(204).end(); return; }
+  if (req.method !== "POST") { res.status(405).json({ ok: false, error: "method" }); return; }
+
+  let body = req.body;
+  if (typeof body === "string") { try { body = JSON.parse(body); } catch (e) { body = {}; } }
+  body = body || {};
+
+  const action = clean(body.action);
+  const token = clean(body.token);
+  const workspaceId = clean(body.workspaceId);
+  if (!token || !workspaceId) { res.status(401).json({ ok: false, error: "Sign in again and retry." }); return; }
+
+  const srvc = process.env.SUPABASE_SERVICE_KEY;
+  if (!srvc) { res.status(500).json({ ok: false, error: "Server is not configured." }); return; }
+
+  const svc = (path, method, payload, prefer) => fetch(SB + path, {
+    method: method || "GET",
+    headers: Object.assign({ apikey: srvc, Authorization: "Bearer " + srvc, "content-type": "application/json" }, prefer ? { Prefer: prefer } : {}),
+    body: payload ? JSON.stringify(payload) : undefined,
+  }).then(async (r) => ({ ok: r.ok, status: r.status, json: await r.json().catch(() => null) }));
+
+  /* 1. who is calling */
+  const ur = await fetch(SB + "/auth/v1/user", { headers: { apikey: ANON, Authorization: "Bearer " + token } });
+  if (!ur.ok) { res.status(401).json({ ok: false, error: "Sign in again and retry." }); return; }
+  const user = await ur.json().catch(() => null);
+  if (!user || !user.id) { res.status(401).json({ ok: false, error: "Sign in again and retry." }); return; }
+
+  /* 2. owner or admin of this workspace */
+  const mem = await svc("/rest/v1/memberships?select=role&workspace_id=eq." + encodeURIComponent(workspaceId) + "&user_id=eq." + encodeURIComponent(user.id));
+  const role = Array.isArray(mem.json) && mem.json.length ? mem.json[0].role : "";
+  if (role !== "owner" && role !== "admin") { res.status(403).json({ ok: false, error: "Only an owner or admin can manage ads." }); return; }
+
+  const log = (ok, extra) => console.log(JSON.stringify(Object.assign({
+    at: new Date().toISOString(), evt: "meta_ads", action: action, workspace_id: workspaceId, by: user.email || user.id, ok: ok,
+  }, extra || {})));
+
+  const cfgRes = await svc("/rest/v1/meta_app_config?select=app_id,app_secret,graph_version&id=eq.1");
+  const cfg = Array.isArray(cfgRes.json) && cfgRes.json.length ? cfgRes.json[0] : null;
+  const G = clean(cfg && cfg.graph_version) || "v23.0";
+
+  const connRes = await svc("/rest/v1/meta_ads_connections?select=*&workspace_id=eq." + encodeURIComponent(workspaceId));
+  const conn = Array.isArray(connRes.json) && connRes.json.length ? connRes.json[0] : null;
+
+  const gget = async (path, params) => {
+    const q = new URLSearchParams(Object.assign({}, params || {}, { access_token: conn ? conn.access_token : "" }));
+    const r = await fetch("https://graph.facebook.com/" + G + path + "?" + q.toString());
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || j.error) throw new Error(clean(j.error && j.error.message) || ("Meta said " + r.status));
+    return j;
+  };
+  const gpost = async (path, params) => {
+    const q = new URLSearchParams(Object.assign({}, params || {}, { access_token: conn ? conn.access_token : "" }));
+    const r = await fetch("https://graph.facebook.com/" + G + path, { method: "POST", body: q });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || j.error) throw new Error(clean(j.error && j.error.message) || ("Meta said " + r.status));
+    return j;
+  };
+
+  const leadCount = (actions) => {
+    if (!Array.isArray(actions)) return 0;
+    const pick = (type) => {
+      const hit = actions.find((a) => a && a.action_type === type);
+      return hit ? Number(hit.value) || 0 : null;
+    };
+    const a = pick("leadgen");
+    if (a !== null) return Math.round(a);
+    const b = pick("onsite_conversion.lead_grouped");
+    if (b !== null) return Math.round(b);
+    const c = pick("lead");
+    return c !== null ? Math.round(c) : 0;
+  };
+
+  try {
+    if (action === "status") {
+      const out = {
+        ok: true,
+        hasApp: !!(cfg && cfg.app_id && cfg.app_secret),
+        appId: cfg && cfg.app_id ? String(cfg.app_id) : "",
+        graphVersion: G,
+        connected: !!(conn && conn.access_token),
+        account: conn && conn.ad_account_id ? { id: conn.ad_account_id, name: conn.ad_account_name || "" } : null,
+        page: conn && conn.page_id ? { id: conn.page_id, name: conn.page_name || "" } : null,
+        fbUser: conn ? (conn.fb_user_name || "") : "",
+        expiresAt: conn ? conn.token_expires_at : null,
+        expired: !!(conn && conn.token_expires_at && new Date(conn.token_expires_at).getTime() < Date.now()),
+        scopes: conn ? (conn.scopes || "") : "",
+        lastSyncAt: conn ? conn.last_sync_at : null,
+        lastError: conn ? conn.last_error : null,
+      };
+      res.status(200).json(out);
+      return;
+    }
+
+    if (action === "save_app") {
+      if (role !== "owner") { res.status(403).json({ ok: false, error: "Only the owner can save the Meta app details." }); return; }
+      const appId = clean(body.appId).replace(/[^0-9]/g, "");
+      const appSecret = clean(body.appSecret);
+      const gv = clean(body.graphVersion) || G;
+      if (!appId || appSecret.length < 16) { res.status(400).json({ ok: false, error: "Paste the App ID and App Secret from the Meta app settings." }); return; }
+      const up = await svc("/rest/v1/meta_app_config?on_conflict=id", "POST", [{ id: 1, app_id: appId, app_secret: appSecret, graph_version: gv, updated_at: new Date().toISOString(), updated_by: user.id }], "resolution=merge-duplicates,return=minimal");
+      if (!up.ok) { res.status(500).json({ ok: false, error: "Could not save the app details." }); return; }
+      log(true, { step: "save_app", app_id: appId });
+      res.status(200).json({ ok: true, appId: appId, graphVersion: gv });
+      return;
+    }
+
+    if (action === "save_token") {
+      if (!cfg || !cfg.app_id || !cfg.app_secret) { res.status(400).json({ ok: false, error: "Save the Meta app ID and secret first." }); return; }
+      const short = clean(body.fbToken);
+      if (!short) { res.status(400).json({ ok: false, error: "Meta did not return a token. Try connecting again." }); return; }
+      const ex = await fetch("https://graph.facebook.com/" + G + "/oauth/access_token?" + new URLSearchParams({
+        grant_type: "fb_exchange_token", client_id: cfg.app_id, client_secret: cfg.app_secret, fb_exchange_token: short,
+      }).toString());
+      const exj = await ex.json().catch(() => ({}));
+      if (!ex.ok || exj.error || !exj.access_token) {
+        res.status(502).json({ ok: false, error: clean(exj.error && exj.error.message) || "Meta would not extend the token." });
+        return;
+      }
+      const longToken = exj.access_token;
+      const expiresIn = Number(exj.expires_in) || 5184000;
+      const meR = await fetch("https://graph.facebook.com/" + G + "/me?fields=id,name&access_token=" + encodeURIComponent(longToken));
+      const me = await meR.json().catch(() => ({}));
+      const row = {
+        workspace_id: workspaceId,
+        fb_user_id: clean(me.id) || clean(body.fbUserId),
+        fb_user_name: clean(me.name) || clean(body.fbUserName),
+        access_token: longToken,
+        token_expires_at: new Date(Date.now() + expiresIn * 1000).toISOString(),
+        scopes: clean(body.scopes),
+        status: "connected",
+        connected_by: user.id,
+        connected_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+        last_error: null,
+      };
+      const up = await svc("/rest/v1/meta_ads_connections?on_conflict=workspace_id", "POST", [row], "resolution=merge-duplicates,return=minimal");
+      if (!up.ok) { res.status(500).json({ ok: false, error: "Could not store the Meta connection." }); return; }
+      log(true, { step: "save_token", fb_user: row.fb_user_name, expires_at: row.token_expires_at });
+      res.status(200).json({ ok: true, fbUser: row.fb_user_name, expiresAt: row.token_expires_at });
+      return;
+    }
+
+    if (!conn || !conn.access_token) { res.status(400).json({ ok: false, error: "Connect a Meta account first." }); return; }
+
+    if (action === "accounts") {
+      const acc = await gget("/me/adaccounts", { fields: "id,name,account_status,currency,timezone_name,amount_spent", limit: "100" });
+      const pgs = await gget("/me/accounts", { fields: "id,name", limit: "100" }).catch(() => ({ data: [] }));
+      res.status(200).json({
+        ok: true,
+        adAccounts: (acc.data || []).map((a) => ({ id: a.id, name: a.name || a.id, status: a.account_status, currency: a.currency || "", timezone: a.timezone_name || "" })),
+        pages: (pgs.data || []).map((p) => ({ id: p.id, name: p.name || p.id })),
+        selected: { adAccountId: conn.ad_account_id || "", pageId: conn.page_id || "" },
+      });
+      return;
+    }
+
+    if (action === "select") {
+      if (body.clear) {
+        await svc("/rest/v1/meta_ads_connections?workspace_id=eq." + encodeURIComponent(workspaceId), "PATCH", {
+          ad_account_id: null, ad_account_name: null, page_id: null, page_name: null, updated_at: new Date().toISOString(),
+        });
+        res.status(200).json({ ok: true });
+        return;
+      }
+      const adAccountId = clean(body.adAccountId);
+      const adAccountName = clean(body.adAccountName).slice(0, 120);
+      const pageId = clean(body.pageId);
+      const pageName = clean(body.pageName).slice(0, 120);
+      if (!adAccountId) { res.status(400).json({ ok: false, error: "Pick an ad account." }); return; }
+      const up = await svc("/rest/v1/meta_ads_connections?workspace_id=eq." + encodeURIComponent(workspaceId), "PATCH", {
+        ad_account_id: adAccountId, ad_account_name: adAccountName, page_id: pageId, page_name: pageName, updated_at: new Date().toISOString(),
+      });
+      if (!up.ok) { res.status(500).json({ ok: false, error: "Could not save the choice." }); return; }
+      res.status(200).json({ ok: true });
+      return;
+    }
+
+    if (action === "campaigns") {
+      if (!conn.ad_account_id) { res.status(400).json({ ok: false, error: "Pick an ad account first." }); return; }
+      const j = await gget("/" + conn.ad_account_id + "/campaigns", {
+        fields: "id,name,status,effective_status,objective,daily_budget,lifetime_budget,start_time,stop_time,insights.date_preset(last_30d){spend,impressions,clicks,actions}",
+        limit: "50",
+      });
+      const rows = (j.data || []).map((c) => {
+        const ins = (c.insights && c.insights.data && c.insights.data[0]) || {};
+        return {
+          id: c.id, name: c.name || "", status: c.status || "", effective: c.effective_status || "",
+          objective: c.objective || "",
+          budget: c.daily_budget ? Number(c.daily_budget) / 100 : (c.lifetime_budget ? Number(c.lifetime_budget) / 100 : 0),
+          start: c.start_time || "", stop: c.stop_time || "",
+          spend: Number(ins.spend) || 0, impressions: Number(ins.impressions) || 0, clicks: Number(ins.clicks) || 0, leads: leadCount(ins.actions),
+        };
+      });
+      res.status(200).json({ ok: true, account: { id: conn.ad_account_id, name: conn.ad_account_name || "" }, campaigns: rows });
+      return;
+    }
+
+    if (action === "set_status") {
+      const campaignId = clean(body.campaignId).replace(/[^0-9]/g, "");
+      const status = clean(body.status).toUpperCase() === "ACTIVE" ? "ACTIVE" : "PAUSED";
+      if (!campaignId) { res.status(400).json({ ok: false, error: "Which campaign?" }); return; }
+      const chk = await gget("/" + campaignId, { fields: "id,account_id" });
+      if (clean(chk.account_id) !== clean(String(conn.ad_account_id).replace(/^act_/, ""))) {
+        res.status(403).json({ ok: false, error: "That campaign belongs to another ad account." });
+        return;
+      }
+      await gpost("/" + campaignId, { status: status });
+      log(true, { step: "set_status", campaign_id: campaignId, status: status });
+      res.status(200).json({ ok: true, status: status });
+      return;
+    }
+
+    if (action === "sync") {
+      if (!conn.ad_account_id) { res.status(400).json({ ok: false, error: "Pick an ad account first." }); return; }
+      const j = await gget("/" + conn.ad_account_id + "/insights", {
+        level: "ad", time_increment: "1", date_preset: "last_7d",
+        fields: "date_start,campaign_id,campaign_name,adset_id,adset_name,ad_id,ad_name,spend,impressions,clicks,actions",
+        limit: "500",
+      });
+      const rows = (j.data || []).map((r) => ({
+        workspace_id: workspaceId, ad_account_id: conn.ad_account_id, day: r.date_start,
+        campaign_id: r.campaign_id || null, campaign_name: r.campaign_name || null,
+        adset_id: r.adset_id || null, adset_name: r.adset_name || null,
+        ad_id: r.ad_id || null, ad_name: r.ad_name || null,
+        spend: Number(r.spend) || 0, impressions: Number(r.impressions) || 0, clicks: Number(r.clicks) || 0,
+        leads: leadCount(r.actions), fetched_at: new Date().toISOString(),
+      }));
+      if (rows.length) {
+        const up = await svc("/rest/v1/meta_ads_daily?on_conflict=workspace_id,ad_id,day", "POST", rows, "resolution=merge-duplicates,return=minimal");
+        if (!up.ok) { res.status(500).json({ ok: false, error: "Meta answered but the numbers did not save." }); return; }
+      }
+      await svc("/rest/v1/meta_ads_connections?workspace_id=eq." + encodeURIComponent(workspaceId), "PATCH", { last_sync_at: new Date().toISOString(), last_error: null });
+      log(true, { step: "sync", rows: rows.length });
+      res.status(200).json({ ok: true, rows: rows.length });
+      return;
+    }
+
+    if (action === "disconnect") {
+      await svc("/rest/v1/meta_ads_connections?workspace_id=eq." + encodeURIComponent(workspaceId), "DELETE");
+      log(true, { step: "disconnect" });
+      res.status(200).json({ ok: true });
+      return;
+    }
+
+    res.status(400).json({ ok: false, error: "Unknown action." });
+  } catch (e) {
+    const msg = String((e && e.message) || e);
+    await svc("/rest/v1/meta_ads_connections?workspace_id=eq." + encodeURIComponent(workspaceId), "PATCH", { last_error: msg.slice(0, 300) });
+    log(false, { error: msg });
+    res.status(502).json({ ok: false, error: msg });
+  }
+};
