@@ -64,14 +64,14 @@ module.exports = async function handler(req, res) {
     const q = new URLSearchParams(Object.assign({}, params || {}, { access_token: conn ? conn.access_token : "" }));
     const r = await fetch("https://graph.facebook.com/" + G + path + "?" + q.toString());
     const j = await r.json().catch(() => ({}));
-    if (!r.ok || j.error) throw new Error(clean(j.error && j.error.message) || ("Meta said " + r.status));
+    if (!r.ok || j.error) throw new Error(clean(j.error && j.error.message) + (j.error && j.error.error_user_msg ? " (" + clean(j.error.error_user_msg) + ")" : "") + (j.error && j.error.error_subcode ? " [subcode " + j.error.error_subcode + "]" : "") || ("Meta said " + r.status));
     return j;
   };
   const gpost = async (path, params) => {
     const q = new URLSearchParams(Object.assign({}, params || {}, { access_token: conn ? conn.access_token : "" }));
     const r = await fetch("https://graph.facebook.com/" + G + path, { method: "POST", body: q });
     const j = await r.json().catch(() => ({}));
-    if (!r.ok || j.error) throw new Error(clean(j.error && j.error.message) || ("Meta said " + r.status));
+    if (!r.ok || j.error) throw new Error(clean(j.error && j.error.message) + (j.error && j.error.error_user_msg ? " (" + clean(j.error.error_user_msg) + ")" : "") + (j.error && j.error.error_subcode ? " [subcode " + j.error.error_subcode + "]" : "") || ("Meta said " + r.status));
     return j;
   };
 
