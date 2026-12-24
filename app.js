@@ -1100,11 +1100,11 @@ async function renderAds() {
       if (!box) return;
       box.innerHTML = `<div style="border:1px solid #dbe3ef;border-radius:12px;padding:18px;margin-top:16px;background:#f8fafc">
         <h4 style="margin:0 0 6px">Create the US campaign, paused</h4>
-        <div class="mini" style="margin:0 0 10px">One campaign, two ad sets, four creatives, one instant form that hands off to Calendly. Everything is created paused. Nothing can spend until you press Turn on.</div>
+        <div class="mini" style="margin:0 0 10px">One campaign, two ad sets, four creatives. It uses the page instant form with the Calendly handoff when Meta allows it, otherwise the ads click through to the site. Everything is created paused. Nothing can spend until you press Turn on.</div>
         <div class="mini" style="margin:0 0 4px">Ad set 1: United States, $10 a day, Dec 27 to Dec 31</div>
         <div class="mini" style="margin:0 0 4px">Ad set 2: United States, $20 a day, from Jan 2</div>
         <div class="mini" style="margin:0 0 4px">Creatives: year-end checklist, Jan 15 estimated tax, S-Corp election, 2027 pricing</div>
-        <div class="mini" style="margin:0 0 12px">Instant form: name, email, phone, business structure, then the booking link</div>
+        <div class="mini" style="margin:0 0 12px">Form: name, email, phone, company, then the booking link</div>
         <button class="btn btn-primary" id="adsGo" type="button">Create it paused</button>
         <button class="btn btn-ghost" id="adsCancel" type="button" style="margin-left:8px">Cancel</button>
       </div>`;
