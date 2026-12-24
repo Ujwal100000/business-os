@@ -6,7 +6,7 @@
 <title>Sign in | Business OS</title>
 <meta name="robots" content="noindex" />
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
-<link rel="stylesheet" href="styles.css" />
+<link rel="stylesheet" href="styles.css?v=2" />
 </head>
 <body>
 <div class="auth-shell">
@@ -34,7 +34,10 @@
         </div>
         <div class="field">
           <label for="password">Password</label>
-          <input class="input" id="password" type="password" autocomplete="current-password" required minlength="6" placeholder="At least 6 characters" />
+          <div class="pw-wrap">
+            <input class="input" id="password" type="password" autocomplete="current-password" required minlength="6" placeholder="At least 6 characters" />
+            <button class="pw-eye" type="button" data-pwtoggle="password" aria-label="Show password" aria-pressed="false">Show</button>
+          </div>
         </div>
         <button class="btn btn-primary btn-block" id="submit" type="submit">Sign in</button>
       </form>
@@ -147,6 +150,16 @@
       box.style.display = "block";
     }
   });
+
+  document.querySelectorAll("[data-pwtoggle]").forEach((b) => b.addEventListener("click", () => {
+    const el = $(b.dataset.pwtoggle);
+    if (!el) return;
+    const show = el.type === "password";
+    el.type = show ? "text" : "password";
+    b.textContent = show ? "Hide" : "Show";
+    b.setAttribute("aria-pressed", show ? "true" : "false");
+    b.setAttribute("aria-label", show ? "Hide password" : "Show password");
+  }));
 
   $("forgotBtn").addEventListener("click", async () => {
     const email = $("email").value.trim();

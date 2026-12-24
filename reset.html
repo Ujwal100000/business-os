@@ -6,7 +6,7 @@
 <title>Set a new password | Business OS</title>
 <meta name="robots" content="noindex" />
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
-<link rel="stylesheet" href="styles.css" />
+<link rel="stylesheet" href="styles.css?v=2" />
 </head>
 <body>
 <div class="auth-shell">
@@ -30,7 +30,10 @@
       <form id="form" class="hide">
         <div class="field">
           <label for="password">New password</label>
-          <input class="input" id="password" type="password" autocomplete="new-password" required minlength="8" placeholder="At least 8 characters" />
+          <div class="pw-wrap">
+            <input class="input" id="password" type="password" autocomplete="new-password" required minlength="8" placeholder="At least 8 characters" />
+            <button class="pw-eye" type="button" data-pwtoggle="password" aria-label="Show password" aria-pressed="false">Show</button>
+          </div>
           <div style="display:flex;gap:4px;margin-top:8px" aria-hidden="true">
             <span id="bar1" style="height:4px;flex:1;border-radius:2px;background:#e2e8f0"></span>
             <span id="bar2" style="height:4px;flex:1;border-radius:2px;background:#e2e8f0"></span>
@@ -40,7 +43,10 @@
         </div>
         <div class="field">
           <label for="confirm">Confirm password</label>
-          <input class="input" id="confirm" type="password" autocomplete="new-password" required minlength="8" placeholder="Type it again" />
+          <div class="pw-wrap">
+            <input class="input" id="confirm" type="password" autocomplete="new-password" required minlength="8" placeholder="Type it again" />
+            <button class="pw-eye" type="button" data-pwtoggle="confirm" aria-label="Show password" aria-pressed="false">Show</button>
+          </div>
         </div>
         <button class="btn btn-primary btn-block" id="submit" type="submit">Save password and continue</button>
       </form>
@@ -150,6 +156,16 @@
     alertMsg("Password saved. Taking you to your workspace.", "ok");
     location.replace("app.html");
   });
+
+  document.querySelectorAll("[data-pwtoggle]").forEach((b) => b.addEventListener("click", () => {
+    const el = $(b.dataset.pwtoggle);
+    if (!el) return;
+    const show = el.type === "password";
+    el.type = show ? "text" : "password";
+    b.textContent = show ? "Hide" : "Show";
+    b.setAttribute("aria-pressed", show ? "true" : "false");
+    b.setAttribute("aria-label", show ? "Hide password" : "Show password");
+  }));
 
   $("againBtn").addEventListener("click", async () => {
     const email = prompt("Which email should the reset link go to?");
