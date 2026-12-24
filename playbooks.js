@@ -102,7 +102,41 @@ window.PLAYBOOKS = {
           }
         ]
       }
-    ]
+    ],
+    "meta": {
+      "definition": "How the whole workspace is run: every company separate, every number sourced, every request traceable.",
+      "owner": "Workspace owner",
+      "roles": [
+        "Workspace owner",
+        "Admin",
+        "Module lead"
+      ],
+      "dueDate": "Reviewed the first Monday of every month",
+      "time": "About 20 minutes a week",
+      "portals": [
+        {
+          "label": "Overview",
+          "href": "#/overview/{slug}"
+        },
+        {
+          "label": "Company profile",
+          "href": "#/profile/{slug}"
+        },
+        {
+          "label": "Team",
+          "href": "#/team/{slug}"
+        },
+        {
+          "label": "Access",
+          "href": "#/access/{slug}"
+        }
+      ],
+      "skills": [
+        "Hot Leads OS",
+        "Client Growth Referrals",
+        "Formatting"
+      ]
+    }
   },
   "search": {
     "module": "Search Console",
@@ -192,7 +226,32 @@ window.PLAYBOOKS = {
           }
         ]
       }
-    ]
+    ],
+    "meta": {
+      "definition": "How search demand is measured and how indexed pages are kept clean for each site.",
+      "owner": "SEO lead",
+      "roles": [
+        "SEO lead",
+        "Content editor"
+      ],
+      "dueDate": "Weekly, every Monday morning",
+      "time": "30 minutes to set up, 20 minutes a week",
+      "portals": [
+        {
+          "label": "Search Console view",
+          "href": "#/search/{slug}"
+        },
+        {
+          "label": "Google Search Console",
+          "href": "https://search.google.com/search-console"
+        }
+      ],
+      "skills": [
+        "Keyword Planning",
+        "SEO Content Engine",
+        "Backlink Building"
+      ]
+    }
   },
   "analytics": {
     "module": "Google Analytics",
@@ -254,7 +313,31 @@ window.PLAYBOOKS = {
           }
         ]
       }
-    ]
+    ],
+    "meta": {
+      "definition": "Which traffic numbers are tracked, where they come from and how they are read each month.",
+      "owner": "Marketing lead",
+      "roles": [
+        "Marketing lead",
+        "SEO lead"
+      ],
+      "dueDate": "Monthly, first week of the month",
+      "time": "15 minutes a month",
+      "portals": [
+        {
+          "label": "Analytics view",
+          "href": "#/analytics/{slug}"
+        },
+        {
+          "label": "Google Analytics",
+          "href": "https://analytics.google.com"
+        }
+      ],
+      "skills": [
+        "Social Insights Sync",
+        "SEO Content Engine"
+      ]
+    }
   },
   "clients": {
     "module": "Clients",
@@ -372,7 +455,32 @@ window.PLAYBOOKS = {
           }
         ]
       }
-    ]
+    ],
+    "meta": {
+      "definition": "How a client moves from a first call to a healthy, retained account.",
+      "owner": "Client success lead",
+      "roles": [
+        "Client success lead",
+        "Account manager"
+      ],
+      "dueDate": "Call prep finished 24 hours before every booked call",
+      "time": "20 minutes per call, 1 hour per client a month",
+      "portals": [
+        {
+          "label": "Clients",
+          "href": "#/clients/{slug}"
+        },
+        {
+          "label": "Prospect Pipeline",
+          "href": "#/pipeline/{slug}"
+        }
+      ],
+      "skills": [
+        "Client Call Prep",
+        "Client Growth Referrals",
+        "Email Writing"
+      ]
+    }
   },
   "sales": {
     "module": "Sales",
@@ -621,7 +729,43 @@ window.PLAYBOOKS = {
           }
         ]
       }
-    ]
+    ],
+    "meta": {
+      "definition": "How leads are sourced, qualified, contacted and moved through the pipeline.",
+      "owner": "Sales lead",
+      "roles": [
+        "Sales lead",
+        "Sales seat",
+        "Owner"
+      ],
+      "dueDate": "First reply within 2 business days of every inbound reply",
+      "time": "45 minutes a day per sales seat",
+      "portals": [
+        {
+          "label": "Prospect Pipeline",
+          "href": "#/pipeline/{slug}"
+        },
+        {
+          "label": "ICP",
+          "href": "#/icp/{slug}"
+        },
+        {
+          "label": "Forms",
+          "href": "#/forms/{slug}"
+        },
+        {
+          "label": "Partners",
+          "href": "#/partners/{slug}"
+        }
+      ],
+      "skills": [
+        "Lead Generation",
+        "Hot Leads OS",
+        "Dental Lead Enrichment",
+        "Email Writing",
+        "Prospecting agent"
+      ]
+    }
   },
   "finance": {
     "module": "Finance",
@@ -761,7 +905,33 @@ window.PLAYBOOKS = {
           }
         ]
       }
-    ]
+    ],
+    "meta": {
+      "definition": "How the books, registrations, filings and funding records are kept for each company.",
+      "owner": "Finance lead",
+      "roles": [
+        "Finance lead",
+        "Bookkeeper",
+        "Owner"
+      ],
+      "dueDate": "Books closed by the 10th, filings by their statutory due date",
+      "time": "1 hour a month per company",
+      "portals": [
+        {
+          "label": "Finance view",
+          "href": "#/finance/{slug}"
+        },
+        {
+          "label": "Company profile",
+          "href": "#/profile/{slug}"
+        }
+      ],
+      "skills": [
+        "Vendor Registration",
+        "U.S. Grant Intelligence",
+        "Grant Company Matching"
+      ]
+    }
   },
   "marketing": {
     "module": "Marketing",
@@ -953,7 +1123,44 @@ window.PLAYBOOKS = {
           }
         ]
       }
-    ]
+    ],
+    "meta": {
+      "definition": "How social posts, blog content and email campaigns are planned, written and published for each brand.",
+      "owner": "Marketing lead",
+      "roles": [
+        "Marketing lead",
+        "Content editor",
+        "Social poster"
+      ],
+      "dueDate": "Posts scheduled every Monday, Wednesday and Friday",
+      "time": "2 hours a week",
+      "portals": [
+        {
+          "label": "Social posts",
+          "href": "#/social/{slug}"
+        },
+        {
+          "label": "Blog Plan",
+          "href": "#/blog-plan/{slug}"
+        },
+        {
+          "label": "Brand assets",
+          "href": "#/brand-assets/{slug}"
+        },
+        {
+          "label": "Search Console",
+          "href": "#/search/{slug}"
+        }
+      ],
+      "skills": [
+        "Social Posting",
+        "Blog Pipeline",
+        "SEO Content Engine",
+        "Email Writing",
+        "Reel Making",
+        "Content agent"
+      ]
+    }
   },
   "technology": {
     "module": "Technology",
@@ -1105,7 +1312,37 @@ window.PLAYBOOKS = {
           }
         ]
       }
-    ]
+    ],
+    "meta": {
+      "definition": "How the build board, tools, agents and deploys are run for the products in this workspace.",
+      "owner": "Technology lead",
+      "roles": [
+        "Technology lead",
+        "Owner"
+      ],
+      "dueDate": "Build board reviewed every weekday",
+      "time": "30 minutes a day",
+      "portals": [
+        {
+          "label": "Build board",
+          "href": "#/build/{slug}"
+        },
+        {
+          "label": "Tools",
+          "href": "#/tools/{slug}"
+        },
+        {
+          "label": "Connected accounts",
+          "href": "#/connections/{slug}"
+        }
+      ],
+      "skills": [
+        "Content agent",
+        "SEO agent",
+        "Prospecting agent",
+        "Inbox agent"
+      ]
+    }
   },
   "connections": {
     "module": "Connected accounts",
@@ -1167,7 +1404,31 @@ window.PLAYBOOKS = {
           }
         ]
       }
-    ]
+    ],
+    "meta": {
+      "definition": "Which accounts and platforms are connected to each brand and how access is kept alive.",
+      "owner": "Workspace owner",
+      "roles": [
+        "Workspace owner",
+        "Admin"
+      ],
+      "dueDate": "Checked monthly, and after any password change",
+      "time": "15 minutes a month",
+      "portals": [
+        {
+          "label": "Connected accounts",
+          "href": "#/connections/{slug}"
+        },
+        {
+          "label": "Access",
+          "href": "#/access/{slug}"
+        }
+      ],
+      "skills": [
+        "Email Deliverability",
+        "Social Insights Sync"
+      ]
+    }
   },
   "team": {
     "module": "Team",
@@ -1221,7 +1482,35 @@ window.PLAYBOOKS = {
           }
         ]
       }
-    ]
+    ],
+    "meta": {
+      "definition": "How seats, roles and responsibilities are set up and kept current.",
+      "owner": "Workspace owner",
+      "roles": [
+        "Workspace owner",
+        "Admin"
+      ],
+      "dueDate": "Updated in the same week a role changes",
+      "time": "20 minutes per new person",
+      "portals": [
+        {
+          "label": "Team",
+          "href": "#/team/{slug}"
+        },
+        {
+          "label": "Access",
+          "href": "#/access/{slug}"
+        },
+        {
+          "label": "Onboarding",
+          "href": "#/onboarding/{slug}"
+        }
+      ],
+      "skills": [
+        "Client Growth Referrals",
+        "Email Writing"
+      ]
+    }
   },
   "access": {
     "module": "Access",
@@ -1290,7 +1579,28 @@ window.PLAYBOOKS = {
           }
         ]
       }
-    ]
+    ],
+    "meta": {
+      "definition": "Who sees which sections and which companies, and how that decision is recorded.",
+      "owner": "Workspace owner",
+      "roles": [
+        "Workspace owner",
+        "Admin"
+      ],
+      "dueDate": "Reviewed monthly and on every role change",
+      "time": "10 minutes a month",
+      "portals": [
+        {
+          "label": "Access",
+          "href": "#/access/{slug}"
+        },
+        {
+          "label": "Team",
+          "href": "#/team/{slug}"
+        }
+      ],
+      "skills": []
+    }
   },
   "onboarding": {
     "module": "Onboarding",
@@ -1366,7 +1676,32 @@ window.PLAYBOOKS = {
           }
         ]
       }
-    ]
+    ],
+    "meta": {
+      "definition": "What has to happen before a new person's first day, and what they do in their first week.",
+      "owner": "Workspace owner",
+      "roles": [
+        "Workspace owner",
+        "Admin",
+        "New team member"
+      ],
+      "dueDate": "Started on the day the invite is sent, finished by the end of week one",
+      "time": "45 minutes of admin time per new person",
+      "portals": [
+        {
+          "label": "Onboarding",
+          "href": "#/onboarding/{slug}"
+        },
+        {
+          "label": "Team",
+          "href": "#/team/{slug}"
+        }
+      ],
+      "skills": [
+        "Client Growth Referrals",
+        "Formatting"
+      ]
+    }
   },
   "profile": {
     "module": "Company profile",
@@ -1435,6 +1770,34 @@ window.PLAYBOOKS = {
           }
         ]
       }
-    ]
+    ],
+    "meta": {
+      "definition": "What a complete, honest company profile holds and how brand assets are kept correct.",
+      "owner": "Brand owner",
+      "roles": [
+        "Brand owner",
+        "Marketing lead"
+      ],
+      "dueDate": "Reviewed each quarter, and before any launch",
+      "time": "30 minutes to complete, 10 minutes a quarter",
+      "portals": [
+        {
+          "label": "Company profile",
+          "href": "#/profile/{slug}"
+        },
+        {
+          "label": "Brand assets",
+          "href": "#/brand-assets/{slug}"
+        },
+        {
+          "label": "Social posts",
+          "href": "#/social/{slug}"
+        }
+      ],
+      "skills": [
+        "Social Posting",
+        "Formatting"
+      ]
+    }
   }
 };

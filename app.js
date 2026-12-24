@@ -3138,7 +3138,21 @@ document.addEventListener("click", (e) => {
 /* ---------------- playbooks ---------------- */
 /* Every module has a Playbook sub-tab. The guides ship with the app in
    playbooks.js, so the same reference opens for every company and nothing is
-   fetched from the database. */
+   fetched to draw it. Each company can keep its own edited copy in
+   playbook_docs, and the table of contents is rebuilt from the headings of
+   the document every time it changes. */
+const PB_SIZES = [12, 13, 14, 15, 16, 18, 20, 24, 28, 32, 36, 42, 48, 60];
+const PB_TEXT_COLORS = [
+  ["Navy", "#16294a"], ["Slate", "#334155"], ["Grey", "#64748b"], ["Black", "#111827"],
+  ["Gold", "#b7802a"], ["Red", "#b91c1c"], ["Orange", "#c2410c"], ["Amber", "#b45309"],
+  ["Green", "#15803d"], ["Teal", "#0f766e"], ["Blue", "#1d4ed8"], ["Indigo", "#4338ca"],
+  ["Purple", "#7e22ce"], ["Pink", "#be185d"],
+];
+const PB_MARK_COLORS = [
+  ["Yellow", "#fef08a"], ["Green", "#bbf7d0"], ["Blue", "#bfdbfe"], ["Pink", "#fbcfe8"],
+  ["Orange", "#fed7aa"], ["Purple", "#e9d5ff"], ["Grey", "#e2e8f0"], ["White", "#ffffff"],
+];
+
 function pbFallbackCopy(text, done) {
   const ta = document.createElement("textarea");
   ta.value = text;
@@ -3151,35 +3165,109 @@ function pbFallbackCopy(text, done) {
   document.body.removeChild(ta);
 }
 
-function pbSectionsHtml(pb, idx, moduleKey, slug) {
-  const chapter = pb.chapters[idx] || { sections: [] };
-  return (chapter.sections || []).map((sec) => {
-    if (sec.type === "lead") return `<p class="pb-lead">${esc(sec.text || "")}</p>`;
-    const title = sec.title ? `<div class="pb-sec-title">${esc(sec.title)}</div>` : "";
-    if (sec.type === "callout") return `<div class="pb-callout">${title}<p>${esc(sec.text || "")}</p></div>`;
-    if (sec.type === "steps") return `<div class="pb-block">${title}<ol class="pb-steps">${(sec.items || []).map((t) => `<li>${esc(t)}</li>`).join("")}</ol></div>`;
-    if (sec.type === "checklist") return `<div class="pb-block">${title}<ul class="pb-check">${(sec.items || []).map((t) => `<li><span class="pb-box" aria-hidden="true"></span><span>${esc(t)}</span></li>`).join("")}</ul></div>`;
-    if (sec.type === "bullets") return `<div class="pb-block">${title}<ul class="pb-list">${(sec.items || []).map((t) => `<li>${esc(t)}</li>`).join("")}</ul></div>`;
-    if (sec.type === "table") {
-      const heads = (sec.headers || []).map((h) => `<th>${esc(h)}</th>`).join("");
-      const rows = (sec.rows || []).map((r) => `<tr>${(r || []).map((v) => `<td>${esc(v)}</td>`).join("")}</tr>`).join("");
-      return `<div class="pb-block">${title}<div class="pb-table-wrap"><table class="pb-table"><thead><tr>${heads}</tr></thead><tbody>${rows}</tbody></table></div></div>`;
-    }
-    if (sec.type === "templates") {
-      const cards = (sec.items || []).map((t) => `<div class="pb-tmpl"><div class="pb-tmpl-head"><span class="pb-tmpl-title">${esc(t.title || "")}</span><button class="pb-copy" type="button" data-copy="${encodeURIComponent(t.body || "")}">Copy</button></div><pre>${esc(t.body || "")}</pre></div>`).join("");
-      return `<div class="pb-block">${title}${cards}</div>`;
-    }
-    if (sec.type === "playbooks") {
-      const all = window.PLAYBOOKS || {};
-      const rows = Object.keys(all).map((k) => {
-        const meta = (MODULES.find((m) => m.key === k) || {}).label || (all[k] && all[k].module) || k;
-        const on = k === moduleKey ? " on" : "";
-        return `<a class="pb-dir-row${on}" href="#/${esc(k)}-playbook/${esc(slug)}"><span class="pb-dir-name">${esc(meta)}</span><span class="pb-dir-desc">${esc((all[k] && all[k].summary) || "")}</span></a>`;
-      }).join("");
-      return `<div class="pb-block">${title}${sec.text ? `<p class="pb-dir-lead">${esc(sec.text)}</p>` : ""}<div class="pb-dir">${rows}</div></div>`;
-    }
-    return "";
+function pbSecHtml(sec, moduleKey, slug) {
+  if (!sec) return "";
+  if (sec.type === "lead") return `<p class="pb-lead">${esc(sec.text || "")}</p>`;
+  const title = sec.title ? `<h3 class="pb-h3">${esc(sec.title)}</h3>` : "";
+  if (sec.type === "callout") {
+    const h = sec.title ? `<h4 class="pb-h4 pb-notoc">${esc(sec.title)}</h4>` : "";
+    return `<div class="pb-callout">${h}<p>${esc(sec.text || "")}</p></div>`;
+  }
+  if (sec.type === "steps") return `${title}<ol class="pb-steps">${(sec.items || []).map((t) => `<li>${esc(t)}</li>`).join("")}</ol>`;
+  if (sec.type === "checklist") return `${title}<ul class="pb-check">${(sec.items || []).map((t) => `<li><span class="pb-box" contenteditable="false"></span><span>${esc(t)}</span></li>`).join("")}</ul>`;
+  if (sec.type === "bullets") return `${title}<ul>${(sec.items || []).map((t) => `<li>${esc(t)}</li>`).join("")}</ul>`;
+  if (sec.type === "table") {
+    const heads = (sec.headers || []).map((h) => `<th>${esc(h)}</th>`).join("");
+    const rows = (sec.rows || []).map((r) => `<tr>${(r || []).map((v) => `<td>${esc(v)}</td>`).join("")}</tr>`).join("");
+    return `${title}<div class="pb-table-wrap"><table class="pb-table"><thead><tr>${heads}</tr></thead><tbody>${rows}</tbody></table></div>`;
+  }
+  if (sec.type === "templates") {
+    const cards = (sec.items || []).map((t) => `<div class="pb-tmpl"><div class="pb-tmpl-head"><span class="pb-tmpl-title">${esc(t.title || "")}</span><button class="pb-copy" type="button" contenteditable="false" data-copy="${encodeURIComponent(t.body || "")}">Copy</button></div><pre>${esc(t.body || "")}</pre></div>`).join("");
+    return `${title}<div class="pb-tmpls">${cards}</div>`;
+  }
+  if (sec.type === "playbooks") {
+    const all = window.PLAYBOOKS || {};
+    const rows = Object.keys(all).map((k) => {
+      const meta = (MODULES.find((m) => m.key === k) || {}).label || (all[k] && all[k].module) || k;
+      const on = k === moduleKey ? " on" : "";
+      return `<a class="pb-dir-row${on}" href="#/${esc(k)}-playbook/${esc(slug)}"><span class="pb-dir-name">${esc(meta)}</span><span class="pb-dir-desc">${esc((all[k] && all[k].summary) || "")}</span></a>`;
+    }).join("");
+    return `${title}${sec.text ? `<p class="pb-dir-lead">${esc(sec.text)}</p>` : ""}<div class="pb-dir" contenteditable="false">${rows}</div>`;
+  }
+  return "";
+}
+
+function pbDocHtml(pb, moduleKey, slug) {
+  return (pb.chapters || []).map((ch) => {
+    const label = ch.label ? `<h2 class="pb-h2">${esc(ch.label)}</h2>` : "";
+    return label + (ch.sections || []).map((sec) => pbSecHtml(sec, moduleKey, slug)).join("");
   }).join("");
+}
+
+function pbMetaRows(pb, moduleKey, c) {
+  const meta = pb.meta || {};
+  const slug = c ? c.slug : "";
+  const fill = (h) => String(h || "").replace(/\{slug\}/g, slug);
+  const chips = (arr) => arr.length
+    ? `<div class="pb-chips">${arr.map((t) => `<span class="pb-chip">${esc(t)}</span>`).join("")}</div>`
+    : `<span class="pb-none">Not set</span>`;
+  const domain = c && c.domain ? String(c.domain).replace(/^https?:\/\//, "").replace(/\/+$/, "") : "";
+  const rows = [];
+  rows.push(`<div class="pb-meta"><div class="pb-meta-k">Definition</div><div class="pb-meta-v">${esc(meta.definition || pb.summary || "")}</div></div>`);
+  rows.push(`<div class="pb-meta"><div class="pb-meta-k">Playbook owner</div><div class="pb-meta-v">${esc(meta.owner || "Not set")}</div></div>`);
+  rows.push(`<div class="pb-meta"><div class="pb-meta-k">Roles responsible</div><div class="pb-meta-v">${chips(meta.roles || [])}</div></div>`);
+  rows.push(`<div class="pb-meta"><div class="pb-meta-k">Due date</div><div class="pb-meta-v">${esc(meta.dueDate || "Not set")}</div></div>`);
+  rows.push(`<div class="pb-meta"><div class="pb-meta-k">Total time required</div><div class="pb-meta-v">${esc(meta.time || "Not set")}</div></div>`);
+  rows.push(`<div class="pb-meta"><div class="pb-meta-k">Website</div><div class="pb-meta-v">${domain
+    ? `<a href="https://${esc(domain)}" target="_blank" rel="noopener">${esc(domain)}</a>`
+    : `<span class="pb-none">Not set on the company profile</span>`}</div></div>`);
+  const links = (meta.portals || []).filter((p) => p && p.href);
+  rows.push(`<div class="pb-meta"><div class="pb-meta-k">Portal links</div><div class="pb-meta-v pb-links">${links.length
+    ? links.map((p) => {
+        const h = fill(p.href);
+        const ext = /^https?:/i.test(h);
+        return `<a href="${esc(h)}"${ext ? ` target="_blank" rel="noopener"` : ""}>${esc(p.label || h)}</a>`;
+      }).join("")
+    : `<span class="pb-none">None set</span>`}</div></div>`);
+  const skills = meta.skills || [];
+  rows.push(`<div class="pb-meta"><div class="pb-meta-k">Juno skills</div><div class="pb-meta-v">${skills.length
+    ? `<div class="pb-chips">${skills.map((t) => `<span class="pb-chip skill">${esc(t)}</span>`).join("")}</div>`
+    : `<span class="pb-none">No saved skill for this section yet</span>`}</div></div>`);
+  return rows.join("");
+}
+
+function pbSwatchHtml(list, attr) {
+  return list.map(([name, hex]) => `<button class="pb-swatch" type="button" title="${esc(name)}" aria-label="${esc(name)}" style="background:${hex}" data-${attr}="${hex}"></button>`).join("");
+}
+
+function pbToolbarHtml() {
+  const blocks = ["P", "H1", "H2", "H3", "H4"].map((t) => `<option value="${t}">${t === "P" ? "Paragraph" : "Heading " + t.slice(1)}</option>`).join("");
+  const sizes = PB_SIZES.map((s) => `<option value="${s}">${s}px</option>`).join("");
+  return `<div class="pb-toolbar" id="pbTool">
+    <div class="pb-tool-row">
+      <select class="pb-sel" id="pbBlock" aria-label="Paragraph style"><option value="">Style</option>${blocks}</select>
+      <select class="pb-sel" id="pbSize" aria-label="Font size"><option value="">Size</option>${sizes}</select>
+      <span class="pb-sep"></span>
+      <button class="pb-tbtn" type="button" data-pb-cmd="bold" title="Bold"><b>B</b></button>
+      <button class="pb-tbtn" type="button" data-pb-cmd="italic" title="Italic"><i>I</i></button>
+      <button class="pb-tbtn" type="button" data-pb-cmd="underline" title="Underline"><u>U</u></button>
+      <span class="pb-sep"></span>
+      <button class="pb-tbtn" type="button" data-pb-cmd="insertUnorderedList" title="Bulleted list">Bullets</button>
+      <button class="pb-tbtn" type="button" data-pb-cmd="insertOrderedList" title="Numbered list">Numbered</button>
+      <button class="pb-tbtn" type="button" data-pb-cmd="link" title="Add a link">Link</button>
+      <button class="pb-tbtn" type="button" data-pb-cmd="removeFormat" title="Clear formatting">Clear</button>
+      <button class="pb-tbtn" type="button" data-pb-cmd="undo" title="Undo">Undo</button>
+      <button class="pb-tbtn" type="button" data-pb-cmd="redo" title="Redo">Redo</button>
+    </div>
+    <div class="pb-tool-row">
+      <span class="pb-tool-lab">Text colour</span>
+      <div class="pb-swatches">${pbSwatchHtml(PB_TEXT_COLORS, "pb-color")}</div>
+    </div>
+    <div class="pb-tool-row">
+      <span class="pb-tool-lab">Highlight</span>
+      <div class="pb-swatches">${pbSwatchHtml(PB_MARK_COLORS, "pb-mark")}</div>
+    </div>
+  </div>`;
 }
 
 function wirePbCopy(scope) {
@@ -3198,6 +3286,168 @@ function wirePbCopy(scope) {
   });
 }
 
+/* The table of contents is read from the headings inside the document, so any
+   heading added, renamed or removed in the editor shows up on the next redraw. */
+function pbRefreshToc(scope) {
+  const doc = scope.querySelector("#pbDoc");
+  const toc = scope.querySelector("#pbToc");
+  if (!doc || !toc) return;
+  const heads = Array.from(doc.querySelectorAll("h1, h2, h3, h4")).filter((h) => !h.classList.contains("pb-notoc") && h.textContent.trim());
+  heads.forEach((h, i) => { h.id = "pbh-" + (i + 1); });
+  if (!heads.length) {
+    toc.innerHTML = `<div class="pb-none">No headings yet. Add a heading and it appears here.</div>`;
+    return;
+  }
+  toc.innerHTML = heads.map((h, i) => {
+    const lvl = Number(h.tagName.slice(1));
+    return `<button class="pb-toc-row l${lvl}" type="button" data-pb-toc="pbh-${i + 1}">${esc(h.textContent.trim())}</button>`;
+  }).join("");
+  toc.querySelectorAll("[data-pb-toc]").forEach((b) => {
+    b.addEventListener("click", () => {
+      const target = doc.querySelector("#" + b.dataset.pbToc);
+      if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
+      toc.querySelectorAll(".pb-toc-row").forEach((r) => r.classList.toggle("on", r === b));
+    });
+  });
+}
+
+function pbLsKey(c, moduleKey) { return "bosPb:" + (c ? c.id : "ws") + ":" + moduleKey; }
+function pbLocalGet(c, moduleKey) { try { return localStorage.getItem(pbLsKey(c, moduleKey)) || ""; } catch (e) { return ""; } }
+function pbLocalSet(c, moduleKey, html) {
+  try {
+    if (html) localStorage.setItem(pbLsKey(c, moduleKey), html);
+    else localStorage.removeItem(pbLsKey(c, moduleKey));
+  } catch (e) {}
+}
+
+async function pbLoadDoc(c, moduleKey) {
+  if (!c) return "";
+  try {
+    const { data, error } = await db.from("playbook_docs").select("html").eq("company_id", c.id).eq("module_key", moduleKey).limit(1);
+    if (!error && data && data.length && data[0].html) return data[0].html;
+  } catch (e) {}
+  return pbLocalGet(c, moduleKey);
+}
+
+async function pbSaveDoc(c, moduleKey, html) {
+  pbLocalSet(c, moduleKey, html);
+  if (!c || !state.workspace) return { ok: false };
+  try {
+    const row = {
+      workspace_id: state.workspace.id,
+      company_id: c.id,
+      module_key: moduleKey,
+      html,
+      updated_by: (state.user && state.user.email) || null,
+      updated_at: new Date().toISOString(),
+    };
+    const { error } = await db.from("playbook_docs").upsert(row, { onConflict: "company_id,module_key" });
+    return { ok: !error, error };
+  } catch (e) {
+    return { ok: false, error: e };
+  }
+}
+
+async function pbDeleteDoc(c, moduleKey) {
+  pbLocalSet(c, moduleKey, "");
+  if (!c || !state.workspace) return;
+  try {
+    await db.from("playbook_docs").delete().eq("company_id", c.id).eq("module_key", moduleKey);
+  } catch (e) {}
+}
+
+let pbRange = null;
+
+function pbKeepRange() {
+  const doc = document.getElementById("pbDoc");
+  const sel = window.getSelection();
+  if (!doc || !sel || !sel.rangeCount) return;
+  const r = sel.getRangeAt(0);
+  if (doc.contains(r.commonAncestorContainer)) pbRange = r.cloneRange();
+}
+
+document.addEventListener("selectionchange", () => {
+  if (document.getElementById("pbDoc") && document.getElementById("pbDoc").classList.contains("editing")) pbKeepRange();
+});
+
+function pbApply(fn) {
+  const doc = document.getElementById("pbDoc");
+  if (!doc || !doc.classList.contains("editing")) return;
+  doc.focus();
+  if (pbRange) {
+    const sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(pbRange);
+  }
+  try {
+    document.execCommand("styleWithCSS", false, true);
+    fn();
+  } catch (e) {}
+  pbKeepRange();
+}
+
+function pbSetBlock(tag) {
+  const v = String(tag || "P").toUpperCase();
+  const low = v.toLowerCase();
+  let ok = false;
+  try { ok = document.execCommand("formatBlock", false, "<" + low + ">"); } catch (e) {}
+  if (!ok) { try { document.execCommand("formatBlock", false, v); } catch (e) {} }
+}
+
+function pbSetSize(px) {
+  const doc = document.getElementById("pbDoc");
+  if (!doc) return;
+  try { document.execCommand("styleWithCSS", false, false); } catch (e) {}
+  document.execCommand("fontSize", false, "7");
+  doc.querySelectorAll('font[size="7"]').forEach((f) => {
+    const span = document.createElement("span");
+    span.style.fontSize = px + "px";
+    while (f.firstChild) span.appendChild(f.firstChild);
+    if (f.parentNode) f.parentNode.replaceChild(span, f);
+  });
+  try { document.execCommand("styleWithCSS", false, true); } catch (e) {}
+}
+
+function wirePbToolbar(scope) {
+  const tool = scope.querySelector("#pbTool");
+  if (!tool) return;
+  tool.querySelectorAll("button").forEach((b) => b.addEventListener("mousedown", (e) => e.preventDefault()));
+  tool.querySelectorAll("[data-pb-cmd]").forEach((b) => {
+    b.addEventListener("click", () => {
+      const cmd = b.dataset.pbCmd;
+      if (cmd === "link") {
+        pbApply(() => {
+          const url = window.prompt("Link URL", "https://");
+          if (url && url.trim()) document.execCommand("createLink", false, url.trim());
+        });
+        return;
+      }
+      pbApply(() => document.execCommand(cmd, false, null));
+    });
+  });
+  const blockSel = tool.querySelector("#pbBlock");
+  if (blockSel) blockSel.addEventListener("change", () => {
+    const v = blockSel.value;
+    blockSel.value = "";
+    if (v) pbApply(() => pbSetBlock(v));
+  });
+  const sizeSel = tool.querySelector("#pbSize");
+  if (sizeSel) sizeSel.addEventListener("change", () => {
+    const v = Number(sizeSel.value || 0);
+    sizeSel.value = "";
+    if (v) pbApply(() => pbSetSize(v));
+  });
+  tool.querySelectorAll("[data-pb-color]").forEach((b) => {
+    b.addEventListener("click", () => pbApply(() => document.execCommand("foreColor", false, b.dataset.pbColor)));
+  });
+  tool.querySelectorAll("[data-pb-mark]").forEach((b) => {
+    b.addEventListener("click", () => pbApply(() => {
+      const hex = b.dataset.pbMark;
+      if (!document.execCommand("hiliteColor", false, hex)) document.execCommand("backColor", false, hex);
+    }));
+  });
+}
+
 function renderPlaybook(view, moduleKey, c) {
   const pb = (window.PLAYBOOKS || {})[moduleKey];
   const modLabel = (MODULES.find((m) => m.key === moduleKey) || {}).label || moduleKey;
@@ -3205,31 +3455,112 @@ function renderPlaybook(view, moduleKey, c) {
     view.innerHTML = `<div class="empty"><strong>No playbook yet.</strong><p>This section does not have a playbook in the workspace.</p></div>`;
     return;
   }
-  state.pbCh = state.pbCh || {};
-  let idx = Number(state.pbCh[moduleKey] || 0);
-  if (!idx || idx < 0 || idx >= pb.chapters.length) idx = 0;
-  state.pbCh[moduleKey] = idx;
   const slug = c ? c.slug : "";
-  const tabs = pb.chapters.map((ch, i) => `<button class="pb-tab${i === idx ? " on" : ""}" type="button" data-pb-ch="${i}">${esc(ch.label || ("Part " + (i + 1)))}</button>`).join("");
+  state.pbEdit = false;
+  state.pbDoc = pbDocHtml(pb, moduleKey, slug);
   view.innerHTML = `<div class="pb">
     <div class="pb-hero">
       <div class="pb-kicker">${esc(modLabel)} playbook</div>
       <h2 class="pb-title">${esc(pb.title || modLabel + " Playbook")}</h2>
       <p class="pb-summary">${esc(pb.summary || "")}</p>
     </div>
-    ${pb.chapters.length > 1 ? `<div class="pb-tabs">${tabs}</div>` : ""}
-    <div class="pb-body" id="pbBody">${pbSectionsHtml(pb, idx, moduleKey, slug)}</div>
+    <div class="pb-cols">
+      <aside class="pb-side">
+        <div class="pb-card">
+          <div class="pb-card-title">Playbook details</div>
+          ${pbMetaRows(pb, moduleKey, c)}
+        </div>
+        <nav class="pb-toc-card" aria-label="Table of contents">
+          <div class="pb-card-title">Table of contents</div>
+          <div class="pb-toc" id="pbToc"></div>
+        </nav>
+      </aside>
+      <section class="pb-main">
+        <div class="pb-bar">
+          <span class="pb-state" id="pbState">Built in</span>
+          <div class="pb-bar-actions">
+            <button class="btn btn-primary" id="pbEdit" type="button">Edit content</button>
+            <button class="btn btn-primary hide" id="pbSave" type="button">Save</button>
+            <button class="btn btn-ghost hide" id="pbCancel" type="button">Cancel</button>
+            <button class="link-btn" id="pbReset" type="button">Reset to original</button>
+          </div>
+        </div>
+        ${pbToolbarHtml()}
+        <article class="pb-doc" id="pbDoc"></article>
+      </section>
+    </div>
   </div>`;
-  view.querySelectorAll("[data-pb-ch]").forEach((b) => {
-    b.addEventListener("click", () => {
-      const i = Number(b.dataset.pbCh || 0);
-      state.pbCh[moduleKey] = i;
-      $("pbBody").innerHTML = pbSectionsHtml(pb, i, moduleKey, slug);
-      view.querySelectorAll(".pb-tab").forEach((t) => t.classList.toggle("on", Number(t.dataset.pbCh) === i));
-      wirePbCopy(view);
-    });
-  });
+  const docEl = view.querySelector("#pbDoc");
+  const editBtn = view.querySelector("#pbEdit");
+  const saveBtn = view.querySelector("#pbSave");
+  const cancelBtn = view.querySelector("#pbCancel");
+  const resetBtn = view.querySelector("#pbReset");
+  const stateEl = view.querySelector("#pbState");
+  const toolEl = view.querySelector("#pbTool");
+  docEl.innerHTML = state.pbDoc;
+  pbRefreshToc(view);
   wirePbCopy(view);
+  wirePbToolbar(view);
+
+  const setEditing = (on) => {
+    state.pbEdit = !!on;
+    docEl.contentEditable = on ? "true" : "false";
+    docEl.classList.toggle("editing", !!on);
+    toolEl.classList.toggle("on", !!on);
+    editBtn.classList.toggle("hide", !!on);
+    saveBtn.classList.toggle("hide", !on);
+    cancelBtn.classList.toggle("hide", !on);
+    resetBtn.classList.toggle("hide", !!on);
+    if (on) { pbRange = null; docEl.focus(); }
+  };
+  const redraw = () => {
+    pbRefreshToc(view);
+    wirePbCopy(view);
+  };
+
+  let tocTimer = null;
+  docEl.addEventListener("input", () => {
+    clearTimeout(tocTimer);
+    tocTimer = setTimeout(redraw, 350);
+  });
+
+  editBtn.addEventListener("click", () => setEditing(true));
+  cancelBtn.addEventListener("click", () => {
+    docEl.innerHTML = state.pbDoc;
+    setEditing(false);
+    redraw();
+  });
+  saveBtn.addEventListener("click", async () => {
+    const html = docEl.innerHTML;
+    saveBtn.disabled = true;
+    const res = await pbSaveDoc(c, moduleKey, html);
+    saveBtn.disabled = false;
+    state.pbDoc = html;
+    setEditing(false);
+    redraw();
+    stateEl.textContent = res.ok ? "Saved for this company" : "Saved on this device only";
+    toast(res.ok ? "Playbook saved for this company" : "Saved on this device only");
+  });
+  resetBtn.addEventListener("click", async () => {
+    if (!window.confirm("Restore the original playbook for this company? Your edits to this section are replaced.")) return;
+    const base = pbDocHtml(pb, moduleKey, slug);
+    await pbDeleteDoc(c, moduleKey);
+    state.pbDoc = base;
+    docEl.innerHTML = base;
+    setEditing(false);
+    redraw();
+    stateEl.textContent = "Original restored";
+    toast("Original playbook restored");
+  });
+
+  /* A saved copy for this company replaces the built in copy once it arrives. */
+  pbLoadDoc(c, moduleKey).then((html) => {
+    if (!html || state.pbEdit || !view.contains(docEl)) return;
+    state.pbDoc = html;
+    docEl.innerHTML = html;
+    redraw();
+    stateEl.textContent = "Edited for this company";
+  });
 }
 
 async function renderView() {
