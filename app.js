@@ -1164,7 +1164,7 @@ async function renderAds() {
           <div class="mini" style="margin-top:8px">Button and image open <a href="${esc(x.link)}" target="_blank" rel="noopener">${esc(x.link)}</a></div>
         </div>`).join("");
       b.innerHTML = `<div style="margin-top:16px">
-        <div class="mini" style="margin-bottom:8px">How the four ads look in the Facebook feed. One image, one headline, a Sign up button, and the click goes to your Calendly booking page.</div>
+        <div class="mini" style="margin-bottom:8px">How the four ads look in the Facebook feed. One image, one headline, a Sign up button, and the click goes to your booking page (cal.com, which sends the Google Meet invite).</div>
         <div style="display:flex;gap:14px;flex-wrap:wrap">${cards}</div>
       </div>`;
     });

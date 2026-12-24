@@ -272,7 +272,7 @@ module.exports = async function handler(req, res) {
       const accId = String(conn.ad_account_id);
       const pageId = String(conn.page_id);
       const CAMP_NAME = "Agiele Finance | US | 2027 planning";
-      const CALENDLY = "https://calendly.com/clientsuccess-agiele/30min";
+      const CALENDLY = "https://cal.com/agiele/30min";
 
       let assets = [];
       try { assets = require("./ad_assets.json"); } catch (e) { assets = []; }
@@ -441,7 +441,7 @@ module.exports = async function handler(req, res) {
         key: a.key,
         headline: a.headline,
         primary: a.primary,
-        link: "https://calendly.com/clientsuccess-agiele/30min",
+        link: "https://cal.com/agiele/30min",
         image: "data:image/png;base64," + a.image,
       }));
       res.status(200).json({
