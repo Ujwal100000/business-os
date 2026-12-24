@@ -101,6 +101,8 @@ async function boot() {
   const { data: { session } } = await db.auth.getSession();
   if (!session) { location.replace("login.html"); return; }
   state.user = session.user;
+  /* A temporary password has to be replaced before anything else opens. */
+  if (session.user.user_metadata && session.user.user_metadata.must_change_password) { location.replace("first-login.html"); return; }
   $("userEmail").textContent = session.user.email || "";
 
   /* An invited person gets their membership the moment they sign in. */
@@ -821,14 +823,27 @@ async function sendInviteMail(o) {
     const r = await fetch("/api/invite", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ token: token, to: o.email, name: o.name || "", access: o.access || "", workspaceId: o.workspaceId, origin: location.origin }),
+      body: JSON.stringify({ token: token, to: o.email, name: o.name || "", access: o.access || "", workspaceId: o.workspaceId, origin: location.origin, mode: o.mode || "temp" }),
     });
     const j = await r.json().catch(() => ({}));
     if (!r.ok || !j.ok) return { ok: false, error: j.error || ("Mail service said " + r.status), link: j.link || "" };
-    return { ok: true, id: j.id || null, link: j.link || "" };
+    return { ok: true, id: j.id || null, link: j.link || "", temp: j.temp || "" };
   } catch (e) {
     return { ok: false, error: String((e && e.message) || e) };
   }
+}
+
+/* The invite mail carries a temporary password. Show it on the page too, so an
+   admin can read it out or copy it when the person is standing next to them. */
+function tempPasswordHtml(email, temp) {
+  if (!temp) return "";
+  return `<div style="margin-top:8px">Temporary password for ${esc(email)}: <strong style="font-family:ui-monospace,monospace;font-size:14px">${esc(temp)}</strong> <button class="link-btn" data-copytext="${esc(temp)}" type="button">copy</button></div>`;
+}
+function wireCopyButtons(root) {
+  if (!root) return;
+  root.querySelectorAll("[data-copytext]").forEach((b) => b.addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText(b.dataset.copytext); b.textContent = "copied"; setTimeout(() => { b.textContent = "copy"; }, 1600); } catch (e) { /* clipboard blocked, they can still read it */ }
+  }));
 }
 
 /* ---------------- onboarding guide ---------------- */
@@ -2755,7 +2770,8 @@ async function renderOnboarding(view, team) {
     if (!box) return;
     const sent = await sendInviteMail({ email, name, workspaceId: state.workspace.id, origin: location.origin });
     if (sent.ok) {
-      box.innerHTML = `<div style="color:#166534">Invite emailed to ${esc(email)} from clientsuccess@agiele.com, and the steps are on their workflow.</div>`;
+      box.innerHTML = `<div style="color:#166534">Invite emailed to ${esc(email)} from clientsuccess@agiele.com, and the steps are on their workflow.</div>${tempPasswordHtml(email, sent.temp)}`;
+      wireCopyButtons(box);
       return;
     }
     const note = inviteNoteText({ name: name, workspace: "Agiele", email: email, origin: location.origin, url: sent.link || "" });
@@ -4511,7 +4527,7 @@ async function renderView() {
         ${kpi("Access rules", n0(rules.length), "People limited to some sections")}
       </div>
       <div class="sec"><div class="sec-head"><h2>People</h2><span class="mini">${canManage ? "Add or remove anyone below" : "Only owners and admins can change this list"}</span></div>
-        <div class="card"><div id="tmStatus" class="stat-sub" style="display:none;margin-bottom:12px"></div>${team.length ? table(["Name", "Email", "Role", "Status", "Joined", "Access", ""], team.slice().sort((a, b) => (a.status === b.status ? String(a.email).localeCompare(String(b.email)) : a.status === "active" ? -1 : 1)).map((t) => `<tr><td>${esc(t.name || "not entered")}</td><td class="mini">${esc(t.email)}</td><td><span class="pill">${esc(t.role)}</span></td><td><span class="pill ${t.status === "active" ? "green" : "amber"}">${esc(t.status)}</span></td><td class="mini">${fmt(t.joined_at)}</td><td class="mini" style="min-width:220px">${accCell(t)}</td><td class="mini">${canManage && t.role !== "owner" ? `${t.status !== "active" ? `<button class="link-btn" data-resend="${t.id}" type="button">Resend invite</button> ` : ""}<button class="link-btn" data-remove="${t.id}" type="button">Remove</button>` : ""}</td></tr>`)) : `<div class="empty">No one on this plan yet.</div>`}</div></div>
+        <div class="card"><div id="tmStatus" class="stat-sub" style="display:none;margin-bottom:12px"></div>${team.length ? table(["Name", "Email", "Role", "Status", "Joined", "Access", ""], team.slice().sort((a, b) => (a.status === b.status ? String(a.email).localeCompare(String(b.email)) : a.status === "active" ? -1 : 1)).map((t) => `<tr><td>${esc(t.name || "not entered")}</td><td class="mini">${esc(t.email)}</td><td><span class="pill">${esc(t.role)}</span></td><td><span class="pill ${t.status === "active" ? "green" : "amber"}">${esc(t.status)}</span>${t.invite_sent_count ? `<div class="mini" style="margin-top:4px">sent ${t.invite_sent_count}x ${t.invite_sent_at ? "· " + fmt(t.invite_sent_at) : ""}</div>` : ""}</td><td class="mini">${fmt(t.joined_at)}</td><td class="mini" style="min-width:220px">${accCell(t)}</td><td class="mini">${canManage && t.role !== "owner" ? `${t.status !== "active" ? `<button class="link-btn" data-resend="${t.id}" type="button">Resend invite</button> ` : ""}<button class="link-btn" data-remove="${t.id}" type="button">Remove</button>` : ""}</td></tr>`)) : `<div class="empty">No one on this plan yet.</div>`}</div></div>
       ${canManage ? `<div class="sec"><div class="sec-head"><h2>Add someone</h2><span class="mini">They join with the email you enter</span></div>
         <div class="card">
           <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
@@ -4579,7 +4595,9 @@ async function renderView() {
         if (!box) return;
         const sent = await sendInviteMail({ email, name: who, access: accessLine, workspaceId: state.workspace.id, origin: location.origin });
         if (sent.ok) {
-          box.innerHTML = `<div style="color:#166534">Seat reserved for ${esc(email)} and the invite was emailed from clientsuccess@agiele.com.</div>`;
+          box.innerHTML = `<div style="color:#166534">Seat reserved for ${esc(email)} and the invite was emailed from clientsuccess@agiele.com.</div>${tempPasswordHtml(email, sent.temp)}`
+            + (sent.temp ? `<div class="mini" style="margin-top:4px">They sign in with it once, then the app makes them create their own.</div>` : "");
+          wireCopyButtons(box);
           const cp0 = $("tmCopy");
           if (cp0) cp0.remove();
           return;
@@ -4616,7 +4634,11 @@ async function renderView() {
         const box = $("tmStatus");
         if (sent.ok) {
           b.textContent = "Invite sent";
-          if (box) { box.style.display = ""; box.innerHTML = `<div style="color:#166534">Invite sent again to ${esc(email)} from clientsuccess@agiele.com. The link in it is fresh for the next 24 hours.</div>`; }
+          if (box) {
+            box.style.display = "";
+            box.innerHTML = `<div style="color:#166534">Invite sent again to ${esc(email)} from clientsuccess@agiele.com. A new temporary password is inside, the old one no longer works.</div>${tempPasswordHtml(email, sent.temp)}`;
+            wireCopyButtons(box);
+          }
           toast("Invite sent to " + email + ".");
           return;
         }
