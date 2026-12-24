@@ -263,6 +263,111 @@ module.exports = async function handler(req, res) {
       return;
     }
 
+    /* Create the Agiele Finance US launch: campaign, two ad sets, instant form,
+       four creatives, eight ads. Everything is created PAUSED: nothing can spend
+       until someone turns it on from the ads table. */
+    if (action === "launch") {
+      if (!conn || !conn.access_token) { res.status(400).json({ ok: false, error: "Connect a Meta account first." }); return; }
+      if (!conn.ad_account_id || !conn.page_id) { res.status(400).json({ ok: false, error: "Pick the ad account and the Facebook page first." }); return; }
+      const accId = String(conn.ad_account_id);
+      const pageId = String(conn.page_id);
+      const CAMP_NAME = "Agiele Finance | US | 2027 planning";
+      const CALENDLY = "https://calendly.com/clientsuccess-agiele/30min";
+
+      let assets = [];
+      try { assets = require("./ad_assets.json"); } catch (e) { assets = []; }
+      if (!Array.isArray(assets) || !assets.length) { res.status(500).json({ ok: false, error: "The creative files are missing from the deploy." }); return; }
+
+      const ex = await gget("/" + accId + "/campaigns", { fields: "id,name", limit: "200" }).catch(() => ({ data: [] }));
+      const found = (ex.data || []).find((c) => String(c.name) === CAMP_NAME);
+      if (found) { res.status(409).json({ ok: false, error: "This campaign is already on the ad account. Nothing was created again.", campaignId: found.id }); return; }
+
+      const step = async (label, fn) => {
+        try { return await fn(); } catch (e) { throw new Error(label + ": " + String((e && e.message) || e)); }
+      };
+
+      const accInfo = await step("account", () => gget("/" + accId, { fields: "timezone_name,currency" }));
+      const tz = accInfo.timezone_name || "America/Los_Angeles";
+      const stamp = (d, h, mi, se) => {
+        const s = new Intl.DateTimeFormat("en-US", { timeZone: tz, timeZoneName: "longOffset" }).format(new Date(d + "T12:00:00Z"));
+        const m = s.match(/GMT([+-]\d{2}):(\d{2})/);
+        const offs = m ? m[1] + ":" + m[2] : "-08:00";
+        const p = (n) => String(n).padStart(2, "0");
+        return d + "T" + p(h) + ":" + p(mi) + ":" + p(se) + offs;
+      };
+
+      const form = await step("instant form", async () => {
+        const base = {
+          name: "Agiele Finance | US | Free consult request",
+          locale: "en_US",
+          privacy_policy: JSON.stringify({ link: "https://finance.agiele.com/privacy" }),
+          follow_up_action_url: CALENDLY,
+        };
+        const extra = { key: "business_structure", type: "CUSTOM", label: "What is your business structure?", options: ["Sole proprietor", "US LLC", "S-Corp", "Partnership", "Not sure yet"] };
+        try {
+          return await gpost("/" + pageId + "/leadgen_forms", Object.assign({}, base, {
+            questions: JSON.stringify([{ key: "full_name" }, { key: "email" }, { key: "phone_number" }, extra]),
+          }));
+        } catch (e) {
+          return await gpost("/" + pageId + "/leadgen_forms", Object.assign({}, base, {
+            questions: JSON.stringify([{ key: "full_name" }, { key: "email" }, { key: "phone_number" }]),
+          }));
+        }
+      });
+
+      const camp = await step("campaign", () => gpost("/" + accId + "/campaigns", {
+        name: CAMP_NAME, objective: "OUTCOME_LEADS", status: "PAUSED", buying_type: "AUCTION",
+        special_ad_categories: JSON.stringify(["FINANCIAL_PRODUCTS_SERVICES"]),
+      }));
+
+      const mkSet = (name, budget, start, end) => step("ad set: " + name, () => gpost("/" + accId + "/adsets", Object.assign({
+        name: name, campaign_id: camp.id, daily_budget: String(budget), billing_event: "IMPRESSIONS",
+        optimization_goal: "LEAD_GENERATION", destination_type: "ON_AD", status: "PAUSED",
+        start_time: start, promoted_object: JSON.stringify({ page_id: pageId }),
+        targeting: JSON.stringify({ geo_locations: { countries: ["US"] }, age_min: 25, age_max: 65 }),
+      }, end ? { end_time: end } : {})));
+
+      const set1 = await mkSet("US | $10 a day | Dec 27 to Dec 31", 1000, stamp("2026-12-27", 0, 0, 0), stamp("2026-12-31", 23, 59, 59));
+      const set2 = await mkSet("US | $20 a day | from Jan 2", 2000, stamp("2027-01-02", 0, 0, 0), null);
+
+      const crs = [];
+      for (const a of assets) {
+        const up = await step("image " + a.key, () => gpost("/" + accId + "/adimages", { bytes: a.image }));
+        const k = up && up.images ? Object.keys(up.images)[0] : "";
+        const hash = k && up.images[k] ? up.images[k].hash : "";
+        if (!hash) throw new Error("image " + a.key + ": Meta returned no image hash.");
+        const cr = await step("creative " + a.key, () => gpost("/" + accId + "/adcreatives", {
+          name: "AF | " + a.headline,
+          object_story_spec: JSON.stringify({
+            page_id: pageId,
+            link_data: {
+              link: a.link, message: a.primary, name: a.headline, image_hash: hash,
+              call_to_action: { type: "SIGN_UP", value: { lead_gen_form_id: form.id } },
+            },
+          }),
+        }));
+        crs.push({ id: cr.id, headline: a.headline });
+      }
+
+      const adIds = [];
+      for (const set of [set1, set2]) {
+        for (const c of crs) {
+          const ad = await step("ad " + c.headline, () => gpost("/" + accId + "/ads", {
+            name: c.headline, adset_id: set.id, status: "PAUSED",
+            creative: JSON.stringify({ creative_id: c.id }),
+          }));
+          adIds.push(ad.id);
+        }
+      }
+
+      log(true, { step: "launch", campaign_id: camp.id, adsets: 2, ads: adIds.length, form_id: form.id });
+      res.status(200).json({
+        ok: true, campaign: { id: camp.id, name: CAMP_NAME }, campaignId: camp.id,
+        adSets: [{ id: set1.id }, { id: set2.id }], form: { id: form.id }, ads: adIds.length,
+      });
+      return;
+    }
+
     if (action === "disconnect") {
       await svc("/rest/v1/meta_ads_connections?workspace_id=eq." + encodeURIComponent(workspaceId), "DELETE");
       log(true, { step: "disconnect" });

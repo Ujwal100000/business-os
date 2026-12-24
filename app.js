@@ -1074,6 +1074,7 @@ async function renderAds() {
           <div class="mini">Ad account ${esc(cur)}${st.page ? " · Page " + esc(st.page.name || st.page.id) : ""}${exp ? " · Access good to " + esc(exp) : ""}</div>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="btn btn-primary" id="adsNew" type="button">Create campaign</button>
           <button class="btn btn-ghost" id="adsSync" type="button">Sync last 7 days</button>
           <button class="btn btn-ghost" id="adsSwap" type="button">Change account</button>
           <button class="btn btn-ghost" id="adsOut" type="button">Disconnect</button>
@@ -1081,6 +1082,7 @@ async function renderAds() {
       </div>
       ${st.lastSyncAt ? `<div class="mini" style="margin-top:6px">Last sync ${esc(new Date(st.lastSyncAt).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }))}</div>` : ""}
       <div id="adsMsg"></div>
+      <div id="adsNewBox"></div>
       ${camp.ok ? (rows
         ? `<div class="table-wrap" style="margin-top:14px"><table class="table"><thead><tr><th>Campaign</th><th>Status</th><th>Daily budget</th><th>Spend, 30 days</th><th>Impressions</th><th>Clicks</th><th>Leads</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`
         : `<div class="mini" style="margin-top:14px">No campaigns on this ad account yet.</div>`)
@@ -1092,6 +1094,30 @@ async function renderAds() {
       if (!r.ok) { say(r.error); btn.disabled = false; return; }
       await renderAds();
     }));
+    const newBtn = $("adsNew");
+    if (newBtn) newBtn.addEventListener("click", () => {
+      const box = $("adsNewBox");
+      if (!box) return;
+      box.innerHTML = `<div style="border:1px solid #dbe3ef;border-radius:12px;padding:18px;margin-top:16px;background:#f8fafc">
+        <h4 style="margin:0 0 6px">Create the US campaign, paused</h4>
+        <div class="mini" style="margin:0 0 10px">One campaign, two ad sets, four creatives, one instant form that hands off to Calendly. Everything is created paused. Nothing can spend until you press Turn on.</div>
+        <div class="mini" style="margin:0 0 4px">Ad set 1: United States, $10 a day, Dec 27 to Dec 31</div>
+        <div class="mini" style="margin:0 0 4px">Ad set 2: United States, $20 a day, from Jan 2</div>
+        <div class="mini" style="margin:0 0 4px">Creatives: year-end checklist, Jan 15 estimated tax, S-Corp election, 2027 pricing</div>
+        <div class="mini" style="margin:0 0 12px">Instant form: name, email, phone, business structure, then the booking link</div>
+        <button class="btn btn-primary" id="adsGo" type="button">Create it paused</button>
+        <button class="btn btn-ghost" id="adsCancel" type="button" style="margin-left:8px">Cancel</button>
+      </div>`;
+      const cancel = $("adsCancel");
+      if (cancel) cancel.addEventListener("click", () => { box.innerHTML = ""; });
+      const go = $("adsGo");
+      if (go) go.addEventListener("click", async () => {
+        go.disabled = true; go.textContent = "Creating";
+        const r = await metaApi("launch");
+        if (!r.ok) { box.innerHTML = `<div style="color:#b91c1c;margin-top:12px">${esc(r.error || "Meta did not answer.")}</div>` + box.innerHTML; return; }
+        await renderAds();
+      });
+    });
     const syncBtn = $("adsSync");
     if (syncBtn) syncBtn.addEventListener("click", async () => {
       syncBtn.disabled = true; syncBtn.textContent = "Syncing";
