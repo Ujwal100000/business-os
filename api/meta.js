@@ -165,13 +165,13 @@ module.exports = async function handler(req, res) {
     if (action === "accounts") {
       const acc = await gget("/me/adaccounts", { fields: "id,name,account_status,currency,timezone_name,amount_spent", limit: "100" });
       const pgs = await gget("/me/accounts", { fields: "id,name", limit: "100" }).catch(() => ({ data: [] }));
-      const pages = (pgs.data || []).map((p) => ({ id: p.id, name: p.name || p.id, ig: "", followers: 0 }));
+      const pages = (pgs.data || []).map((p) => ({ id: p.id, name: p.name || p.id, username: "", followers: 0 }));
       await Promise.all(pages.map(async (p) => {
         try {
-          const d = await gget("/" + p.id, { fields: "instagram_business_account{username},followers_count" });
-          p.ig = d && d.instagram_business_account ? String(d.instagram_business_account.username || "") : "";
+          const d = await gget("/" + p.id, { fields: "name,username,followers_count" });
+          p.username = d && d.username ? String(d.username) : "";
           p.followers = d && d.followers_count ? Number(d.followers_count) || 0 : 0;
-        } catch (e) { p.ig = ""; }
+        } catch (e) { p.username = ""; }
       }));
       res.status(200).json({
         ok: true,

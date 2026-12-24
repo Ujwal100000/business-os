@@ -1021,14 +1021,19 @@ async function renderAds() {
       host = $("adsBody"); if (!host) return;
       if (!acc.ok) { host.innerHTML = `<div style="color:#b91c1c">${esc(acc.error || "Meta did not answer.")}</div>`; return; }
       const optAcc = (acc.adAccounts || []).map((a) => `<option value="${esc(a.id)}">${esc(a.name)} (${esc(a.id)})</option>`).join("");
-      const optPg = (acc.pages || []).map((p) => `<option value="${esc(p.id)}">${esc(p.name)} (${esc(p.id)})${p.ig ? " · Instagram @" + esc(p.ig) : " · no Instagram linked"}</option>`).join("");
+      const pgLabel = (p) => `${esc(p.name)} (${esc(p.id)}) · ${p.followers || 0} followers${p.username ? " · fb.com/" + esc(p.username) : ""}`;
+      const optPg = (acc.pages || []).map((p) => `<option value="${esc(p.id)}">${pgLabel(p)}</option>`).join("");
+      const bestPg = (acc.pages || []).find((p) => p.username === "agielefinance") || (acc.pages || []).find((p) => /^agiele finance$/i.test(p.name || "") && (p.followers || 0) > 0) || null;
       host.innerHTML = `
         <h3 style="margin:0 0 6px">Pick the ad account</h3>
         <p class="mini" style="margin:0 0 12px">Signed in to Facebook as ${esc(st.fbUser || "your account")}.</p>
         <div class="field" style="max-width:520px"><label for="adsAcc">Ad account</label><select class="input" id="adsAcc">${optAcc || `<option value="">No ad accounts found</option>`}</select></div>
         <div class="field" style="max-width:520px"><label for="adsPg">Facebook page</label><select class="input" id="adsPg">${optPg || `<option value="">No pages found</option>`}</select></div>
+        ${bestPg ? `<p class="mini" style="margin:0 0 10px">Preselected the page at fb.com/agielefinance. Check the followers count matches your live page.</p>` : `<p class="mini" style="margin:0 0 10px">Names can repeat. Pick the row whose followers count and fb.com link match the page you actually post from.</p>`}
         <div id="adsMsg"></div>
         <button class="btn btn-primary" id="adsPick" type="button">Save and open ads</button>`;
+      const selEl = $("adsPg");
+      if (selEl && bestPg) selEl.value = bestPg.id;
       const pick = $("adsPick");
       if (pick) pick.addEventListener("click", async () => {
         const aId = $("adsAcc") ? $("adsAcc").value : "";
