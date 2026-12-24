@@ -40,7 +40,7 @@
   if (!fbToken) { say("Nothing to save", "Open Marketing, then Ads in Business OS and press Connect Facebook.", "bad"); return; }
 
   const sb = window.supabase.createClient(window.BOS_CONFIG.supabaseUrl, window.BOS_CONFIG.anonKey);
-  const scopes = "ads_management,ads_read,business_management,pages_show_list,pages_read_engagement,pages_manage_ads";
+  const scopes = "ads_management,ads_read,business_management,pages_show_list,pages_read_engagement";
 
   (async () => {
     const s = await sb.auth.getSession();

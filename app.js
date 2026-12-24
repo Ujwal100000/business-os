@@ -890,7 +890,7 @@ function loadFbSdk(appId, version) {
   });
 }
 
-const ADS_SCOPE = "ads_management,ads_read,business_management,pages_show_list,pages_read_engagement,pages_manage_ads";
+const ADS_SCOPE = "ads_management,ads_read,business_management,pages_show_list,pages_read_engagement";
 
 /* Rejects after a while so a stuck Facebook or network call shows a message
    instead of leaving a button saying it is working forever. */
