@@ -263,9 +263,9 @@ module.exports = async function handler(req, res) {
       return;
     }
 
-    /* Create the Agiele Finance US launch: campaign, two ad sets, instant form,
-       four creatives, eight ads. Everything is created PAUSED: nothing can spend
-       until someone turns it on from the ads table. */
+    /* Create the Agiele Finance US launch: campaign, two ad sets, four creatives,
+       ads. Uses the page instant form when Meta allows it; otherwise the ads click
+       through to the site. Everything is created PAUSED, so nothing can spend. */
     if (action === "launch") {
       if (!conn || !conn.access_token) { res.status(400).json({ ok: false, error: "Connect a Meta account first." }); return; }
       if (!conn.ad_account_id || !conn.page_id) { res.status(400).json({ ok: false, error: "Pick the ad account and the Facebook page first." }); return; }
@@ -289,14 +289,16 @@ module.exports = async function handler(req, res) {
       const accInfo = await step("account", () => gget("/" + accId, { fields: "timezone_name,currency" }));
       const tz = accInfo.timezone_name || "America/Los_Angeles";
       const stamp = (d, h, mi, se) => {
-        const s = new Intl.DateTimeFormat("en-US", { timeZone: tz, timeZoneName: "longOffset" }).format(new Date(d + "T12:00:00Z"));
-        const m = s.match(/GMT([+-]\d{2}):(\d{2})/);
+        const t = new Intl.DateTimeFormat("en-US", { timeZone: tz, timeZoneName: "longOffset" }).format(new Date(d + "T12:00:00Z"));
+        const m = t.match(/GMT([+-]\d{2}):(\d{2})/);
         const offs = m ? m[1] + ":" + m[2] : "-08:00";
         const p = (n) => String(n).padStart(2, "0");
         return d + "T" + p(h) + ":" + p(mi) + ":" + p(se) + offs;
       };
 
-      const form = await step("instant form", async () => {
+      /* Instant form. Needs pages_manage_ads; if Meta refuses, the ads go to the site instead. */
+      let formId = "";
+      try {
         const base = {
           name: "Agiele Finance | US | Free consult request",
           locale: "en_US",
@@ -309,24 +311,38 @@ module.exports = async function handler(req, res) {
           { key: "phone_number", type: "PHONE" },
           { key: "company_name", type: "COMPANY_NAME" },
         ];
+        let form = null;
         try {
-          return await gpost("/" + pageId + "/leadgen_forms", Object.assign({}, base, { questions: JSON.stringify(qs) }));
+          form = await gpost("/" + pageId + "/leadgen_forms", Object.assign({}, base, { questions: JSON.stringify(qs) }));
         } catch (e) {
-          return await gpost("/" + pageId + "/leadgen_forms", Object.assign({}, base, { questions: JSON.stringify(qs.slice(0, 3)) }));
+          form = await gpost("/" + pageId + "/leadgen_forms", Object.assign({}, base, { questions: JSON.stringify(qs.slice(0, 3)) }));
         }
-      });
+        formId = form && form.id ? String(form.id) : "";
+      } catch (e) {
+        formId = "";
+      }
+      const leadMode = !!formId;
 
       const camp = await step("campaign", () => gpost("/" + accId + "/campaigns", {
-        name: CAMP_NAME, objective: "OUTCOME_LEADS", status: "PAUSED", buying_type: "AUCTION",
+        name: CAMP_NAME, objective: leadMode ? "OUTCOME_LEADS" : "OUTCOME_TRAFFIC",
+        status: "PAUSED", buying_type: "AUCTION",
         special_ad_categories: JSON.stringify(["FINANCIAL_PRODUCTS_SERVICES"]),
       }));
 
-      const mkSet = (name, budget, start, end) => step("ad set: " + name, () => gpost("/" + accId + "/adsets", Object.assign({
-        name: name, campaign_id: camp.id, daily_budget: String(budget), billing_event: "IMPRESSIONS",
-        optimization_goal: "LEAD_GENERATION", destination_type: "ON_AD", status: "PAUSED",
-        start_time: start, promoted_object: JSON.stringify({ page_id: pageId }),
-        targeting: JSON.stringify({ geo_locations: { countries: ["US"] }, age_min: 25, age_max: 65 }),
-      }, end ? { end_time: end } : {})));
+      const mkSet = (name, budget, start, end) => step("ad set: " + name, () => {
+        const payload = {
+          name: name, campaign_id: camp.id, daily_budget: String(budget), billing_event: "IMPRESSIONS",
+          optimization_goal: leadMode ? "LEAD_GENERATION" : "LINK_CLICKS", status: "PAUSED",
+          start_time: start,
+          targeting: JSON.stringify({ geo_locations: { countries: ["US"] }, age_min: 25, age_max: 65 }),
+        };
+        if (leadMode) {
+          payload.destination_type = "ON_AD";
+          payload.promoted_object = JSON.stringify({ page_id: pageId });
+        }
+        if (end) payload.end_time = end;
+        return gpost("/" + accId + "/adsets", payload);
+      });
 
       const set1 = await mkSet("US | $10 a day | Dec 27 to Dec 31", 1000, stamp("2026-12-27", 0, 0, 0), stamp("2026-12-31", 23, 59, 59));
       const set2 = await mkSet("US | $20 a day | from Jan 2", 2000, stamp("2027-01-02", 0, 0, 0), null);
@@ -337,14 +353,14 @@ module.exports = async function handler(req, res) {
         const k = up && up.images ? Object.keys(up.images)[0] : "";
         const hash = k && up.images[k] ? up.images[k].hash : "";
         if (!hash) throw new Error("image " + a.key + ": Meta returned no image hash.");
+        const cta = leadMode
+          ? { type: "SIGN_UP", value: { lead_gen_form_id: formId } }
+          : { type: "LEARN_MORE" };
         const cr = await step("creative " + a.key, () => gpost("/" + accId + "/adcreatives", {
           name: "AF | " + a.headline,
           object_story_spec: JSON.stringify({
             page_id: pageId,
-            link_data: {
-              link: a.link, message: a.primary, name: a.headline, image_hash: hash,
-              call_to_action: { type: "SIGN_UP", value: { lead_gen_form_id: form.id } },
-            },
+            link_data: { link: a.link, message: a.primary, name: a.headline, image_hash: hash, call_to_action: cta },
           }),
         }));
         crs.push({ id: cr.id, headline: a.headline });
@@ -361,10 +377,11 @@ module.exports = async function handler(req, res) {
         }
       }
 
-      log(true, { step: "launch", campaign_id: camp.id, adsets: 2, ads: adIds.length, form_id: form.id });
+      log(true, { step: "launch", campaign_id: camp.id, adsets: 2, ads: adIds.length, form_id: formId || null });
       res.status(200).json({
-        ok: true, campaign: { id: camp.id, name: CAMP_NAME }, campaignId: camp.id,
-        adSets: [{ id: set1.id }, { id: set2.id }], form: { id: form.id }, ads: adIds.length,
+        ok: true, mode: leadMode ? "instant_form" : "website",
+        campaign: { id: camp.id, name: CAMP_NAME }, campaignId: camp.id,
+        adSets: [{ id: set1.id }, { id: set2.id }], form: formId ? { id: formId } : null, ads: adIds.length,
       });
       return;
     }
