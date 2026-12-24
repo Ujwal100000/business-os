@@ -1075,6 +1075,7 @@ async function renderAds() {
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button class="btn btn-primary" id="adsNew" type="button">Create campaign</button>
+          <button class="btn btn-ghost" id="adsPrev" type="button">Preview the 4 ads</button>
           <button class="btn btn-ghost" id="adsSync" type="button">Sync last 7 days</button>
           <button class="btn btn-ghost" id="adsSwap" type="button">Change account</button>
           <button class="btn btn-ghost" id="adsOut" type="button">Disconnect</button>
@@ -1083,6 +1084,7 @@ async function renderAds() {
       ${st.lastSyncAt ? `<div class="mini" style="margin-top:6px">Last sync ${esc(new Date(st.lastSyncAt).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }))}</div>` : ""}
       <div id="adsMsg"></div>
       <div id="adsNewBox"></div>
+      <div id="adsPreview"></div>
       ${camp.ok ? (rows
         ? `<div class="table-wrap" style="margin-top:14px"><table class="table"><thead><tr><th>Campaign</th><th>Status</th><th>Daily budget</th><th>Spend, 30 days</th><th>Impressions</th><th>Clicks</th><th>Leads</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`
         : `<div class="mini" style="margin-top:14px">No campaigns on this ad account yet.</div>`)
@@ -1137,6 +1139,34 @@ async function renderAds() {
       if (!r.ok) { say(r.error); btn.disabled = false; return; }
       await renderAds();
     }));
+    const prevBtn = $("adsPrev");
+    if (prevBtn) prevBtn.addEventListener("click", async () => {
+      const box = $("adsPreview");
+      if (!box) return;
+      if (box.dataset.open === "1") { box.innerHTML = ""; box.dataset.open = "0"; return; }
+      box.innerHTML = `<div class="mini" style="margin-top:14px">Loading the four creatives.</div>`;
+      const d = await metaApi("assets", {});
+      const b = $("adsPreview");
+      if (!b) return;
+      if (!d.ok) { b.innerHTML = `<div style="color:#b91c1c;margin-top:12px">${esc(d.error || "Could not load the creatives.")}</div>`; return; }
+      box.dataset.open = "1";
+      const cards = (d.assets || []).map((x) => `<div style="background:#fff;border:1px solid #dbe3ef;border-radius:12px;padding:14px;max-width:420px">
+          <div style="display:flex;gap:10px;align-items:center;margin-bottom:8px">
+            <div style="width:36px;height:36px;border-radius:50%;background:#16294A;color:#E0A44A;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:14px">A</div>
+            <div><div style="font-weight:600;font-size:13px">${esc(d.pageName || "Agiele Finance")}</div><div class="mini">Sponsored</div></div>
+          </div>
+          <div style="font-size:13px;line-height:1.45;white-space:pre-wrap">${esc(x.primary)}</div>
+          <img src="${x.image}" alt="" style="width:100%;border-radius:8px;margin-top:10px;display:block">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;background:#f1f5f9;padding:10px 12px;border-radius:8px;margin-top:10px">
+            <div style="min-width:0"><div class="mini" style="text-transform:uppercase">${esc((x.link || "").replace(/^https?:\/\//, "").split("/")[0])}</div><div style="font-weight:600;font-size:13px">${esc(x.headline)}</div></div>
+            <span style="border:1px solid #cbd5e1;border-radius:6px;padding:5px 10px;font-size:12px;font-weight:600;white-space:nowrap">Sign up</span>
+          </div>
+        </div>`).join("");
+      b.innerHTML = `<div style="margin-top:16px">
+        <div class="mini" style="margin-bottom:8px">How the four ads look in the Facebook feed. One image, one headline, a Sign up button, and the click goes to your Calendly booking page.</div>
+        <div style="display:flex;gap:14px;flex-wrap:wrap">${cards}</div>
+      </div>`;
+    });
     const newBtn = $("adsNew");
     if (newBtn) newBtn.addEventListener("click", () => {
       const box = $("adsNewBox");

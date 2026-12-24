@@ -365,7 +365,7 @@ module.exports = async function handler(req, res) {
         if (!hash) throw new Error("image " + a.key + ": Meta returned no image hash.");
         const cta = leadMode
           ? { type: "SIGN_UP", value: { lead_gen_form_id: formId } }
-          : { type: "LEARN_MORE" };
+          : { type: "SIGN_UP" };
         const cr = await step("creative " + a.key, () => gpost("/" + accId + "/adcreatives", {
           name: "AF | " + a.headline,
           object_story_spec: JSON.stringify({
@@ -432,6 +432,22 @@ module.exports = async function handler(req, res) {
             message: ld.message || cr.body || "", link: ld.link || "",
           };
         }),
+      });
+      return;
+    }
+
+    if (action === "assets") {
+      const list = require("./ad_assets.json").map((a) => ({
+        key: a.key,
+        headline: a.headline,
+        primary: a.primary,
+        link: "https://calendly.com/clientsuccess-agiele/30min",
+        image: "data:image/png;base64," + a.image,
+      }));
+      res.status(200).json({
+        ok: true,
+        pageName: conn && conn.page_name ? conn.page_name : "Agiele Finance",
+        assets: list,
       });
       return;
     }
