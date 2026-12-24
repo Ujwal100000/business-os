@@ -892,6 +892,18 @@ function loadFbSdk(appId, version) {
 
 const ADS_SCOPE = "ads_management,ads_read,business_management,pages_show_list,pages_read_engagement,pages_manage_ads";
 
+/* Rejects after a while so a stuck Facebook or network call shows a message
+   instead of leaving a button saying it is working forever. */
+function withTimeout(promise, ms, message) {
+  return new Promise((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error(message)), ms);
+    Promise.resolve(promise).then(
+      (v) => { clearTimeout(t); resolve(v); },
+      (e) => { clearTimeout(t); reject(e); }
+    );
+  });
+}
+
 /* Builds the Ads tab in place. Every step looks the container up again after it
    waits, so a second render never wires buttons that are no longer on screen. */
 async function renderAds() {
@@ -964,22 +976,30 @@ async function renderAds() {
       });
       const cbtn = $("adsConnect");
       if (cbtn) cbtn.addEventListener("click", async () => {
+        const reset = () => { cbtn.disabled = false; cbtn.textContent = "Connect Facebook"; };
         cbtn.disabled = true; cbtn.textContent = "Opening Facebook";
         let FB;
-        try { FB = await loadFbSdk(st.appId, st.graphVersion); }
-        catch (e) { say(String((e && e.message) || e)); cbtn.disabled = false; cbtn.textContent = "Connect Facebook"; return; }
+        try { FB = await withTimeout(loadFbSdk(st.appId, st.graphVersion), 15000, "Facebook took too long to load. Turn off any ad blocker for this site, reload, and try again."); }
+        catch (e) { say(String((e && e.message) || e)); reset(); return; }
         const opts = st.loginConfigId
           ? { config_id: st.loginConfigId, response_type: "token", override_default_response_type: true }
           : { scope: ADS_SCOPE, return_scopes: true };
+        let answered = false;
+        const watchdog = setTimeout(() => {
+          if (answered) return;
+          say("No answer from Facebook. A popup window was probably blocked: allow popups for this site, then press Connect Facebook again.");
+          reset();
+        }, 30000);
         FB.login(async (resp) => {
+          answered = true; clearTimeout(watchdog);
           if (!resp || !resp.authResponse || !resp.authResponse.accessToken) {
             say("Facebook did not finish the sign in. Press Connect again and press Continue on the Facebook prompt.");
-            cbtn.disabled = false; cbtn.textContent = "Connect Facebook";
+            reset();
             return;
           }
           cbtn.textContent = "Saving";
           const r = await metaApi("save_token", { fbToken: resp.authResponse.accessToken, fbUserId: resp.authResponse.userID, expiresIn: resp.authResponse.expiresIn, scopes: ADS_SCOPE });
-          if (!r.ok) { say(r.error); cbtn.disabled = false; cbtn.textContent = "Connect Facebook"; return; }
+          if (!r.ok) { say(r.error); reset(); return; }
           await renderAds();
         }, opts);
       });
