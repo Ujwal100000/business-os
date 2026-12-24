@@ -3375,9 +3375,11 @@ function pbApply(fn) {
   if (!doc || !doc.classList.contains("editing")) return;
   doc.focus();
   if (pbRange) {
-    const sel = window.getSelection();
-    sel.removeAllRanges();
-    sel.addRange(pbRange);
+    try {
+      const sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(pbRange);
+    } catch (e) {}
   }
   try {
     document.execCommand("styleWithCSS", false, true);
@@ -3397,6 +3399,11 @@ function pbSetBlock(tag) {
 function pbSetSize(px) {
   const doc = document.getElementById("pbDoc");
   if (!doc) return;
+  const sel = window.getSelection();
+  if (!sel || !sel.rangeCount || sel.getRangeAt(0).collapsed) {
+    toast("Select the text first, then pick a size");
+    return;
+  }
   try { document.execCommand("styleWithCSS", false, false); } catch (e) {}
   document.execCommand("fontSize", false, "7");
   doc.querySelectorAll('font[size="7"]').forEach((f) => {
