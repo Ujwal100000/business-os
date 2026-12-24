@@ -4511,7 +4511,7 @@ async function renderView() {
         ${kpi("Access rules", n0(rules.length), "People limited to some sections")}
       </div>
       <div class="sec"><div class="sec-head"><h2>People</h2><span class="mini">${canManage ? "Add or remove anyone below" : "Only owners and admins can change this list"}</span></div>
-        <div class="card">${team.length ? table(["Name", "Email", "Role", "Status", "Joined", "Access", ""], team.slice().sort((a, b) => (a.status === b.status ? String(a.email).localeCompare(String(b.email)) : a.status === "active" ? -1 : 1)).map((t) => `<tr><td>${esc(t.name || "not entered")}</td><td class="mini">${esc(t.email)}</td><td><span class="pill">${esc(t.role)}</span></td><td><span class="pill ${t.status === "active" ? "green" : "amber"}">${esc(t.status)}</span></td><td class="mini">${fmt(t.joined_at)}</td><td class="mini" style="min-width:220px">${accCell(t)}</td><td class="mini">${canManage && t.role !== "owner" ? `<button class="link-btn" data-remove="${t.id}" type="button">Remove</button>` : ""}</td></tr>`)) : `<div class="empty">No one on this plan yet.</div>`}</div></div>
+        <div class="card"><div id="tmStatus" class="stat-sub" style="display:none;margin-bottom:12px"></div>${team.length ? table(["Name", "Email", "Role", "Status", "Joined", "Access", ""], team.slice().sort((a, b) => (a.status === b.status ? String(a.email).localeCompare(String(b.email)) : a.status === "active" ? -1 : 1)).map((t) => `<tr><td>${esc(t.name || "not entered")}</td><td class="mini">${esc(t.email)}</td><td><span class="pill">${esc(t.role)}</span></td><td><span class="pill ${t.status === "active" ? "green" : "amber"}">${esc(t.status)}</span></td><td class="mini">${fmt(t.joined_at)}</td><td class="mini" style="min-width:220px">${accCell(t)}</td><td class="mini">${canManage && t.role !== "owner" ? `${t.status !== "active" ? `<button class="link-btn" data-resend="${t.id}" type="button">Resend invite</button> ` : ""}<button class="link-btn" data-remove="${t.id}" type="button">Remove</button>` : ""}</td></tr>`)) : `<div class="empty">No one on this plan yet.</div>`}</div></div>
       ${canManage ? `<div class="sec"><div class="sec-head"><h2>Add someone</h2><span class="mini">They join with the email you enter</span></div>
         <div class="card">
           <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
@@ -4597,6 +4597,47 @@ async function renderView() {
           catch (e) { document.execCommand("copy"); cp.textContent = "Copied"; }
         });
       });
+      view.querySelectorAll("[data-resend]").forEach((b) => b.addEventListener("click", async () => {
+        const row = (team || []).find((t) => t.id === b.dataset.resend);
+        if (!row) return;
+        const email = String(row.email || "").trim().toLowerCase();
+        const r = ruleFor(email);
+        const mods = (r && r.modules) || [];
+        const cos = (r && r.company_ids) || [];
+        let accessLine = "All " + state.companies.length + " companies are shared with you.";
+        if (mods.length || cos.length) {
+          const modText = mods.length ? mods.map((k) => (MODULES.find((m) => m.key === k) || {}).label || k).join(", ") : "every section";
+          const coText = cos.length ? cos.map((id) => coName.get(id)).filter(Boolean).join(", ") : "every company";
+          accessLine = "Your access is " + modText + " on " + coText + ".";
+        }
+        b.disabled = true;
+        b.textContent = "Sending...";
+        const sent = await sendInviteMail({ email, name: row.name || "", access: accessLine, workspaceId: state.workspace.id, origin: location.origin });
+        const box = $("tmStatus");
+        if (sent.ok) {
+          b.textContent = "Invite sent";
+          if (box) { box.style.display = ""; box.innerHTML = `<div style="color:#166534">Invite sent again to ${esc(email)} from clientsuccess@agiele.com. The link in it is fresh for the next 24 hours.</div>`; }
+          toast("Invite sent to " + email + ".");
+          return;
+        }
+        b.disabled = false;
+        b.textContent = "Resend invite";
+        const note = inviteNoteText({ name: row.name || "", workspace: "Agiele", email: email, origin: location.origin, access: accessLine, url: sent.link || "" });
+        const href = "mailto:" + email + "?subject=" + encodeURIComponent("You are invited to the Agiele workspace on Business OS") + "&body=" + encodeURIComponent(note);
+        if (box) {
+          box.style.display = "";
+          box.innerHTML = `<div style="margin-bottom:8px">The automatic mail did not go out: ${esc(sent.error)}. Send the note below yourself.</div>`
+            + `<textarea class="input" id="tmNote" rows="7" style="width:100%;max-width:640px;font-family:ui-monospace,monospace;font-size:12px">${esc(note)}</textarea>`
+            + `<div style="display:flex;gap:10px;margin-top:8px;flex-wrap:wrap"><a class="btn btn-ghost" href="${esc(href)}">Open in mail app</a><button class="btn" id="tmCopy" type="button">Copy note</button></div>`;
+          const cp = $("tmCopy");
+          if (cp) cp.addEventListener("click", async () => {
+            const ta = $("tmNote");
+            ta.select();
+            try { await navigator.clipboard.writeText(ta.value); cp.textContent = "Copied"; }
+            catch (e) { document.execCommand("copy"); cp.textContent = "Copied"; }
+          });
+        }
+      }));
       view.querySelectorAll("[data-remove]").forEach((b) => b.addEventListener("click", async () => {
         const { error } = await db.rpc("remove_team_member", { member_id: b.dataset.remove });
         if (error) { msg.textContent = error.message; return; }
