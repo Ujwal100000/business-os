@@ -3204,36 +3204,116 @@ function pbDocHtml(pb, moduleKey, slug) {
   }).join("");
 }
 
-function pbMetaRows(pb, moduleKey, c) {
+const PB_DETAILS = [
+  ["definition", "Definition"],
+  ["owner", "Playbook owner"],
+  ["roles", "Roles responsible"],
+  ["due", "Due date"],
+  ["time", "Total time required"],
+  ["website", "Website"],
+  ["portals", "Portal links"],
+  ["skills", "Juno skills"],
+];
+
+const PB_SKILL_INFO = {
+  "Hot Leads OS": "Finds leads, fills the pipeline and works the pipeline for each brand.",
+  "Client Growth Referrals": "The referral and borrowed audience plan for winning the first clients.",
+  "Formatting": "House format for docs, sheets and sites: brand colours, headings and naming.",
+  "Keyword Planning": "Picks the target keyword for each page from real demand signals and quick wins.",
+  "SEO Content Engine": "Keyword to outline to published page, with the on page checklist and technical checks.",
+  "Backlink Building": "Finds link opportunities, tracks referring domains and records what landed.",
+  "Social Insights Sync": "Pulls Meta reach and views into the workspace so social posts can be measured.",
+  "Client Call Prep": "Builds a one page prep doc for every booked call: company, model and questions.",
+  "Email Writing": "Subject, structure, length and tone rules for outbound and follow up email.",
+  "Lead Generation": "Builds and cleans the U.S. prospect list and loads it into the pipeline.",
+  "Dental Lead Enrichment": "Fills a dental clinic list with complete name, address, website, email and phone.",
+  "Prospecting agent": "Runs firm list building, enrichment, referral email and board sync.",
+  "Vendor Registration": "Finds private vendor and partner programmes the company can register on.",
+  "U.S. Grant Intelligence": "Keeps the U.S. grant and programme database verified from official sources.",
+  "Grant Company Matching": "Matches a company to funding programmes it actually qualifies for.",
+  "Social Posting": "Brand separation, cadence and guardrails for scheduling social posts.",
+  "Blog Pipeline": "Moves blog pieces through plan, draft, review, scheduled and published.",
+  "Reel Making": "Spec and rules for short vertical video: size, timing, captions and sound.",
+  "Content agent": "Keyword to published page to social post, run as one agent.",
+  "SEO agent": "Builds the keyword set, scores live Search Console data and finds page gaps.",
+  "Inbox agent": "Triages the shared inbox, drafts replies, flags hot leads and updates the CRM.",
+  "Email Deliverability": "Keeps the sending domain healthy: records, reputation and list hygiene.",
+};
+
+function pbSkillSlug(name) {
+  return String(name || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+}
+function pbSkillInfo(name) {
+  return { desc: PB_SKILL_INFO[name] || "Saved Juno skill used by this playbook." };
+}
+
+function pbSideNavHtml() {
+  return PB_DETAILS.map(([k, label]) => `<button class="pb-nav-row" type="button" data-pb-detail="${k}"><span>${esc(label)}</span></button>`).join("");
+}
+
+/* Each item in the left sidebar opens its own page on the right, so the
+   sidebar stays a short list of names instead of a wall of values. */
+function pbDetailData(pb, key, c, moduleKey, slug) {
   const meta = pb.meta || {};
-  const slug = c ? c.slug : "";
-  const fill = (h) => String(h || "").replace(/\{slug\}/g, slug);
-  const chips = (arr) => arr.length
-    ? `<div class="pb-chips">${arr.map((t) => `<span class="pb-chip">${esc(t)}</span>`).join("")}</div>`
-    : `<span class="pb-none">Not set</span>`;
   const domain = c && c.domain ? String(c.domain).replace(/^https?:\/\//, "").replace(/\/+$/, "") : "";
-  const rows = [];
-  rows.push(`<div class="pb-meta"><div class="pb-meta-k">Definition</div><div class="pb-meta-v">${esc(meta.definition || pb.summary || "")}</div></div>`);
-  rows.push(`<div class="pb-meta"><div class="pb-meta-k">Playbook owner</div><div class="pb-meta-v">${esc(meta.owner || "Not set")}</div></div>`);
-  rows.push(`<div class="pb-meta"><div class="pb-meta-k">Roles responsible</div><div class="pb-meta-v">${chips(meta.roles || [])}</div></div>`);
-  rows.push(`<div class="pb-meta"><div class="pb-meta-k">Due date</div><div class="pb-meta-v">${esc(meta.dueDate || "Not set")}</div></div>`);
-  rows.push(`<div class="pb-meta"><div class="pb-meta-k">Total time required</div><div class="pb-meta-v">${esc(meta.time || "Not set")}</div></div>`);
-  rows.push(`<div class="pb-meta"><div class="pb-meta-k">Website</div><div class="pb-meta-v">${domain
-    ? `<a href="https://${esc(domain)}" target="_blank" rel="noopener">${esc(domain)}</a>`
-    : `<span class="pb-none">Not set on the company profile</span>`}</div></div>`);
-  const links = (meta.portals || []).filter((p) => p && p.href);
-  rows.push(`<div class="pb-meta"><div class="pb-meta-k">Portal links</div><div class="pb-meta-v pb-links">${links.length
-    ? links.map((p) => {
-        const h = fill(p.href);
-        const ext = /^https?:/i.test(h);
-        return `<a href="${esc(h)}"${ext ? ` target="_blank" rel="noopener"` : ""}>${esc(p.label || h)}</a>`;
-      }).join("")
-    : `<span class="pb-none">None set</span>`}</div></div>`);
-  const skills = meta.skills || [];
-  rows.push(`<div class="pb-meta"><div class="pb-meta-k">Juno skills</div><div class="pb-meta-v">${skills.length
-    ? `<div class="pb-chips">${skills.map((t) => `<span class="pb-chip skill">${esc(t)}</span>`).join("")}</div>`
-    : `<span class="pb-none">No saved skill for this section yet</span>`}</div></div>`);
-  return rows.join("");
+  const fill = (h) => String(h || "").replace(/\{slug\}/g, slug || "");
+  if (key === "definition") {
+    return { title: "Definition", body: `<p class="pb-detail-text">${esc(meta.definition || pb.summary || "")}</p>` };
+  }
+  if (key === "owner") {
+    return { title: "Playbook owner", body: `<p class="pb-detail-lead">${esc(meta.owner || "Not set")}</p><p class="pb-detail-note">Owns this playbook and keeps it current.</p>` };
+  }
+  if (key === "roles") {
+    const roles = meta.roles || [];
+    return {
+      title: "Roles responsible",
+      body: roles.length
+        ? `<div class="pb-chips">${roles.map((r) => `<span class="pb-chip">${esc(r)}</span>`).join("")}</div>`
+        : `<p class="pb-detail-text">Not set.</p>`,
+    };
+  }
+  if (key === "due") {
+    return { title: "Due date", body: `<p class="pb-detail-lead">${esc(meta.dueDate || "Not set")}</p>` };
+  }
+  if (key === "time") {
+    return { title: "Total time required", body: `<p class="pb-detail-lead">${esc(meta.time || "Not set")}</p>` };
+  }
+  if (key === "website") {
+    return {
+      title: "Website",
+      body: domain
+        ? `<p class="pb-detail-lead"><a href="https://${esc(domain)}" target="_blank" rel="noopener">${esc(domain)}</a></p><p class="pb-detail-note">Taken from the company profile.</p>`
+        : `<p class="pb-detail-text">Not set on the company profile.</p><p class="pb-detail-note"><a href="#/profile/${esc(slug || "")}">Open the company profile</a> to add it.</p>`,
+    };
+  }
+  if (key === "portals") {
+    const links = (meta.portals || []).filter((p) => p && p.href);
+    return {
+      title: "Portal links",
+      body: links.length
+        ? `<div class="pb-portals">${links.map((p) => {
+            const h = fill(p.href);
+            const ext = /^https?:/i.test(h);
+            const shown = h.replace(/^#\/?/, "");
+            return `<a class="pb-portal-row" href="${esc(h)}"${ext ? ` target="_blank" rel="noopener"` : ""}><span class="pb-portal-name">${esc(p.label || h)}</span><span class="pb-portal-url">${esc(shown)}</span></a>`;
+          }).join("")}</div>`
+        : `<p class="pb-detail-text">No portal links set for this playbook.</p>`,
+    };
+  }
+  if (key === "skills") {
+    const skills = meta.skills || [];
+    return {
+      title: "Juno skills",
+      body: skills.length
+        ? `<p class="pb-detail-note">Click a skill to see what it does.</p><div class="pb-skill-list">${skills.map((name) => {
+            const info = pbSkillInfo(name);
+            const href = `#/${moduleKey}-playbook/${slug || ""}/skill/${pbSkillSlug(name)}`;
+            return `<a class="pb-skill-row" href="${esc(href)}" data-pb-skill="${esc(name)}"><span class="pb-skill-name">${esc(name)}</span><span class="pb-skill-desc">${esc(info.desc)}</span></a>`;
+          }).join("")}</div>`
+        : `<p class="pb-detail-text">No saved skill for this section yet.</p>`,
+    };
+  }
+  return null;
 }
 
 function pbSwatchHtml(list, attr) {
@@ -3473,27 +3553,38 @@ function renderPlaybook(view, moduleKey, c) {
     </div>
     <div class="pb-cols">
       <aside class="pb-side">
-        <div class="pb-card">
+        <nav class="pb-card pb-nav" aria-label="Playbook details">
           <div class="pb-card-title">Playbook details</div>
-          ${pbMetaRows(pb, moduleKey, c)}
-        </div>
+          ${pbSideNavHtml()}
+        </nav>
         <nav class="pb-toc-card" aria-label="Table of contents">
           <div class="pb-card-title">Table of contents</div>
           <div class="pb-toc" id="pbToc"></div>
         </nav>
       </aside>
       <section class="pb-main">
-        <div class="pb-bar">
-          <span class="pb-state" id="pbState">Built in</span>
-          <div class="pb-bar-actions">
-            <button class="btn btn-primary" id="pbEdit" type="button">Edit content</button>
-            <button class="btn btn-primary hide" id="pbSave" type="button">Save</button>
-            <button class="btn btn-ghost hide" id="pbCancel" type="button">Cancel</button>
-            <button class="link-btn" id="pbReset" type="button">Reset to original</button>
+        <div id="pbPanelDoc">
+          <div class="pb-bar">
+            <span class="pb-state" id="pbState">Built in</span>
+            <div class="pb-bar-actions">
+              <button class="btn btn-primary" id="pbEdit" type="button">Edit content</button>
+              <button class="btn btn-primary hide" id="pbSave" type="button">Save</button>
+              <button class="btn btn-ghost hide" id="pbCancel" type="button">Cancel</button>
+              <button class="link-btn" id="pbReset" type="button">Reset to original</button>
+            </div>
           </div>
+          ${pbToolbarHtml()}
+          <article class="pb-doc" id="pbDoc"></article>
         </div>
-        ${pbToolbarHtml()}
-        <article class="pb-doc" id="pbDoc"></article>
+        <div class="pb-panel-detail hide" id="pbPanelDetail">
+          <div class="pb-detail-nav">
+            <button class="link-btn" id="pbBack" type="button">Back to the playbook</button>
+            <span class="pb-detail-crumbs" id="pbCrumbs"></span>
+          </div>
+          <div class="pb-detail-kicker" id="pbDetailKicker"></div>
+          <h2 class="pb-detail-title" id="pbDetailTitle"></h2>
+          <div class="pb-detail-body" id="pbDetailBody"></div>
+        </div>
       </section>
     </div>
   </div>`;
@@ -3504,10 +3595,87 @@ function renderPlaybook(view, moduleKey, c) {
   const resetBtn = view.querySelector("#pbReset");
   const stateEl = view.querySelector("#pbState");
   const toolEl = view.querySelector("#pbTool");
+  const panelDoc = view.querySelector("#pbPanelDoc");
+  const panelDetail = view.querySelector("#pbPanelDetail");
+  const detailKicker = view.querySelector("#pbDetailKicker");
+  const detailTitle = view.querySelector("#pbDetailTitle");
+  const detailBody = view.querySelector("#pbDetailBody");
+  const crumbs = view.querySelector("#pbCrumbs");
+  const backBtn = view.querySelector("#pbBack");
+  const navRows = Array.from(view.querySelectorAll("[data-pb-detail]"));
+  const tocEl = view.querySelector("#pbToc");
+  let panel = { kind: "doc" };
   docEl.innerHTML = state.pbDoc;
   pbRefreshToc(view);
   wirePbCopy(view);
   wirePbToolbar(view);
+
+  const baseHash = "#/" + moduleKey + "-playbook/" + slug;
+  const setHash = (tail) => {
+    const h = tail ? baseHash + "/" + tail : baseHash;
+    if (location.hash === h) return;
+    try { history.replaceState(null, "", h); } catch (e) { location.hash = h; }
+  };
+  const markNav = (key) => navRows.forEach((r) => r.classList.toggle("on", r.dataset.pbDetail === key));
+
+  const showDoc = () => {
+    panel = { kind: "doc" };
+    panelDetail.classList.add("hide");
+    panelDoc.classList.remove("hide");
+    markNav("");
+    setHash("");
+  };
+
+  const wireSkillLinks = () => {
+    detailBody.querySelectorAll("[data-pb-skill]").forEach((a) => {
+      a.addEventListener("click", (e) => {
+        e.preventDefault();
+        showSkill(a.dataset.pbSkill);
+      });
+    });
+  };
+
+  const showDetail = (key) => {
+    const d = pbDetailData(pb, key, c, moduleKey, slug);
+    if (!d) return showDoc();
+    panel = { kind: "detail", key };
+    detailKicker.textContent = modLabel + " playbook";
+    detailTitle.textContent = d.title;
+    detailBody.innerHTML = d.body;
+    crumbs.innerHTML = "";
+    backBtn.textContent = "Back to the playbook";
+    if (key === "skills") wireSkillLinks();
+    panelDoc.classList.add("hide");
+    panelDetail.classList.remove("hide");
+    markNav(key);
+    setHash("detail/" + key);
+  };
+
+  const showSkill = (name) => {
+    const info = pbSkillInfo(name);
+    panel = { kind: "skill", name };
+    detailKicker.textContent = "Juno skill";
+    detailTitle.textContent = name;
+    detailBody.innerHTML = `<p class="pb-detail-text">${esc(info.desc)}</p>`;
+    crumbs.innerHTML = `<span class="pb-crumb-sep">/</span><button class="pb-crumb" type="button" id="pbCrumbSkills">Juno skills</button>`;
+    backBtn.textContent = "Back to Juno skills";
+    const crumbBtn = crumbs.querySelector("#pbCrumbSkills");
+    if (crumbBtn) crumbBtn.addEventListener("click", () => showDetail("skills"));
+    panelDoc.classList.add("hide");
+    panelDetail.classList.remove("hide");
+    markNav("skills");
+    setHash("skill/" + pbSkillSlug(name));
+  };
+
+  navRows.forEach((r) => r.addEventListener("click", () => showDetail(r.dataset.pbDetail)));
+  backBtn.addEventListener("click", () => {
+    if (panel.kind === "skill") showDetail("skills");
+    else showDoc();
+  });
+  /* Any table of contents entry brings the document back before it scrolls. */
+  tocEl.addEventListener("click", () => {
+    if (panel.kind !== "doc") showDoc();
+  }, true);
 
   const setEditing = (on) => {
     state.pbEdit = !!on;
@@ -3568,6 +3736,17 @@ function renderPlaybook(view, moduleKey, c) {
     redraw();
     stateEl.textContent = "Edited for this company";
   });
+
+  /* A shared link can point straight at one detail page or one skill. */
+  const parts = (location.hash || "").replace(/^#\/?/, "").split("/").filter(Boolean);
+  const tail = parts[0] === moduleKey + "-playbook" && (parts[1] || "") === slug ? parts.slice(2) : [];
+  if (tail[0] === "detail" && PB_DETAILS.some((d) => d[0] === tail[1])) {
+    showDetail(tail[1]);
+  } else if (tail[0] === "skill") {
+    const want = tail[1];
+    const name = ((pb.meta && pb.meta.skills) || []).find((s) => pbSkillSlug(s) === want);
+    if (name) showSkill(name);
+  }
 }
 
 async function renderView() {
