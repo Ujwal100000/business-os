@@ -4515,6 +4515,7 @@ async function renderView() {
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px">
           <button class="btn btn-primary" type="button" id="asgGo"${picked.length ? "" : " disabled"}>Assign the ${n0(selCount || shown.length)} ${selCount ? "ticked" : "shown"}${picked.length ? " to " + esc(picked.map((e) => repName(e)).join(" and ")) : ""}</button>
           <span class="mini" id="asgHint">${esc(picked.length <= 1 ? "Tick one or more names above." : "Shared in turn between " + picked.map((e) => repName(e)).join(", ") + ", oldest leads first, so each person gets the same count.")}</span>
+          ${[25, 50, 100, 200, 300].filter((k) => k < shown.length).map((k) => `<button class="btn" type="button" data-selcount="${k}">Tick ${k}</button>`).join("")}
           <button class="btn" type="button" id="selAll">Tick all shown</button>
           <button class="btn" type="button" id="selNone"${selCount ? "" : " disabled"}>Untick all</button>
         </div>
@@ -4589,6 +4590,13 @@ async function renderView() {
         state.leadSel = cur;
         asgRefresh();
       });
+      view.querySelectorAll("[data-selcount]").forEach((b) => b.addEventListener("click", () => {
+        const k = parseInt(b.dataset.selcount, 10) || 0;
+        const ids = shown.slice(0, k).map((l) => l.id);
+        state.leadSel = ids;
+        listEl.querySelectorAll("input[data-leadpick]").forEach((c) => { c.checked = ids.indexOf(c.dataset.leadpick) >= 0; });
+        asgRefresh();
+      }));
       const selAllBtn = view.querySelector("#selAll");
       if (selAllBtn) selAllBtn.addEventListener("click", () => {
         state.leadSel = shown.map((l) => l.id);
