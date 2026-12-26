@@ -76,6 +76,9 @@ const LEAD_STAGES = ["Sourced", "Qualified", "Contacted", "Offer Made", "In Nego
 const isLead = (l) => l.source === "pipeline" || l.source === "seo";
 const leadSourceLabel = (l) => (l.source === "seo" ? "SEO" : "Outbound");
 const CONTENT_STAGES = ["Ideated", "Drafting", "In review", "Published", "Indexed", "Ranking"];
+/* Social posts share the content board with blog pieces and are told apart by
+   their cluster. Blog views leave them out; Social posts shows them. */
+const isSocialPost = (p) => /^social(\s|$)/i.test(String((p || {}).cluster || "").trim());
 
 /* Forms arrive off the websites and, later, leave as submissions we fill in for
    a company. Both live in one list so nothing sits in an inbox unread. */
@@ -495,8 +498,9 @@ function metricValues(c, data) {
   const totalPages = pidx.length;
   const indexedN = pidx.filter((p) => p.indexed).length;
   const blogLive = pidx.filter((p) => p.is_blog).length;
-  const published = plan.filter((p) => ["Published", "Indexed", "Ranking"].indexOf(p.stage) >= 0).length;
-  const flight = Math.max(0, plan.length - published);
+  const blogPlan = plan.filter((p) => !isSocialPost(p));
+  const published = blogPlan.filter((p) => ["Published", "Indexed", "Ranking"].indexOf(p.stage) >= 0).length;
+  const flight = Math.max(0, blogPlan.length - published);
   const gaLast = ga.length ? ga[ga.length - 1] : null;
   const followers = sum(channels, (x) => x.followers);
   const cutoff = Date.now() - 30 * 864e5;
@@ -528,7 +532,7 @@ function metricValues(c, data) {
   v.queries = { value: n0(keywords.length), sub: keywords.length ? "Search Console queries" : "No queries returned yet" };
   v.queries_top10 = { value: n0(queriesTop10), sub: "Position 10 or better" };
   v.blog_live = totalPages ? { value: n0(blogLive), sub: "Posts live on the site" } : { value: notThere("no site"), sub: site };
-  v.blog_published = { value: n0(published), sub: plan.length ? "of " + n0(plan.length) + " on the plan" : "Blog Plan is empty" };
+  v.blog_published = { value: n0(published), sub: blogPlan.length ? "of " + n0(blogPlan.length) + " on the plan" : "Blog Plan is empty" };
   v.blog_flight = { value: n0(flight), sub: "Ideated, drafting or in review" };
   v.sessions = { value: gaLast ? n0(gaLast.sessions) : notThere("not measured"), sub: gaLast ? monthLabel(String(gaLast.month).slice(0, 7)) : "GA4 has no data for this property" };
   v.followers = { value: n0(followers), sub: channels.length ? channels.length + " channel" + (channels.length === 1 ? "" : "s") : "No channels recorded" };
@@ -4295,17 +4299,18 @@ async function renderView() {
       break;
     }
 
-    case "marketing":
+    case "marketing": {
+      const blogPlan = plan.filter((p) => !isSocialPost(p));
       view.innerHTML = `<div class="grid g4">
         ${kpi("Social followers", n0(channels.reduce((s, ch) => s + Number(ch.followers || 0), 0)), channels.length + (channels.length === 1 ? " channel" : " channels"))}
         ${kpi("Social posts", n0(socialPosts.length), "Read from the public profiles")}
-        ${kpi("Pieces published", n0(plan.filter((p) => ["Published", "Indexed", "Ranking"].indexOf(p.stage || "") >= 0).length), "Live on the site")}
-        ${kpi("Ranking", n0(plan.filter((p) => p.stage === "Ranking").length), "Position 20 or better")}
+        ${kpi("Pieces published", n0(blogPlan.filter((p) => ["Published", "Indexed", "Ranking"].indexOf(p.stage || "") >= 0).length), "Live on the site")}
+        ${kpi("Ranking", n0(blogPlan.filter((p) => p.stage === "Ranking").length), "Position 20 or better")}
       </div>
       <div class="sec"><div class="sec-head"><h2>Social</h2><span class="mini"><a href="#/${esc(c.slug)}/social">Open social posts</a></span></div>
         <div class="card">${channels.length ? table(["Channel", "Handle", "Followers", "Posts", "Last post"], channels.map((ch) => `<tr><td>${esc(ch.platform === "instagram" ? "Instagram" : ch.platform === "facebook" ? "Facebook" : ch.platform)}</td><td class="mini">${esc(ch.handle || "")}</td><td class="num">${n0(ch.followers)}</td><td class="num">${ch.total_posts ? n0(ch.total_posts) : socialPosts.filter((p) => p.platform === ch.platform).length}</td><td class="mini">${ch.last_post_at ? new Date(ch.last_post_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "not recorded"}</td></tr>`)) : `<div class="empty">No social channels read for this company yet.</div>`}</div></div>
       <div class="sec"><div class="sec-head"><h2>Content</h2><span class="mini"><a href="#/${esc(c.slug)}/blog-plan">Open blog plan</a></span></div>
-        <div class="card">${plan.length ? table(["Title", "Target query", "Stage"], plan.slice().sort((a, b) => (CONTENT_STAGES.indexOf(a.stage || "Ideated") - CONTENT_STAGES.indexOf(b.stage || "Ideated")) || String(a.title).localeCompare(String(b.title))).slice(0, 8).map((p) => `<tr><td>${esc(p.title)}</td><td class="mini">${esc(p.target_query || "not set")}</td><td><span class="pill">${esc(p.stage || "")}</span></td></tr>`)) : `<div class="empty">No blog pieces planned for this company yet.</div>`}</div></div>
+        <div class="card">${blogPlan.length ? table(["Title", "Target query", "Stage"], blogPlan.slice().sort((a, b) => (CONTENT_STAGES.indexOf(a.stage || "Ideated") - CONTENT_STAGES.indexOf(b.stage || "Ideated")) || String(a.title).localeCompare(String(b.title))).slice(0, 8).map((p) => `<tr><td>${esc(p.title)}</td><td class="mini">${esc(p.target_query || "not set")}</td><td><span class="pill">${esc(p.stage || "")}</span></td></tr>`)) : `<div class="empty">No blog pieces planned for this company yet.</div>`}</div></div>
       <div class="sec"><div class="sec-head"><h2>Brand assets</h2><span class="mini"><a href="#/${esc(c.slug)}/brand-assets">Open brand assets</a></span></div>
         <div class="card"><div class="mini">Logos, profile and cover art, brand colours and business details, each with a download button.</div></div></div>
       <div class="sec"><div class="sec-head"><h2>Search and content</h2></div>
@@ -4315,6 +4320,7 @@ async function renderView() {
           ${kpi("Sessions, latest month", gaRecent ? n0(gaRecent.sessions) : "not measured", "GA4")}
         </div></div>`;
       break;
+    }
 
     case "brand-assets": {
       const kit = await get("brand_assets", { company_id: c.id }, { column: "sort_order", asc: true });
@@ -4394,7 +4400,7 @@ async function renderView() {
       const lastSync = syncTimes.length ? syncTimes[syncTimes.length - 1] : null;
       const reachCell = (p) => (p.reach != null ? n0(p.reach) : p.platform === "facebook" ? "not exposed by Meta" : lastSync ? "not reported" : "not synced yet");
       const viewCell = (p) => (p.views != null ? n0(p.views) : /video|reel/i.test(p.content_type || "") ? (lastSync ? "not reported" : "not synced yet") : "no view metric");
-      const socialQueue = plan.filter((p) => /^social(\s|$)/i.test(String(p.cluster || "").trim())).slice().sort((a, b) => String(a.created_at || "").localeCompare(String(b.created_at || "")));
+      const socialQueue = plan.filter(isSocialPost).slice().sort((a, b) => String(a.created_at || "").localeCompare(String(b.created_at || "")));
       const platOf = (p) => { const c = String(p.cluster || "").toLowerCase(); return /fb|facebook/.test(c) ? "facebook" : /ig|insta/.test(c) ? "instagram" : null; };
       const sTab = state.socialTab || "live";
       const canEditSocial = state.myRole === "owner" || state.myRole === "admin";
@@ -4652,19 +4658,20 @@ async function renderView() {
     }
 
     case "blog-plan": {
+      const blogPlan = plan.filter((p) => !isSocialPost(p));
       const counts = {};
-      plan.forEach((p) => { const s = p.stage || "Ideated"; counts[s] = (counts[s] || 0) + 1; });
+      blogPlan.forEach((p) => { const s = p.stage || "Ideated"; counts[s] = (counts[s] || 0) + 1; });
       const active = state.planStage || "All";
-      const list = active === "All" ? plan : plan.filter((p) => (p.stage || "Ideated") === active);
+      const list = active === "All" ? blogPlan : blogPlan.filter((p) => (p.stage || "Ideated") === active);
       const order = (p) => { const i = CONTENT_STAGES.indexOf(p.stage || "Ideated"); return i < 0 ? 99 : i; };
       const sorted = list.slice().sort((a, b) => order(a) - order(b) || String(a.title).localeCompare(String(b.title)));
       view.innerHTML = `<div class="grid g4">
-        ${kpi("Pieces planned", n0(plan.length), "All stages")}
+        ${kpi("Pieces planned", n0(blogPlan.length), "All stages")}
         ${kpi("In progress", n0((counts["Ideated"] || 0) + (counts["Drafting"] || 0) + (counts["In review"] || 0)), "Ideated, drafting, in review")}
         ${kpi("Published", n0((counts["Published"] || 0) + (counts["Indexed"] || 0) + (counts["Ranking"] || 0)), "Live on the site")}
         ${kpi("Ranking", n0(counts["Ranking"] || 0), "Position 20 or better in Search Console")}
       </div>
-      <div class="sec"><div class="tabs">${["All"].concat(CONTENT_STAGES).map((s) => `<button class="tab${s === active ? " on" : ""}" data-stage="${esc(s)}">${esc(s)}${s === "All" ? " " + n0(plan.length) : " " + n0(counts[s] || 0)}</button>`).join("")}</div>
+      <div class="sec"><div class="tabs">${["All"].concat(CONTENT_STAGES).map((s) => `<button class="tab${s === active ? " on" : ""}" data-stage="${esc(s)}">${esc(s)}${s === "All" ? " " + n0(blogPlan.length) : " " + n0(counts[s] || 0)}</button>`).join("")}</div>
         <div class="card">${sorted.length ? table(["Title", "Target query", "Cluster", "Stage", "Owner", "URL", "Action"], sorted.map((p) => `<tr><td>${p.url ? `<a href="${esc(p.url)}" target="_blank" rel="noopener">${esc(p.title)}</a>` : esc(p.title)}</td><td class="mini">${esc(p.target_query || "not set")}</td><td class="mini">${esc(p.cluster || "")}</td><td><span class="pill ${p.stage === "Ranking" ? "green" : p.stage === "Published" || p.stage === "Indexed" ? "" : "amber"}">${esc(p.stage || "")}</span></td><td class="mini">${esc(p.owner || "")}</td><td class="mini">${p.url ? `<a href="${esc(p.url)}" target="_blank" rel="noopener">open</a>` : "not published"}</td><td>${(state.myRole === "owner" || state.myRole === "admin") && (p.stage || "Ideated") === "Ideated" ? `<button class="link-btn" type="button" data-planapprove="${esc(p.id)}">Approve</button>` : ""}</td></tr>`), 4) : `<div class="empty">No blog pieces in this stage yet.</div>`}</div>
         <div class="stat-sub">Stages: ${CONTENT_STAGES.join(", ")}. Published means live, Indexed means Search Console is showing it, Ranking means it holds position 20 or better. Approving an idea moves it to Drafting so the article gets written and published.</div></div>`;
       view.querySelectorAll(".tab").forEach((el) => el.addEventListener("click", () => { state.planStage = el.dataset.stage; renderView(); }));
