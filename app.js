@@ -39,11 +39,12 @@ const MODULES = [
   { key: "access", label: "Access" },
   { key: "onboarding", label: "Onboarding" },
   { key: "profile", label: "Company profile" },
+  { key: "kpi", label: "KPI", noPlaybook: true },
 ];
 
 /* Every module owns a Playbook sub-tab, always last in its strip. */
 const isPlaybookKey = (key) => typeof key === "string" && key.slice(-9) === "-playbook";
-MODULES.forEach((m) => { m.sub = (m.sub || []).concat([{ key: m.key + "-playbook", label: "Playbook" }]); });
+MODULES.forEach((m) => { if (!m.noPlaybook) m.sub = (m.sub || []).concat([{ key: m.key + "-playbook", label: "Playbook" }]); });
 
 /* Each module owns its own sub-items, so a sub-item can never drift into the
    wrong group. NAV_ITEMS flattens them for routing and titles. */
@@ -4209,6 +4210,139 @@ async function renderView() {
     <div class="stat-sub">${c.domain ? `<a href="https://${esc(c.domain)}" target="_blank" rel="noopener">${esc(c.domain)}</a>` : "Domain not entered"}</div></div>`;
 
   switch (state.module) {
+    case "kpi": {
+      /* One number per person, the one that matters most for their seat,
+         measured against a dated timeline. Owners and admins see everyone
+         and can log progress; everyone else sees only their own. */
+      const krows = await get("staff_kpis", { workspace_id: state.workspace.id });
+      const meEmail = String(state.user.email || "").toLowerCase();
+      const meTeam = (team || []).find((t) => String(t.email || "").toLowerCase() === meEmail) || null;
+      const meFirst = String((meTeam && meTeam.name) || "").trim().split(/\s+/)[0].toLowerCase();
+      const mineK = krows.find((r) => String(r.email || "").toLowerCase() === meEmail)
+        || (meFirst ? krows.find((r) => String(r.person_name || "").trim().split(/\s+/)[0].toLowerCase() === meFirst) : null)
+        || null;
+      const canEditKpi = !!state.isBoss;
+      const kpeople = canEditKpi
+        ? krows.slice().sort((a, b) => (Number(a.position || 0) - Number(b.position || 0)) || String(a.person_name || "").localeCompare(String(b.person_name || "")))
+        : (mineK ? [mineK] : []);
+      if (!kpeople.length) {
+        view.innerHTML = `<div class="empty"><strong>No KPI set here yet.</strong><p>An owner or admin sets the one number a seat is accountable for, with the dates it is measured against.</p></div>`;
+        break;
+      }
+      const whoK = kpeople.find((r) => r.id === state.kpiWho) || mineK || kpeople[0];
+      state.kpiWho = whoK.id;
+      const fmtKD = (d) => (d ? new Date(String(d).slice(0, 10) + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "no date");
+      const kUnit = whoK.kpi_unit || "usd";
+      const kNum = (v) => (kUnit === "usd" ? money(v) : kUnit === "pct" ? Number(v || 0).toLocaleString() + "%" : n0(v));
+      const kCur = Number(whoK.current_value || 0);
+      const kms = (Array.isArray(whoK.milestones) ? whoK.milestones : []).slice().sort((a, b) => String(a.due || "9999").localeCompare(String(b.due || "9999")));
+      const kTop = kms.length ? Number(kms[kms.length - 1].target || 0) : 0;
+      const kNext = kms.find((m) => kCur < Number(m.target || 0)) || (kms.length ? kms[kms.length - 1] : null);
+      const kPct = kTop ? Math.max(0, Math.min(100, Math.round((kCur / kTop) * 100))) : 0;
+      const kDays = (d) => (d ? Math.ceil((new Date(String(d).slice(0, 10) + "T23:59:59") - new Date()) / 86400000) : null);
+      const kCountdown = (d, hit) => {
+        if (hit) return "reached";
+        const dl = kDays(d);
+        if (dl == null) return "";
+        if (dl < 0) return Math.abs(dl) + (Math.abs(dl) === 1 ? " day past" : " days past");
+        return dl === 0 ? "due today" : dl + (dl === 1 ? " day left" : " days left");
+      };
+      const kStatus = (m) => {
+        if (kCur >= Number(m.target || 0)) return `<span class="pill green">Hit</span>`;
+        const dl = kDays(m.due);
+        if (dl != null && dl < 0) return `<span class="pill red">Past due</span>`;
+        return `<span class="pill amber">Open</span>`;
+      };
+      const kSales = (whoK.job_role || "").toLowerCase().indexOf("ceo") >= 0
+        ? krows.filter((r) => r.id !== whoK.id && String(r.job_role || "").toLowerCase().indexOf("sales") >= 0)
+        : [];
+      const msRowHtml = (m) => `<div class="kpi-msrow" data-ms><input class="input" data-mslabel placeholder="Milestone" value="${esc(m && m.label || "")}" /><input class="input" data-mstarget type="number" placeholder="Target" value="${m && m.target != null ? esc(m.target) : ""}" /><input class="input" data-msdue type="date" value="${m && m.due ? esc(String(m.due).slice(0, 10)) : ""}" /><button class="link-btn" data-msdel type="button" style="margin-top:0">Remove</button></div>`;
+      view.innerHTML = `
+        ${canEditKpi ? `<div class="tabs">${kpeople.map((r) => `<button class="tab${r.id === whoK.id ? " on" : ""}" data-kpiwho="${esc(r.id)}" type="button">${esc(r.person_name || r.email || "Person")}</button>`).join("")}</div>` : ""}
+        <div class="card kpihero">
+          <div class="kpi-top"><span class="kpi-who">${esc(whoK.person_name || whoK.email || "Person")}</span><span class="pill">${esc(whoK.job_role || "Role not set")}</span></div>
+          <div class="mini" style="margin-top:10px">The one number: ${esc(whoK.kpi_label || "Main KPI")}</div>
+          <div class="kpi-nums"><span class="kpi-now">${kNum(kCur)}</span><span class="kpi-goal">${kNext ? "of " + kNum(kNext.target) : "no target set"}</span></div>
+          <div class="kpibar"><span style="width:${kPct}%"></span></div>
+          <div class="stat-sub">${kNext ? `${kPct}% of ${kNum(kTop)}. Next milestone: ${esc(kNext.label || "milestone")} at ${kNum(kNext.target)} by ${fmtKD(kNext.due)}${kDays(kNext.due) != null ? " · " + kCountdown(kNext.due, kCur >= Number(kNext.target || 0)) : ""}` : "No milestones yet."}</div>
+          ${whoK.why ? `<div class="mini" style="margin-top:8px">${esc(whoK.why)}</div>` : ""}
+          ${canEditKpi ? `<div style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap;align-items:center"><input class="input" id="kpiCur" type="number" step="1" min="0" value="${kCur}" style="max-width:160px" /><button class="btn btn-primary" id="kpiLog" type="button">Log progress</button><button class="link-btn" id="kpiEdit" type="button" style="margin-top:0">Edit KPI</button></div>` : ""}
+        </div>
+        <div class="sec"><div class="sec-head"><h2>Timeline</h2><span class="mini">Counting from ${fmtKD(whoK.start_date)}</span></div>
+          <div class="card">${kms.length ? table(["Milestone", "Target", "Due", "Countdown", "Status"], kms.map((m) => `<tr><td>${esc(m.label || "milestone")}</td><td class="num">${kNum(m.target)}</td><td>${fmtKD(m.due)}</td><td class="mini">${kCountdown(m.due, kCur >= Number(m.target || 0))}</td><td>${kStatus(m)}</td></tr>`), 1) : `<div class="empty">No milestones yet.</div>`}</div></div>
+        ${kSales.length ? `<div class="sec"><div class="sec-head"><h2>Sales seats against their own timelines</h2><span class="mini">Each seat counts only its own closed revenue</span></div>
+          <div class="card">${table(["Person", "Now", "Next milestone", "Due", "Status"], kSales.map((r) => {
+            const c0 = Number(r.current_value || 0);
+            const m0 = (Array.isArray(r.milestones) ? r.milestones : []).slice().sort((a, b) => String(a.due || "9999").localeCompare(String(b.due || "9999")));
+            const n0x = m0.find((m) => c0 < Number(m.target || 0)) || m0[m0.length - 1] || null;
+            return `<tr><td>${esc(r.person_name || r.email || "Person")}</td><td class="num">${kNum(c0)}</td><td>${n0x ? esc(n0x.label || "milestone") + " at " + kNum(n0x.target) : "no target"}</td><td class="mini">${n0x ? fmtKD(n0x.due) : ""}</td><td>${n0x ? (c0 >= Number(n0x.target || 0) ? `<span class="pill green">Hit</span>` : ((kDays(n0x.due) != null && kDays(n0x.due) < 0) ? `<span class="pill red">Past due</span>` : `<span class="pill amber">${kCountdown(n0x.due, false)}</span>`)) : ""}</td></tr>`;
+          }), 1)}</div></div>` : ""}
+        ${canEditKpi ? `<div class="sec" id="kpiEditBox" style="display:none"><div class="sec-head"><h2>Edit this KPI</h2><span class="mini">Role, the number, and the dates it is measured against</span></div>
+          <div class="card">
+            <div class="kpi-editgrid">
+              <label><span class="mini">Job role</span><input class="input" id="kpiRole" value="${esc(whoK.job_role || "")}" placeholder="Sales Executive" /></label>
+              <label><span class="mini">The one number</span><input class="input" id="kpiLabel" value="${esc(whoK.kpi_label || "")}" placeholder="New MRR added" /></label>
+              <label><span class="mini">Measured in</span><select class="input" id="kpiUnit"><option value="usd"${kUnit === "usd" ? " selected" : ""}>Dollars</option><option value="count"${kUnit === "count" ? " selected" : ""}>Count</option><option value="pct"${kUnit === "pct" ? " selected" : ""}>Percent</option></select></label>
+              <label><span class="mini">Started on</span><input class="input" id="kpiStart" type="date" value="${esc(String(whoK.start_date || "").slice(0, 10))}" /></label>
+            </div>
+            <div style="margin-top:10px"><label><span class="mini">Why this is the one</span><input class="input" id="kpiWhy" value="${esc(whoK.why || "")}" placeholder="One line" /></label></div>
+            <div style="margin-top:14px"><div class="mini" style="margin-bottom:6px">Milestones</div><div id="kpiMs">${kms.map(msRowHtml).join("")}</div>
+              <button class="link-btn" id="kpiMsAdd" type="button">Add milestone</button></div>
+            <div style="margin-top:14px;display:flex;gap:10px;align-items:center"><button class="btn btn-primary" id="kpiSave" type="button">Save KPI</button><button class="link-btn" id="kpiCancel" type="button" style="margin-top:0">Cancel</button></div>
+          </div></div>` : ""}`;
+      view.querySelectorAll("[data-kpiwho]").forEach((b) => b.addEventListener("click", () => { state.kpiWho = b.dataset.kpiwho; renderView(); }));
+      const kLog = $("kpiLog");
+      if (kLog) kLog.addEventListener("click", async () => {
+        const v = Number($("kpiCur").value);
+        if (!isFinite(v) || v < 0) { toast("Enter a number first."); return; }
+        kLog.disabled = true;
+        const { error } = await db.from("staff_kpis").update({ current_value: v, updated_at: new Date().toISOString() }).eq("id", whoK.id);
+        kLog.disabled = false;
+        if (error) { toast(error.message); return; }
+        Object.keys(state.cache).forEach((k) => { if (k.indexOf("staff_kpis") === 0) delete state.cache[k]; });
+        toast("Progress logged.");
+        renderView();
+      });
+      const kEdit = $("kpiEdit");
+      if (kEdit) kEdit.addEventListener("click", () => {
+        const box = $("kpiEditBox");
+        if (box) { box.style.display = box.style.display === "none" ? "" : "none"; if (box.style.display === "") box.scrollIntoView({ behavior: "smooth", block: "start" }); }
+      });
+      const kCancel = $("kpiCancel");
+      if (kCancel) kCancel.addEventListener("click", () => { const box = $("kpiEditBox"); if (box) box.style.display = "none"; });
+      const kAdd = $("kpiMsAdd");
+      if (kAdd) kAdd.addEventListener("click", () => {
+        const box = $("kpiMs");
+        if (box) box.insertAdjacentHTML("beforeend", msRowHtml(null));
+      });
+      if (canEditKpi) view.querySelectorAll("[data-msdel]").forEach((b) => b.addEventListener("click", () => { const row = b.closest("[data-ms]"); if (row) row.remove(); }));
+      const kSave = $("kpiSave");
+      if (kSave) kSave.addEventListener("click", async () => {
+        const msNew = Array.from(view.querySelectorAll("#kpiMs [data-ms]")).map((r) => ({
+          label: String((r.querySelector("[data-mslabel]") || {}).value || "").trim(),
+          target: Number((r.querySelector("[data-mstarget]") || {}).value || 0),
+          due: String((r.querySelector("[data-msdue]") || {}).value || "").slice(0, 10) || null,
+        })).filter((m) => m.label || m.target).sort((a, b) => String(a.due || "9999").localeCompare(String(b.due || "9999")));
+        const patch = {
+          job_role: String(($("kpiRole") || {}).value || "").trim() || null,
+          kpi_label: String(($("kpiLabel") || {}).value || "").trim() || "Main KPI",
+          kpi_unit: ($("kpiUnit") || {}).value || "usd",
+          start_date: String(($("kpiStart") || {}).value || "").slice(0, 10) || null,
+          why: String(($("kpiWhy") || {}).value || "").trim() || null,
+          milestones: msNew,
+          updated_at: new Date().toISOString(),
+        };
+        kSave.disabled = true;
+        const { error } = await db.from("staff_kpis").update(patch).eq("id", whoK.id);
+        kSave.disabled = false;
+        if (error) { toast(error.message); return; }
+        Object.keys(state.cache).forEach((k) => { if (k.indexOf("staff_kpis") === 0) delete state.cache[k]; });
+        toast("KPI saved.");
+        renderView();
+      });
+      break;
+    }
+
     case "profile":
       view.innerHTML = `<div class="grid g2">
         ${brand}
