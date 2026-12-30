@@ -1532,6 +1532,14 @@ const picsOffOf = (t) => {
   }
   return String(t.picture || "").trim() === "none";
 };
+/* The payroll step carries the real fillable form, so the built in mock picture
+   for that step is never shown. Pictures the admin adds still show. */
+const picFallback = (gk, t) => {
+  const listed = (stepPicsOf(t) || []).filter((k) => !(gk === "payroll" && k === "payroll"));
+  if (listed.length) return listed.slice(0, MAX_STEP_PICS);
+  if (picsOffOf(t) || !gk || gk === "payroll") return [];
+  return [gk];
+};
 const picHtmlFor = (v) => {
   if (/^https?:\/\//i.test(String(v || ""))) return `<img src="${esc(v)}" alt="How it should look" style="display:block;width:100%;max-width:560px;border:1px solid #e2e8f0;border-radius:10px" />`;
   const g = guideForKey(v);
@@ -1543,11 +1551,7 @@ const guideForStep = (t) => {
   const codeG = gk ? guideForKey(gk) : null;
   const hidden = !!(t && (t.guideHidden === true || t.guide_hidden === true));
   const steps = hidden ? [] : (own.length ? own : (codeG ? codeG.steps.slice() : []));
-  const listed = stepPicsOf(t);
-  /* An empty list falls back to the built in picture for this step, so the
-     template screen and the person's screen always show the same picture,
-     unless the admin removed every picture on purpose. */
-  const keys = ((listed && listed.length ? listed : ((picsOffOf(t) || !gk) ? [] : [gk]))).slice(0, MAX_STEP_PICS);
+  const keys = picFallback(gk, t);
   const previews = keys.map((k) => picHtmlFor(k)).filter(Boolean);
   return { steps: steps, previews: previews, pictures: keys };
 };
@@ -2627,7 +2631,7 @@ async function renderOnboarding(view, team) {
       const gk = stepGuideKey(x.title);
       const codeG = gk ? guideForKey(gk) : null;
       const own = Array.isArray(x.guide) ? guideLinesOf(x) : null;
-      const listed = stepPicsOf(x);
+      const listed = picFallback(gk, x);
       return {
         side: x.side === "employee" ? "employee" : "admin",
         title: String(x.title || "").trim(),
@@ -2636,7 +2640,7 @@ async function renderOnboarding(view, team) {
            exactly the steps the person sees. Use the tick box to hide the list. */
         guide: (own && own.length) ? own : (codeG ? codeG.steps.slice() : []),
         guideHidden: x.guideHidden === true || x.guide_hidden === true,
-        pictures: (listed && listed.length ? listed.slice(0, MAX_STEP_PICS) : (picsOffOf(x) ? ["none"] : (gk ? [gk] : []))),
+        pictures: listed.length ? listed : ((picsOffOf(x) || gk === "payroll") ? ["none"] : []),
       };
     }).filter((x) => x.title);
   };
