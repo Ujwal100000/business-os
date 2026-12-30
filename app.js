@@ -55,8 +55,10 @@ const NAV_ITEMS = MODULES.concat(SUB_ITEMS);
    gets. Naming a parent section opens its sub-tabs too. */
 function moduleAllowed(key) {
   /* Onboarding is always open: a new hire limited to one section still needs
-     the checklist of things to do before the first day. */
-  if (key === "onboarding" || key.indexOf("onboarding-") === 0) return true;
+     the checklist of things to do before the first day. The onboarding
+     playbook is the admin checklist, so it stays with owners and admins. */
+  if (key === "onboarding") return true;
+  if (key === "onboarding-playbook") return !!(state.isBoss);
   /* Access and its playbook are the place where a rule is set, so they stay
      with owners and admins. */
   if (key === "access" || key.indexOf("access-") === 0) return !!(state.isBoss);
