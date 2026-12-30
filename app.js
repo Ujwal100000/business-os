@@ -1432,7 +1432,7 @@ const ONBOARD_GUIDE = [
       "Date of birth, day, month and year.",
       "Full home address: unit, street, city, province or state, postal or ZIP code.",
       "Phone number and the personal email where pay notices should reach you.",
-      "Bank details: bank name and account number, plus a transit and institution number for a Canadian bank, or a 9 digit routing number for a bank in the United States. Add a photo of a void cheque or a bank letter.",
+      "Bank details: bank name and account number, plus a transit and institution number for a Canadian bank, a 9 digit routing number for a bank in the United States, or the account name, bank code and SWIFT code for a bank in the Philippines. Add a photo of a void cheque, a bank letter or a bank statement.",
       "Keep it all ready in one file or note with the void cheque photo. It goes in your setup email at the end. Never post it in chat.",
       "Check your first pay slip against these numbers and tell payroll straight away if something is wrong.",
     ],
@@ -2458,8 +2458,10 @@ function payrollPanelHtml(rec, email, readOnly, taskId, acct) {
      Team or Access, so the form shows it and never lets the person pick it. */
   /* Canada uses a transit and an institution number. A bank in the United States
      uses one 9 digit routing number instead, so the form asks for the right one. */
-  const prBankUS = String(r.bank_country || (String(r.address_country || "").toUpperCase() === "US" ? "US" : "CA")).toUpperCase() === "US";
-  const bkStyle = (us) => "grid-column:1/-1;gap:12px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));display:" + (prBankUS === us ? "grid" : "none") + ";";
+  const prBankVal = String(r.bank_country || "").toUpperCase();
+  const prAddrC = String(r.address_country || "").toUpperCase();
+  const prBank = (prBankVal === "US" || prBankVal === "PH") ? prBankVal : (prAddrC === "PH" ? "PH" : (prAddrC === "US" ? "US" : "CA"));
+  const bkStyle = (c) => "grid-column:1/-1;gap:12px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));display:" + (prBank === c.toUpperCase() ? "grid" : "none") + ";";
   const prAcct = String(acct || (r.account_type || "")).toLowerCase();
   const prAcctWord = prAcct === "contractor" ? "Contractor, invoices the company" : prAcct === "employee" ? "Employee, on payroll" : "Not set yet";
   return `<div data-prpanel data-pemail="${esc(me)}" data-ptask="${esc(taskId || "")}" data-pacct="${esc(prAcct)}" style="border:1px solid #e6ebf3;border-radius:12px;background:#fff;padding:14px;margin-top:12px">
@@ -2483,22 +2485,27 @@ function payrollPanelHtml(rec, email, readOnly, taskId, acct) {
         ${f("Phone", inp("phone", 'type="tel" placeholder="+1 (555) 555-5555"'))}
         ${f("Personal email for pay notices", inp("personal_email", 'type="email" placeholder="you@example.com"'))}
         ${f("Bank name", inp("bank_name", 'placeholder="Your bank"'))}
-        ${f("Bank country", `<select class="input" data-pr="bank_country" ${ro}><option value="CA"${prBankUS ? "" : " selected"}>Canada: transit and institution number</option><option value="US"${prBankUS ? " selected" : ""}>United States: 9 digit routing number</option></select>`)}
-        <div data-bk="ca" style="${bkStyle(false)}">
+        ${f("Bank country", `<select class="input" data-pr="bank_country" ${ro}><option value="CA"${prBank === "CA" ? " selected" : ""}>Canada: transit and institution number</option><option value="US"${prBank === "US" ? " selected" : ""}>United States: 9 digit routing number</option><option value="PH"${prBank === "PH" ? " selected" : ""}>Philippines: account name, bank code and SWIFT code</option></select>`)}
+        <div data-bk="ca" style="${bkStyle("CA")}">
           ${f("Transit number, 5 digits", inp("transit_number", 'inputmode="numeric" maxlength="5" placeholder="12345"'))}
           ${f("Institution number, 3 digits", inp("institution_number", 'inputmode="numeric" maxlength="3" placeholder="123"'))}
         </div>
-        <div data-bk="us" style="${bkStyle(true)}">
+        <div data-bk="us" style="${bkStyle("US")}">
           ${f("Routing number, 9 digits", inp("routing_number", 'inputmode="numeric" maxlength="9" placeholder="123456789"'))}
+        </div>
+        <div data-bk="ph" style="${bkStyle("PH")}">
+          ${f("Name on the bank account", inp("bank_account_name", 'placeholder="Exactly as the bank has it"'))}
+          ${f("Bank code or BRSTN, 9 digits", inp("bank_code", 'inputmode="numeric" maxlength="9" placeholder="011030015"'))}
+          ${f("SWIFT or BIC code", inp("swift_code", 'placeholder="e.g. BOPIPHMM" maxlength="11"'))}
         </div>
         ${f("Account number", secret("account_number", "account number", "Account number"), true)}
         <div style="grid-column:1/-1;border-top:1px solid #eef2f7;padding-top:10px;display:grid;gap:8px">
-          <span class="mini" style="font-weight:600;color:#334155">Void cheque or bank letter</span>
+          <span class="mini" style="font-weight:600;color:#334155">Void cheque, bank letter or bank statement</span>
           <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
             ${readOnly ? "" : `<input type="file" accept="image/*,application/pdf" data-prfile style="font-size:12px" />`}
             ${r.void_cheque_path ? `<button class="link-btn" type="button" data-prview="${esc(r.void_cheque_path)}">Open the file</button>` : `<span class="mini">none added yet</span>`}
           </div>
-          <span class="mini">A photo of a void cheque or a bank letter showing the same bank details. Kept private for ${who} only. Up to 10 MB, PNG, JPG or PDF.</span>
+          <span class="mini">A photo of a void cheque, a bank letter or a bank statement showing the same bank details. Kept private for ${who} only. Up to 10 MB, PNG, JPG or PDF.</span>
         </div>
       </div>
       ${readOnly ? "" : `<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:12px">
@@ -2526,8 +2533,8 @@ function wirePayroll(view) {
   view.querySelectorAll('[data-pr="bank_country"]').forEach((el) => el.addEventListener("change", () => {
     const panel = el.closest("[data-prpanel]");
     if (!panel) return;
-    const us = el.value === "US";
-    panel.querySelectorAll("[data-bk]").forEach((d) => { d.style.display = (d.dataset.bk === "us") === us ? "grid" : "none"; });
+    const c = String(el.value || "").toLowerCase();
+    panel.querySelectorAll("[data-bk]").forEach((d) => { d.style.display = d.dataset.bk === c ? "grid" : "none"; });
   }));
 
   view.querySelectorAll("[data-prview]").forEach((b) => b.addEventListener("click", async () => {
@@ -2560,17 +2567,21 @@ function wirePayroll(view) {
       phone: val("phone") || null,
       personal_email: val("personal_email") || null,
       bank_name: val("bank_name") || null,
-      bank_country: val("bank_country") === "US" ? "US" : "CA",
+      bank_country: /^(US|PH)$/.test(val("bank_country")) ? val("bank_country") : "CA",
       transit_number: digits(val("transit_number")) || null,
       institution_number: digits(val("institution_number")) || null,
       routing_number: digits(val("routing_number")) || null,
+      bank_account_name: val("bank_account_name") || null,
+      bank_code: digits(val("bank_code")) || null,
+      swift_code: val("swift_code").replace(/\s+/g, "").toUpperCase() || null,
       account_number: val("account_number").replace(/\s+/g, "") || null,
       status: mode,
       updated_at: new Date().toISOString(),
     };
     /* A bank has one country, so the numbers of the other country are cleared. */
-    if (patch.bank_country === "US") { patch.transit_number = null; patch.institution_number = null; }
-    else { patch.routing_number = null; }
+    if (patch.bank_country !== "CA") { patch.transit_number = null; patch.institution_number = null; }
+    if (patch.bank_country !== "US") { patch.routing_number = null; }
+    if (patch.bank_country !== "PH") { patch.bank_account_name = null; patch.bank_code = null; patch.swift_code = null; }
     if (mode === "draft") {
       if (patch.sin && patch.sin.length !== 9) { toast("The SIN is 9 digits."); return; }
     } else {
@@ -2589,6 +2600,10 @@ function wirePayroll(view) {
       if (!patch.bank_name) miss.push("bank name");
       if (patch.bank_country === "US") {
         if (!patch.routing_number || patch.routing_number.length !== 9) miss.push("routing number, 9 digits");
+      } else if (patch.bank_country === "PH") {
+        if (!patch.bank_account_name) miss.push("name on the bank account");
+        if (patch.bank_code && patch.bank_code.length !== 9) miss.push("bank code or BRSTN, 9 digits");
+        if (patch.swift_code && !/^[A-Z0-9]{8}$|^[A-Z0-9]{11}$/.test(patch.swift_code)) miss.push("SWIFT code, 8 or 11 letters");
       } else {
         if (!patch.transit_number || patch.transit_number.length !== 5) miss.push("transit number, 5 digits");
         if (!patch.institution_number || patch.institution_number.length !== 3) miss.push("institution number, 3 digits");
