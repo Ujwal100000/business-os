@@ -4655,14 +4655,22 @@ async function renderView() {
          measured against a dated timeline. Owners and admins see everyone,
          can add a seat, log progress and change targets; everyone else
          sees only their own row. */
-      const krows = await get("staff_kpis", { workspace_id: state.workspace.id });
+      const krowsAll = await get("staff_kpis", { workspace_id: state.workspace.id });
       const meEmail = String(state.user.email || "").toLowerCase();
       const meTeam = (team || []).find((t) => String(t.email || "").toLowerCase() === meEmail) || null;
       const meFirst = String((meTeam && meTeam.name) || "").trim().split(/\s+/)[0].toLowerCase();
+      const canEditKpi = !!state.isBoss;
+      /* A member only ever sees their own seat. Owners and admins see every
+         seat, and the database sends a member their own row only. */
+      const krows = canEditKpi ? krowsAll : krowsAll.filter((r) => {
+        const e = String(r.email || "").toLowerCase();
+        if (e) return e === meEmail;
+        const fn = String(r.person_name || "").trim().split(/\s+/)[0].toLowerCase();
+        return !!meFirst && fn === meFirst;
+      });
       const mineK = krows.find((r) => String(r.email || "").toLowerCase() === meEmail)
         || (meFirst ? krows.find((r) => String(r.person_name || "").trim().split(/\s+/)[0].toLowerCase() === meFirst) : null)
         || null;
-      const canEditKpi = !!state.isBoss;
       const kpeople = canEditKpi
         ? krows.slice().sort((a, b) => (Number(a.position || 0) - Number(b.position || 0)) || String(a.person_name || "").localeCompare(String(b.person_name || "")))
         : (mineK ? [mineK] : []);
@@ -4779,8 +4787,11 @@ async function renderView() {
       const kSales = (whoK.job_role || "").toLowerCase().indexOf("ceo") >= 0
         ? krows.filter((r) => r.id !== whoK.id && String(r.job_role || "").toLowerCase().indexOf("sales") >= 0)
         : [];
+      const kTabs = canEditKpi
+        ? `<div class="tabs">${kpeople.map((r) => `<button class="tab${r.id === whoK.id ? " on" : ""}" data-kpiwho="${esc(r.id)}" type="button">${esc((r.person_name || r.email || "Person").split(/\s+/)[0])}</button>`).join("")}${kavail.length ? `<button class="tab" id="kpiAddOpen" type="button">+ Add a seat</button>` : ""}</div>`
+        : `<div class="mini" style="margin-bottom:12px">This is your own KPI. Other seats are only visible to owners and admins.</div>`;
       view.innerHTML = `
-        ${canEditKpi ? `<div class="tabs">${kpeople.map((r) => `<button class="tab${r.id === whoK.id ? " on" : ""}" data-kpiwho="${esc(r.id)}" type="button">${esc((r.person_name || r.email || "Person").split(/\s+/)[0])}</button>`).join("")}${kavail.length ? `<button class="tab" id="kpiAddOpen" type="button">+ Add a seat</button>` : ""}</div>` : ""}
+        ${kTabs}
         <div class="card kpihero">
           <div class="kpi-top"><span class="kpi-who">${esc(whoK.person_name || whoK.email || "Person")}</span><span class="pill">${esc(whoK.job_role || "Role not set")}</span></div>
           <div class="mini" style="margin-top:10px">The one number: ${esc(whoK.kpi_label || "Main KPI")}</div>
