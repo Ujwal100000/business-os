@@ -2464,7 +2464,7 @@ function payrollPanelHtml(rec, email, readOnly, taskId, acct) {
   const bkStyle = (c) => "grid-column:1/-1;gap:12px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));display:" + (prBank === c.toUpperCase() ? "grid" : "none") + ";";
   const prAcct = String(acct || (r.account_type || "")).toLowerCase();
   const prAcctWord = prAcct === "contractor" ? "Contractor, invoices the company" : prAcct === "employee" ? "Employee, on payroll" : "Not set yet";
-  return `<div data-prpanel data-pemail="${esc(me)}" data-ptask="${esc(taskId || "")}" data-pacct="${esc(prAcct)}" style="border:1px solid #e6ebf3;border-radius:12px;background:#fff;padding:14px;margin-top:12px">
+  return `<div data-prpanel data-pemail="${esc(me)}" data-ptask="${esc(taskId || "")}" data-pacct="${esc(prAcct)}" data-pstatus="${esc(String(r.status || ""))}" style="border:1px solid #e6ebf3;border-radius:12px;background:#fff;padding:14px;margin-top:12px">
       <div style="display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap">
         <div style="font-weight:640;font-size:14px">Payroll details${readOnly ? ` <span class="mini" style="font-weight:400">${esc(me)}</span>` : ""}</div>
         <div>${prPill(rec)}</div>
@@ -2521,37 +2521,11 @@ function payrollPanelHtml(rec, email, readOnly, taskId, acct) {
 function wirePayroll(view) {
   const dropPay = () => { Object.keys(state.cache).forEach((k) => { if (k.indexOf("payroll_details") === 0) delete state.cache[k]; }); };
 
-  view.querySelectorAll("[data-prshow]").forEach((b) => b.addEventListener("click", () => {
-    const row = b.closest("[data-prrow]");
-    const field = row ? row.querySelector("input") : null;
-    if (!field) return;
-    const hiding = field.type === "password";
-    field.type = hiding ? "text" : "password";
-    b.textContent = (hiding ? "Hide " : "Show ") + (b.dataset.prword || "SIN");
-  }));
-
-  view.querySelectorAll('[data-pr="bank_country"]').forEach((el) => el.addEventListener("change", () => {
-    const panel = el.closest("[data-prpanel]");
-    if (!panel) return;
-    const c = String(el.value || "").toLowerCase();
-    panel.querySelectorAll("[data-bk]").forEach((d) => { d.style.display = d.dataset.bk === c ? "grid" : "none"; });
-  }));
-
-  view.querySelectorAll("[data-prview]").forEach((b) => b.addEventListener("click", async () => {
-    const p = b.dataset.prview;
-    if (!p) return;
-    const { data, error } = await db.storage.from("payroll-docs").createSignedUrl(p, 3600);
-    if (error || !data) { toast(error ? error.message : "Could not open the file."); return; }
-    window.open(data.signedUrl, "_blank", "noopener");
-  }));
-
-  view.querySelectorAll("[data-prsave]").forEach((b) => b.addEventListener("click", async () => {
-    const panel = b.closest("[data-prpanel]");
-    if (!panel) return;
-    const email = String(panel.dataset.pemail || "").toLowerCase();
-    const mode = b.dataset.prsave === "draft" ? "draft" : "submitted";
+  /* Reads every field in one payroll panel into a row, so a draft, a submission
+     and a void cheque upload all write the same values. */
+  const prPatch = (panel, mode) => {
     const val = (k) => String((panel.querySelector('[data-pr="' + k + '"]') || {}).value || "").trim();
-    const digits = (s) => String(s || "").replace(/\D+/g, "");
+    const digits = (x) => String(x || "").replace(/\D+/g, "");
     const patch = {
       account_type: String(panel.dataset.pacct || "") || null,
       legal_first_name: val("legal_first_name") || null,
@@ -2582,6 +2556,39 @@ function wirePayroll(view) {
     if (patch.bank_country !== "CA") { patch.transit_number = null; patch.institution_number = null; }
     if (patch.bank_country !== "US") { patch.routing_number = null; }
     if (patch.bank_country !== "PH") { patch.bank_account_name = null; patch.bank_code = null; patch.swift_code = null; }
+    return patch;
+  };
+
+  view.querySelectorAll("[data-prshow]").forEach((b) => b.addEventListener("click", () => {
+    const row = b.closest("[data-prrow]");
+    const field = row ? row.querySelector("input") : null;
+    if (!field) return;
+    const hiding = field.type === "password";
+    field.type = hiding ? "text" : "password";
+    b.textContent = (hiding ? "Hide " : "Show ") + (b.dataset.prword || "SIN");
+  }));
+
+  view.querySelectorAll('[data-pr="bank_country"]').forEach((el) => el.addEventListener("change", () => {
+    const panel = el.closest("[data-prpanel]");
+    if (!panel) return;
+    const c = String(el.value || "").toLowerCase();
+    panel.querySelectorAll("[data-bk]").forEach((d) => { d.style.display = d.dataset.bk === c ? "grid" : "none"; });
+  }));
+
+  view.querySelectorAll("[data-prview]").forEach((b) => b.addEventListener("click", async () => {
+    const p = b.dataset.prview;
+    if (!p) return;
+    const { data, error } = await db.storage.from("payroll-docs").createSignedUrl(p, 3600);
+    if (error || !data) { toast(error ? error.message : "Could not open the file."); return; }
+    window.open(data.signedUrl, "_blank", "noopener");
+  }));
+
+  view.querySelectorAll("[data-prsave]").forEach((b) => b.addEventListener("click", async () => {
+    const panel = b.closest("[data-prpanel]");
+    if (!panel) return;
+    const email = String(panel.dataset.pemail || "").toLowerCase();
+    const mode = b.dataset.prsave === "draft" ? "draft" : "submitted";
+    const patch = prPatch(panel, mode);
     if (mode === "draft") {
       if (patch.sin && patch.sin.length !== 9) { toast("The SIN is 9 digits."); return; }
     } else {
@@ -2635,14 +2642,21 @@ function wirePayroll(view) {
     toast("Uploading " + (f.name || "the file") + "...");
     const up = await db.storage.from("payroll-docs").upload(path, f, { upsert: false });
     if (up.error) { toast(up.error.message); el.value = ""; return; }
+    /* The page redraws from the saved row after the upload, so anything typed
+       but not saved yet would vanish. Save those fields with the file. */
+    const kept = prPatch(panel, String(panel.dataset.pstatus || "") === "submitted" ? "submitted" : "draft");
+    const typed = !!(kept.legal_first_name || kept.legal_last_name || kept.sin || kept.date_of_birth
+      || kept.address_street || kept.phone || kept.personal_email || kept.bank_name || kept.account_number);
     const { error } = await db.from("payroll_details").upsert(
-      { workspace_id: state.workspace.id, email: email, void_cheque_path: path, updated_at: new Date().toISOString() },
+      Object.assign({ workspace_id: state.workspace.id, email: email, void_cheque_path: path }, kept),
       { onConflict: "workspace_id,email" }
     );
     el.value = "";
     if (error) { toast(error.message); return; }
     dropPay();
-    toast("Void cheque attached. Only you and the admin can open it.");
+    toast(typed && kept.status === "draft"
+      ? "Void cheque attached and your details saved as a draft."
+      : "Void cheque attached. Only you and the admin can open it.");
     await renderView();
   }));
 }
