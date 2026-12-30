@@ -2753,7 +2753,7 @@ async function renderOnboarding(view, team) {
                 </div>
               </div>
             </div>` : ""}
-            ${canManage ? `<div style="display:flex;gap:14px;margin-top:10px"><button class="link-btn" type="button" data-obedit="${esc(t.id)}">Edit</button><button class="link-btn" type="button" data-obdel="${esc(t.id)}">Remove</button></div>` : ""}
+            ${canManage ? `<div style="display:flex;gap:14px;margin-top:10px;align-items:center;flex-wrap:wrap"><button class="link-btn" type="button" data-obedit="${esc(t.id)}">Edit</button><button class="link-btn" type="button" data-obdel="${esc(t.id)}">Remove</button>${idx > 0 ? `<button class="link-btn" type="button" data-obup="${esc(t.id)}" title="Move up">&#8593; Move up</button>` : ""}${idx != null && idx < byEmail(t.email).length - 1 ? `<button class="link-btn" type="button" data-obdn="${esc(t.id)}" title="Move down">&#8595; Move down</button>` : ""}</div>` : ""}
           </div>` : ""}
         </div>
       </div>
@@ -3152,6 +3152,30 @@ async function renderOnboarding(view, team) {
     if (error) { toast(error.message); return; }
     dropCache();
     await renderView();
+  }));
+
+  /* Move one of a person's steps one place up or down, then number that
+     person's list 1..n so the saved order matches what is on screen. */
+  const moveStep = async (id, dir) => {
+    const t = tasks.find((x) => String(x.id) === String(id));
+    if (!t) return;
+    const list = byEmail(t.email).slice().sort((x, y) => (Number(x.position || 0) - Number(y.position || 0)) || String(x.created_at || "").localeCompare(String(y.created_at || "")));
+    const i = list.findIndex((x) => String(x.id) === String(id));
+    const j = i + dir;
+    if (i < 0 || j < 0 || j >= list.length) return;
+    const sw = list[i]; list[i] = list[j]; list[j] = sw;
+    for (let k = 0; k < list.length; k++) {
+      if (Number(list[k].position || 0) === k + 1) continue;
+      const { error } = await db.from("onboarding_tasks").update({ position: k + 1 }).eq("id", list[k].id);
+      if (error) { toast(error.message); return; }
+    }
+    dropCache();
+    await renderView();
+  };
+
+  view.querySelectorAll("[data-obup],[data-obdn]").forEach((b) => b.addEventListener("click", async () => {
+    const id = b.dataset.obup || b.dataset.obdn;
+    await moveStep(id, b.dataset.obup ? -1 : 1);
   }));
 
   view.querySelectorAll("[data-obtab]").forEach((b) => b.addEventListener("click", () => {
