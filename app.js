@@ -1432,7 +1432,7 @@ const ONBOARD_GUIDE = [
       "Date of birth, day, month and year.",
       "Full home address: unit, street, city, province or state, postal or ZIP code.",
       "Phone number and the personal email where pay notices should reach you.",
-      "Bank details: bank name, transit and institution number, account number. Add a photo of a void cheque or a bank letter.",
+      "Bank details: bank name and account number, plus a transit and institution number for a Canadian bank, or a 9 digit routing number for a bank in the United States. Add a photo of a void cheque or a bank letter.",
       "Keep it all ready in one file or note with the void cheque photo. It goes in your setup email at the end. Never post it in chat.",
       "Check your first pay slip against these numbers and tell payroll straight away if something is wrong.",
     ],
@@ -2456,6 +2456,10 @@ function payrollPanelHtml(rec, email, readOnly, taskId, acct) {
   const who = readOnly ? esc(me) + " and the admin" : "you and the admin";
   /* The account type is an admin decision, made when access is given under
      Team or Access, so the form shows it and never lets the person pick it. */
+  /* Canada uses a transit and an institution number. A bank in the United States
+     uses one 9 digit routing number instead, so the form asks for the right one. */
+  const prBankUS = String(r.bank_country || (String(r.address_country || "").toUpperCase() === "US" ? "US" : "CA")).toUpperCase() === "US";
+  const bkStyle = (us) => "grid-column:1/-1;gap:12px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));display:" + (prBankUS === us ? "grid" : "none") + ";";
   const prAcct = String(acct || (r.account_type || "")).toLowerCase();
   const prAcctWord = prAcct === "contractor" ? "Contractor, invoices the company" : prAcct === "employee" ? "Employee, on payroll" : "Not set yet";
   return `<div data-prpanel data-pemail="${esc(me)}" data-ptask="${esc(taskId || "")}" data-pacct="${esc(prAcct)}" style="border:1px solid #e6ebf3;border-radius:12px;background:#fff;padding:14px;margin-top:12px">
@@ -2479,8 +2483,14 @@ function payrollPanelHtml(rec, email, readOnly, taskId, acct) {
         ${f("Phone", inp("phone", 'type="tel" placeholder="+1 (555) 555-5555"'))}
         ${f("Personal email for pay notices", inp("personal_email", 'type="email" placeholder="you@example.com"'))}
         ${f("Bank name", inp("bank_name", 'placeholder="Your bank"'))}
-        ${f("Transit number, 5 digits", inp("transit_number", 'inputmode="numeric" maxlength="5" placeholder="12345"'))}
-        ${f("Institution number, 3 digits", inp("institution_number", 'inputmode="numeric" maxlength="3" placeholder="123"'))}
+        ${f("Bank country", `<select class="input" data-pr="bank_country" ${ro}><option value="CA"${prBankUS ? "" : " selected"}>Canada: transit and institution number</option><option value="US"${prBankUS ? " selected" : ""}>United States: 9 digit routing number</option></select>`)}
+        <div data-bk="ca" style="${bkStyle(false)}">
+          ${f("Transit number, 5 digits", inp("transit_number", 'inputmode="numeric" maxlength="5" placeholder="12345"'))}
+          ${f("Institution number, 3 digits", inp("institution_number", 'inputmode="numeric" maxlength="3" placeholder="123"'))}
+        </div>
+        <div data-bk="us" style="${bkStyle(true)}">
+          ${f("Routing number, 9 digits", inp("routing_number", 'inputmode="numeric" maxlength="9" placeholder="123456789"'))}
+        </div>
         ${f("Account number", secret("account_number", "account number", "Account number"), true)}
         <div style="grid-column:1/-1;border-top:1px solid #eef2f7;padding-top:10px;display:grid;gap:8px">
           <span class="mini" style="font-weight:600;color:#334155">Void cheque or bank letter</span>
@@ -2513,6 +2523,13 @@ function wirePayroll(view) {
     b.textContent = (hiding ? "Hide " : "Show ") + (b.dataset.prword || "SIN");
   }));
 
+  view.querySelectorAll('[data-pr="bank_country"]').forEach((el) => el.addEventListener("change", () => {
+    const panel = el.closest("[data-prpanel]");
+    if (!panel) return;
+    const us = el.value === "US";
+    panel.querySelectorAll("[data-bk]").forEach((d) => { d.style.display = (d.dataset.bk === "us") === us ? "grid" : "none"; });
+  }));
+
   view.querySelectorAll("[data-prview]").forEach((b) => b.addEventListener("click", async () => {
     const p = b.dataset.prview;
     if (!p) return;
@@ -2543,12 +2560,17 @@ function wirePayroll(view) {
       phone: val("phone") || null,
       personal_email: val("personal_email") || null,
       bank_name: val("bank_name") || null,
+      bank_country: val("bank_country") === "US" ? "US" : "CA",
       transit_number: digits(val("transit_number")) || null,
       institution_number: digits(val("institution_number")) || null,
+      routing_number: digits(val("routing_number")) || null,
       account_number: val("account_number").replace(/\s+/g, "") || null,
       status: mode,
       updated_at: new Date().toISOString(),
     };
+    /* A bank has one country, so the numbers of the other country are cleared. */
+    if (patch.bank_country === "US") { patch.transit_number = null; patch.institution_number = null; }
+    else { patch.routing_number = null; }
     if (mode === "draft") {
       if (patch.sin && patch.sin.length !== 9) { toast("The SIN is 9 digits."); return; }
     } else {
@@ -2565,8 +2587,12 @@ function wirePayroll(view) {
       if (!patch.phone) miss.push("phone");
       if (!patch.personal_email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(patch.personal_email)) miss.push("personal email");
       if (!patch.bank_name) miss.push("bank name");
-      if (!patch.transit_number || patch.transit_number.length !== 5) miss.push("transit number, 5 digits");
-      if (!patch.institution_number || patch.institution_number.length !== 3) miss.push("institution number, 3 digits");
+      if (patch.bank_country === "US") {
+        if (!patch.routing_number || patch.routing_number.length !== 9) miss.push("routing number, 9 digits");
+      } else {
+        if (!patch.transit_number || patch.transit_number.length !== 5) miss.push("transit number, 5 digits");
+        if (!patch.institution_number || patch.institution_number.length !== 3) miss.push("institution number, 3 digits");
+      }
       if (!patch.account_number) miss.push("account number");
       if (miss.length) { toast("Still needed: " + miss.join(", ") + "."); return; }
       patch.submitted_at = new Date().toISOString();
