@@ -2661,6 +2661,52 @@ function wirePayroll(view) {
   }));
 }
 
+/* Positions for onboarding steps. A person's position is one of these four
+   departments, picked on Team, and a template step can be aimed at one or more
+   of them. */
+const DEPTS = [{ key: "sales", label: "Sales" }, { key: "marketing", label: "Marketing" }, { key: "finance", label: "Finance" }, { key: "tech", label: "Tech" }];
+const deptLabel = (k) => (DEPTS.find((d) => d.key === String(k || "").toLowerCase()) || {}).label || "";
+const deptOpts = (cur) => `<option value="">Not set</option>` + DEPTS.map((d) => `<option value="${d.key}"${String(cur || "").toLowerCase() === d.key ? " selected" : ""}>${d.label}</option>`).join("");
+
+/* A template step is for everyone, for people on chosen companies, or for
+   people in chosen positions. Steps saved before scopes existed have none,
+   so they count as everyone. */
+const scopeOf = (x) => {
+  const scope = x && x.scope === "company" ? "company" : x && x.scope === "position" ? "position" : "all";
+  const raw = Array.isArray(x && x.scopeValues) ? x.scopeValues : (Array.isArray(x && x.scope_values) ? x.scope_values : []);
+  return { scope, scopeValues: raw.map((v) => String(v || "").trim()).filter(Boolean) };
+};
+const scopeWords = (x, coName) => {
+  const sc = scopeOf(x);
+  if (sc.scope === "company") return sc.scopeValues.length ? sc.scopeValues.map((id) => coName.get(id) || "company").join(", ") : "No company picked";
+  if (sc.scope === "position") return sc.scopeValues.length ? sc.scopeValues.map((k) => deptLabel(k) || k).join(", ") : "No position picked";
+  return "Everyone";
+};
+/* Stable key for a template step, so a person's copy of the step can be
+   matched to the template one later without relying on its title alone. */
+const stepKeyOf = (x) => {
+  if (x && x.key) return String(x.key);
+  const base = (x && x.side === "employee" ? "e" : "a") + ":" + String((x && x.title) || "").trim().toLowerCase();
+  let h = 0;
+  for (let i = 0; i < base.length; i++) h = (h * 31 + base.charCodeAt(i)) >>> 0;
+  return "t" + h.toString(36);
+};
+/* Who a person is, for matching steps: the companies they are given under
+   Access (none ticked means every company) and their position from Team. */
+const whoOf = (email, team, rules) => {
+  const em = String(email || "").toLowerCase();
+  const row = (team || []).find((t) => String(t.email || "").toLowerCase() === em) || {};
+  const rule = (rules || []).find((r) => String(r.email || "").toLowerCase() === em) || null;
+  const ids = rule && Array.isArray(rule.company_ids) ? rule.company_ids : [];
+  return { coIds: ids, allCos: !ids.length, dept: String(row.department || "").toLowerCase() };
+};
+const stepFor = (st, info) => {
+  const sc = scopeOf(st);
+  if (sc.scope === "company") return sc.scopeValues.length ? (info.allCos || sc.scopeValues.some((id) => info.coIds.indexOf(id) >= 0)) : false;
+  if (sc.scope === "position") return !!info.dept && sc.scopeValues.indexOf(info.dept) >= 0;
+  return true;
+};
+
 async function renderOnboarding(view, team) {
   const isBoss = state.myRole === "owner" || state.myRole === "admin";
   const myEmail = String(state.user.email || "").toLowerCase();
@@ -2677,6 +2723,8 @@ async function renderOnboarding(view, team) {
   const progress = (list) => (list.length ? list.filter((t) => t.status === "done").length + " of " + list.length + " done" : "no steps yet");
   const tagOf = (email) => String(email || "").replace(/[^a-zA-Z0-9@._-]/g, "");
   const tplRow = isBoss ? ((await get("onboarding_template", { workspace_id: state.workspace.id })) || [])[0] : null;
+  const accRules = isBoss ? await get("access_rules", { workspace_id: state.workspace.id }) : [];
+  const coNameMap = new Map(state.companies.map((x) => [x.id, x.name]));
   /* Saved workflow, one ordered list of admin and employee steps. Falls back
      to the built in flow when the template has never been saved. */
   const tplFlow = () => {
@@ -2687,7 +2735,11 @@ async function renderOnboarding(view, team) {
       const codeG = gk ? guideForKey(gk) : null;
       const own = Array.isArray(x.guide) ? guideLinesOf(x) : null;
       const listed = picFallback(gk, x);
+      const sc = scopeOf(x);
       return {
+        key: stepKeyOf(x),
+        scope: sc.scope,
+        scopeValues: sc.scopeValues,
         side: x.side === "employee" ? "employee" : "admin",
         title: String(x.title || "").trim(),
         detail: String(x.detail || "").trim(),
@@ -3034,10 +3086,18 @@ async function renderOnboarding(view, team) {
     const bg = side === "admin" ? "#f3f7fc" : "#fbf7ee";
     const bd = side === "admin" ? "#c9d8ee" : "#ecd9b4";
     const ink = side === "admin" ? "#16294A" : "#8a5a12";
+    const sc = scopeOf(x);
+    const chipOf = (val, label) => {
+      const on = sc.scopeValues.indexOf(val) >= 0;
+      return `<button type="button" data-tplscopval="${esc(val)}" style="all:unset;box-sizing:border-box;cursor:pointer;padding:3px 10px;border-radius:999px;border:1px solid ${on ? "#16294A" : bd};background:${on ? "#16294A" : "#fff"};color:${on ? "#fff" : ink};font-size:12px;font-weight:600">${esc(label)}</button>`;
+    };
+    const scopeChips = sc.scope === "company" ? state.companies.map((c) => chipOf(c.id, c.name)) : sc.scope === "position" ? DEPTS.map((d) => chipOf(d.key, d.label)) : [];
+    const scopeValsHtml = scopeChips.length ? scopeChips.join("") : `<span class="mini">${sc.scope === "company" ? "Pick at least one company." : sc.scope === "position" ? "Pick at least one position." : "Shown on every person's list."}</span>`;
     return `<div data-tplrow data-side="${side}" style="background:${bg};border:1px solid ${bd};border-radius:10px;margin-top:8px">
       <div style="display:flex;gap:8px;align-items:center;padding:9px 10px">
         <span style="display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;background:#fff;border:1px solid ${bd};color:${ink};font-size:12px;font-weight:700;flex:none">${i + 1}</span>
         <button type="button" data-tplside title="Switch between admin and employee" style="all:unset;box-sizing:border-box;flex:none;cursor:pointer;padding:2px 8px;border-radius:999px;background:#fff;border:1px solid ${bd};color:${ink};font-size:10px;font-weight:700;letter-spacing:.04em;text-transform:uppercase">${side === "admin" ? "Admin" : "Employee"}</button>
+        <span class="mini" data-tplprevwho title="Who this step is for" style="flex:none;white-space:nowrap;padding:2px 8px;border-radius:999px;background:#fff;border:1px solid ${bd};color:${ink}">${esc(scopeWords(x, coNameMap))}</span>
         <button type="button" data-tpltog style="all:unset;box-sizing:border-box;flex:1;min-width:0;display:flex;gap:10px;align-items:center;cursor:pointer">
           <span style="flex:1;min-width:0;display:block">
             <span style="display:block;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" data-tplprevtitle>${esc(x.title || "Untitled step")}</span>
@@ -3051,6 +3111,15 @@ async function renderOnboarding(view, team) {
       </div>
       <div class="${x.open ? "" : "hide"}" data-tplbody style="padding:0 10px 12px">
         <div style="display:grid;gap:6px">
+          <div>
+            <div class="mini" style="margin-bottom:6px">Who this step is for: everyone, or only people on chosen companies or in chosen positions</div>
+            <select class="input" data-tplscope style="max-width:290px">
+              <option value="all"${sc.scope === "all" ? " selected" : ""}>Everyone in the team</option>
+              <option value="company"${sc.scope === "company" ? " selected" : ""}>Only people on chosen companies</option>
+              <option value="position"${sc.scope === "position" ? " selected" : ""}>Only people in chosen positions</option>
+            </select>
+            <div data-tplscopevals style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">${scopeValsHtml}</div>
+          </div>
           <input class="input" data-tpltitle value="${esc(x.title)}" placeholder="Step title" />
           <textarea class="input" data-tpldetail rows="2" placeholder="Description shown under the step">${esc(x.detail)}</textarea>
           <div class="mini" style="margin-top:2px">Do this list, one step per line. If it is empty the built in list is shown here and to the person. To hide the list, untick the box below.</div>
@@ -3071,7 +3140,7 @@ async function renderOnboarding(view, team) {
   };
   const tplFlowList = tplFlow();
   const tplHtml = `<div class="sec"><div class="card">
-        <div class="mini">One workflow: your admin steps and the new hire's employee steps in the order they happen. Admin steps are blue, employee steps are gold. Click the Admin or Employee tag to switch a step, use the arrows to move it, then save. Open a step to change its title, its description, the numbered Do this list (one step per line, with a tick box to hide it from the person) and the pictures beside it, up to 6 per step, picked from the built in set or uploaded from your device. Apply to everyone pushes all four to every existing list and adds any step a person is missing.</div>
+        <div class="mini">One workflow: your admin steps and the new hire's employee steps in the order they happen. Admin steps are blue, employee steps are gold. Click the Admin or Employee tag to switch a step, use the arrows to move it, then save. Open a step to change its title, its description, the numbered Do this list (one step per line, with a tick box to hide it from the person) and the pictures beside it, up to 6 per step, picked from the built in set or uploaded from your device. Each step can be for everyone, or only for people on chosen companies or in chosen positions: open a step and use Who this step is for. Apply to everyone refreshes each person's list with the steps that fit their company and position, and any step you added by hand to one person stays on their list.</div>
         <div style="margin-top:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">
           <span class="mini" style="text-transform:uppercase;letter-spacing:.04em;font-weight:600;color:#16294A">Onboarding workflow</span>
           <span class="mini">${tplFlowList.length} steps · ${tplFlowList.filter((x) => x.side === "admin").length} admin · ${tplFlowList.filter((x) => x.side === "employee").length} employee</span>
@@ -3113,7 +3182,10 @@ async function renderOnboarding(view, team) {
     <div data-obtabpanel="forms" class="${obTab === "forms" ? "" : "hide"}">${taxSecHtml}</div>`;
 
   const seedFor = async (email) => {
-    const seed = tplFlow().map((s, i) => ({ workspace_id: state.workspace.id, email, side: s.side, title: s.title, detail: s.detail || null, guide: s.guide && s.guide.length ? s.guide : null, guide_hidden: !!s.guideHidden, pictures: (s.pictures || []).slice(0, MAX_STEP_PICS), position: i }));
+    const info = whoOf(email, team, accRules);
+    const flowNow = tplFlow().filter((s) => stepFor(s, info));
+    if (!flowNow.length) return { error: { message: "No template step fits this person yet. Set their position under Team, or give them their companies under Access, then try again." } };
+    const seed = flowNow.map((s, i) => ({ workspace_id: state.workspace.id, email, side: s.side, title: s.title, detail: s.detail || null, guide: s.guide && s.guide.length ? s.guide : null, guide_hidden: !!s.guideHidden, pictures: (s.pictures || []).slice(0, MAX_STEP_PICS), position: i, tpl_key: s.key }));
     return await db.from("onboarding_tasks").insert(seed);
   };
 
@@ -3214,8 +3286,11 @@ async function renderOnboarding(view, team) {
   }));
 
   const splitLines = (v) => String(v || "").split(/\r?\n/).map(guideClean).filter(Boolean);
-  let tplWork = tplFlow().map((x) => ({ side: x.side, title: x.title, detail: x.detail, guideText: (x.guide || []).join("\n"), guideHidden: !!x.guideHidden, pictures: (x.pictures || []).slice(), open: false }));
+  let tplWork = tplFlow().map((x) => ({ key: x.key, scope: x.scope, scopeValues: (x.scopeValues || []).slice(), side: x.side, title: x.title, detail: x.detail, guideText: (x.guide || []).join("\n"), guideHidden: !!x.guideHidden, pictures: (x.pictures || []).slice(), open: false }));
   const collectTpl = () => tplWork.map((x) => ({
+    key: stepKeyOf(x),
+    scope: x.scope === "company" || x.scope === "position" ? x.scope : "all",
+    scopeValues: (x.scope === "company" || x.scope === "position") ? (x.scopeValues || []).slice() : [],
     side: x.side === "employee" ? "employee" : "admin",
     title: String(x.title || "").trim(),
     detail: String(x.detail || "").trim(),
@@ -3313,6 +3388,21 @@ async function renderOnboarding(view, team) {
       });
       const sb = row.querySelector("[data-tplside]");
       if (sb) sb.addEventListener("click", () => { tplWork[i].side = tplWork[i].side === "admin" ? "employee" : "admin"; renderTplRows(); });
+      const scs = row.querySelector("[data-tplscope]");
+      if (scs) scs.addEventListener("change", () => {
+        tplWork[i].scope = scs.value === "company" || scs.value === "position" ? scs.value : "all";
+        tplWork[i].scopeValues = [];
+        tplWork[i].open = true;
+        renderTplRows();
+      });
+      row.querySelectorAll("[data-tplscopval]").forEach((c) => c.addEventListener("click", () => {
+        if (!Array.isArray(tplWork[i].scopeValues)) tplWork[i].scopeValues = [];
+        const v = c.dataset.tplscopval;
+        const k = tplWork[i].scopeValues.indexOf(v);
+        if (k >= 0) tplWork[i].scopeValues.splice(k, 1); else tplWork[i].scopeValues.push(v);
+        tplWork[i].open = true;
+        renderTplRows();
+      }));
       const up = row.querySelector("[data-tplup]");
       if (up) up.addEventListener("click", () => { if (i > 0) { const t = tplWork[i - 1]; tplWork[i - 1] = tplWork[i]; tplWork[i] = t; renderTplRows(); } });
       const dn = row.querySelector("[data-tpldown]");
@@ -3323,7 +3413,7 @@ async function renderOnboarding(view, team) {
   };
   renderTplRows();
   view.querySelectorAll("[data-tpladd]").forEach((b) => b.addEventListener("click", () => {
-    tplWork.push({ side: "admin", title: "", detail: "", guideText: "", guideHidden: false, pictures: [], open: true });
+    tplWork.push({ key: "n" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), scope: "all", scopeValues: [], side: "admin", title: "", detail: "", guideText: "", guideHidden: false, pictures: [], open: true });
     renderTplRows();
     const rows = view.querySelectorAll("[data-tplrows] [data-tplrow]");
     const last = rows[rows.length - 1];
@@ -3368,44 +3458,60 @@ async function renderOnboarding(view, team) {
     people.forEach((p) => { const e = String(p.email || "").toLowerCase(); if (e) seen[e] = 1; });
     tasks.forEach((t) => { const e = String(t.email || "").toLowerCase(); if (e) seen[e] = 1; });
     const targets = Object.keys(seen);
-    let added = 0, changed = 0, removed = 0, failed = 0;
+    let added = 0, changed = 0, removed = 0, failed = 0, kept = 0;
     for (const email of targets) {
       const theirs = byEmail(email);
+      const info = whoOf(email, team, accRules);
+      const forThem = flowIn.filter((st) => stepFor(st, info));
       const used = {};
       let pos = 0;
-      for (const st of flowIn) {
+      for (const st of forThem) {
         const stSide = st.side === "employee" ? "employee" : "admin";
-        const m = theirs.find((t) => !used[t.id] && (t.side === "employee" ? "employee" : "admin") === stSide && String(t.title || "").trim().toLowerCase() === st.title.toLowerCase());
+        /* Match by template key first, then take over an older step with no key yet. */
+        let m = theirs.find((t) => !used[t.id] && t.tpl_key && String(t.tpl_key) === st.key);
+        if (!m) m = theirs.find((t) => !used[t.id] && !t.tpl_key && (t.side === "employee" ? "employee" : "admin") === stSide && String(t.title || "").trim().toLowerCase() === st.title.toLowerCase());
+        const det = st.detail || null;
+        const gd = st.guide && st.guide.length ? st.guide : null;
+        const gh = !!st.guideHidden;
+        const pc = (st.pictures || []).slice(0, MAX_STEP_PICS);
         if (m) {
           used[m.id] = 1;
-          const det = st.detail || null;
-          const gd = st.guide && st.guide.length ? st.guide : null;
-          const gh = !!st.guideHidden;
-          const pc = (st.pictures || []).slice(0, MAX_STEP_PICS);
           const guideSame = JSON.stringify(m.guide || null) === JSON.stringify(gd);
           const hideSame = (!!m.guide_hidden) === gh;
           const mine = Array.isArray(m.pictures) ? m.pictures : (stepPicsOf(m) || []);
           const picsSame = JSON.stringify(mine) === JSON.stringify(pc);
-          if (m.title !== st.title || (m.detail || null) !== det || !guideSame || !hideSame || !picsSame || Number(m.position || 0) !== pos) {
-            const r = await db.from("onboarding_tasks").update({ title: st.title, detail: det, guide: gd, guide_hidden: gh, pictures: pc, picture: null, position: pos, updated_at: new Date().toISOString() }).eq("id", m.id);
+          if (m.title !== st.title || (m.detail || null) !== det || !guideSame || !hideSame || !picsSame || Number(m.position || 0) !== pos || String(m.tpl_key || "") !== st.key) {
+            const r = await db.from("onboarding_tasks").update({ title: st.title, detail: det, guide: gd, guide_hidden: gh, pictures: pc, picture: null, position: pos, tpl_key: st.key, updated_at: new Date().toISOString() }).eq("id", m.id);
             if (r.error) failed++; else changed++;
           }
         } else {
-          const r = await db.from("onboarding_tasks").insert({ workspace_id: state.workspace.id, email, side: stSide, title: st.title, detail: st.detail || null, guide: st.guide && st.guide.length ? st.guide : null, guide_hidden: !!st.guideHidden, pictures: (st.pictures || []).slice(0, MAX_STEP_PICS), position: pos });
+          const r = await db.from("onboarding_tasks").insert({ workspace_id: state.workspace.id, email, side: stSide, title: st.title, detail: det, guide: gd, guide_hidden: gh, pictures: pc, position: pos, tpl_key: st.key });
           if (r.error) failed++; else added++;
         }
         pos++;
       }
+      /* Template steps that no longer fit this person come off the list.
+         Nothing else is touched: steps added by hand stay, after the template ones. */
       for (const t of theirs) {
-        if (used[t.id]) continue;
+        if (used[t.id] || !t.tpl_key) continue;
         const r = await db.from("onboarding_tasks").delete().eq("id", t.id);
         if (r.error) failed++; else removed++;
+      }
+      const manual = theirs.filter((t) => !used[t.id] && !t.tpl_key).sort((a, b) => (Number(a.position || 0) - Number(b.position || 0)) || String(a.created_at || "").localeCompare(String(b.created_at || "")));
+      for (const t of manual) {
+        kept++;
+        if (Number(t.position || 0) !== pos) {
+          const r = await db.from("onboarding_tasks").update({ position: pos }).eq("id", t.id);
+          if (r.error) failed++;
+        }
+        pos++;
       }
     }
     tplApplyBtn.disabled = false;
     Object.keys(state.cache).forEach((k) => { if (k.indexOf("onboarding_tasks") === 0 || k.indexOf("onboarding_template") === 0) delete state.cache[k]; });
-    toast("Applied to " + targets.length + " people: " + added + " added, " + changed + " updated, " + removed + " removed" + (failed ? ", " + failed + " failed" : "") + ". Everyone now matches the template.");
-    if (tplMsgEl) tplMsgEl.textContent = "Applied to " + targets.length + " people: " + added + " added, " + changed + " updated, " + removed + " removed" + (failed ? ", " + failed + " failed" : "") + ".";
+    const line = "Applied to " + targets.length + " people: " + added + " added, " + changed + " refreshed, " + removed + " taken off, " + kept + " hand added kept" + (failed ? ", " + failed + " failed" : "") + ".";
+    toast(line);
+    if (tplMsgEl) tplMsgEl.textContent = line;
     await renderView();
   });
 
@@ -3556,6 +3662,22 @@ function wirePayType(view, team) {
   }));
 }
 
+/* The position a person is in, one of the four departments. Position steps in
+   the onboarding template follow this. Saving happens as soon as it changes. */
+function wireDept(view, team) {
+  view.querySelectorAll("[data-dept]").forEach((sl) => sl.addEventListener("change", async () => {
+    const em = String(sl.dataset.dept || "").toLowerCase();
+    const next = sl.value || null;
+    sl.disabled = true;
+    const { error } = await db.from("team_members").update({ department: next }).eq("workspace_id", state.workspace.id).ilike("email", em);
+    sl.disabled = false;
+    if (error) { toast(error.message); return; }
+    Object.keys(state.cache).forEach((k) => { if (k.indexOf("team_members") === 0) delete state.cache[k]; });
+    toast(next ? "Position saved: " + deptLabel(next) + "." : "Position cleared.");
+    renderView();
+  }));
+}
+
 async function renderAccess(view, team) {
   const isBoss = state.myRole === "owner" || state.myRole === "admin";
   if (!isBoss) {
@@ -3604,6 +3726,7 @@ async function renderAccess(view, team) {
 
   wireAccSave(view);
   wirePayType(view, team);
+  wireDept(view, team);
 }
 
 /* ---------------- lead record (right-hand panel) ---------------- */
@@ -5405,13 +5528,14 @@ async function renderView() {
         ${kpi("Access rules", n0(rules.length), "People limited to some sections")}
       </div>
       <div class="sec"><div class="sec-head"><h2>People</h2><span class="mini">${canManage ? "Add or remove anyone below" : "Only owners and admins can change this list"}</span></div>
-        <div class="card"><div id="tmStatus" class="stat-sub" style="display:none;margin-bottom:12px"></div>${team.length ? table(["Name", "Email", "Role", "Status", "Joined", "Access", ""], team.slice().sort((a, b) => (a.status === b.status ? String(a.email).localeCompare(String(b.email)) : a.status === "active" ? -1 : 1)).map((t) => `<tr><td>${esc(t.name || "not entered")}</td><td class="mini">${esc(t.email)}</td><td><span class="pill">${esc(t.role)}</span></td><td><span class="pill ${t.status === "active" ? "green" : "amber"}">${esc(t.status)}</span>${t.invite_sent_count ? `<div class="mini" style="margin-top:4px">sent ${t.invite_sent_count}x ${t.invite_sent_at ? "· " + fmt(t.invite_sent_at) : ""}</div>` : ""}</td><td class="mini">${fmt(t.joined_at)}</td><td class="mini" style="min-width:220px">${accCell(t)}</td><td class="mini">${canManage && t.role !== "owner" ? `${t.status !== "active" ? `<button class="link-btn" data-resend="${t.id}" type="button">Resend invite</button> ` : ""}<button class="link-btn" data-remove="${t.id}" type="button">Remove</button>` : ""}</td></tr>`)) : `<div class="empty">No one on this plan yet.</div>`}</div></div>
+        <div class="card"><div id="tmStatus" class="stat-sub" style="display:none;margin-bottom:12px"></div>${team.length ? table(["Name", "Email", "Role", "Position", "Status", "Joined", "Access", ""], team.slice().sort((a, b) => (a.status === b.status ? String(a.email).localeCompare(String(b.email)) : a.status === "active" ? -1 : 1)).map((t) => `<tr><td>${esc(t.name || "not entered")}</td><td class="mini">${esc(t.email)}</td><td><span class="pill">${esc(t.role)}</span></td><td class="mini">${canManage ? `<select class="input" data-dept="${esc(t.email)}" title="Position, used by position steps in onboarding" style="max-width:130px;font-size:12px;padding:4px 6px">${deptOpts(t.department)}</select>` : esc(deptLabel(t.department) || "not set")}</td><td><span class="pill ${t.status === "active" ? "green" : "amber"}">${esc(t.status)}</span>${t.invite_sent_count ? `<div class="mini" style="margin-top:4px">sent ${t.invite_sent_count}x ${t.invite_sent_at ? "· " + fmt(t.invite_sent_at) : ""}</div>` : ""}</td><td class="mini">${fmt(t.joined_at)}</td><td class="mini" style="min-width:220px">${accCell(t)}</td><td class="mini">${canManage && t.role !== "owner" ? `${t.status !== "active" ? `<button class="link-btn" data-resend="${t.id}" type="button">Resend invite</button> ` : ""}<button class="link-btn" data-remove="${t.id}" type="button">Remove</button>` : ""}</td></tr>`)) : `<div class="empty">No one on this plan yet.</div>`}</div></div>
       ${canManage ? `<div class="sec"><div class="sec-head"><h2>Add someone</h2><span class="mini">They join with the email you enter</span></div>
         <div class="card">
           <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
             <input class="input" id="tmEmail" type="email" placeholder="name@company.com" style="max-width:260px" />
             <input class="input" id="tmName" placeholder="Name (optional)" style="max-width:200px" />
             <select class="input" id="tmRole" style="max-width:150px"><option value="member">Member</option><option value="admin">Admin</option></select>
+            <select class="input" id="tmDept" style="max-width:150px" title="Position, used by position steps in onboarding">${deptOpts("")}</select>
             <select class="input" id="tmPay" style="max-width:270px"><option value="employee">Employee, on payroll</option><option value="contractor">Contractor, invoices the company</option></select>
             <button class="btn btn-primary" id="tmAdd" type="button">Add person</button>
           </div>
@@ -5439,13 +5563,14 @@ async function renderView() {
       }));
       wireAccSave(view);
       wirePayType(view, team);
+      wireDept(view, team);
       const msg = $("tmMsg");
       const addBtn = $("tmAdd");
       if (addBtn) addBtn.addEventListener("click", async () => {
         const email = ($("tmEmail").value || "").trim().toLowerCase();
         if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { msg.textContent = "That does not look like an email address."; return; }
         addBtn.disabled = true;
-        const { error } = await db.from("team_members").insert({ workspace_id: state.workspace.id, email, name: ($("tmName").value || "").trim() || null, role: $("tmRole").value, pay_type: ($("tmPay") ? $("tmPay").value : null), status: "invited", invited_by: state.user.id });
+        const { error } = await db.from("team_members").insert({ workspace_id: state.workspace.id, email, name: ($("tmName").value || "").trim() || null, role: $("tmRole").value, department: ($("tmDept") ? ($("tmDept").value || null) : null), pay_type: ($("tmPay") ? $("tmPay").value : null), status: "invited", invited_by: state.user.id });
         addBtn.disabled = false;
         if (error) { msg.textContent = error.message; return; }
         Object.keys(state.cache).forEach((k) => { if (k.indexOf("team_members") === 0) delete state.cache[k]; });
