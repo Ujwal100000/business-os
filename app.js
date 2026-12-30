@@ -2427,7 +2427,7 @@ const prPill = (rec) => {
   return `<span class="pill amber">draft saved ${esc(prDay(rec.updated_at))}</span>`;
 };
 
-function payrollPanelHtml(rec, email, readOnly, taskId) {
+function payrollPanelHtml(rec, email, readOnly, taskId, acct) {
   const r = rec || {};
   const ro = readOnly ? "disabled" : "";
   const v = (k) => esc(r[k] == null ? "" : String(r[k]));
@@ -2437,14 +2437,18 @@ function payrollPanelHtml(rec, email, readOnly, taskId) {
   const secret = (k, word, ph) => `<div data-prrow="${k}" style="display:flex;gap:8px;align-items:center"><input class="input" type="password" data-pr="${k}" value="${v(k)}" ${ro} placeholder="${esc(ph)}" inputmode="numeric" autocomplete="off" style="flex:1;min-width:0" /><button class="btn btn-ghost" type="button" data-prshow="${k}" data-prword="${esc(word)}" style="flex:none;white-space:nowrap">Show ${esc(word)}</button></div>`;
   const me = String(email || "").toLowerCase();
   const who = readOnly ? esc(me) + " and the admin" : "you and the admin";
-  return `<div data-prpanel data-pemail="${esc(me)}" data-ptask="${esc(taskId || "")}" style="border:1px solid #e6ebf3;border-radius:12px;background:#fff;padding:14px;margin-top:12px">
+  /* The account type is an admin decision, made when access is given under
+     Team or Access, so the form shows it and never lets the person pick it. */
+  const prAcct = String(acct || (r.account_type || "")).toLowerCase();
+  const prAcctWord = prAcct === "contractor" ? "Contractor, invoices the company" : prAcct === "employee" ? "Employee, on payroll" : "Not set yet";
+  return `<div data-prpanel data-pemail="${esc(me)}" data-ptask="${esc(taskId || "")}" data-pacct="${esc(prAcct)}" style="border:1px solid #e6ebf3;border-radius:12px;background:#fff;padding:14px;margin-top:12px">
       <div style="display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap">
         <div style="font-weight:640;font-size:14px">Payroll details${readOnly ? ` <span class="mini" style="font-weight:400">${esc(me)}</span>` : ""}</div>
         <div>${prPill(rec)}</div>
       </div>
       <div class="mini" style="margin:6px 0 12px;line-height:1.5">${readOnly ? "Read only. Only " + who + " can see this page." : "Fill this in here instead of sending it by email. Only " + who + " can see it, and the SIN and the account number stay hidden until Show is pressed."}</div>
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px">
-        ${f("Account type", sel("account_type", [["employee", "Employee, on payroll"], ["contractor", "Contractor, invoices the company"]]), true)}
+        ${f("Account type", `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span class="pill">${esc(prAcctWord)}</span><span class="mini">${prAcct ? "Set by the admin when access was given. Only an admin can change it." : "The admin chooses this when they give you access."}</span></div>`, true)}
         ${f("Legal first name", inp("legal_first_name", 'placeholder="As printed on your SIN or passport"'))}
         ${f("Legal last name", inp("legal_last_name", 'placeholder="As printed on your SIN or passport"'))}
         ${f("SIN, 9 digits. SSN or ITIN if you work from the United States", secret("sin", "SIN", "9 digits"), true)}
@@ -2508,7 +2512,7 @@ function wirePayroll(view) {
     const val = (k) => String((panel.querySelector('[data-pr="' + k + '"]') || {}).value || "").trim();
     const digits = (s) => String(s || "").replace(/\D+/g, "");
     const patch = {
-      account_type: val("account_type") || null,
+      account_type: String(panel.dataset.pacct || "") || null,
       legal_first_name: val("legal_first_name") || null,
       legal_last_name: val("legal_last_name") || null,
       sin: digits(val("sin")) || null,
@@ -2532,7 +2536,7 @@ function wirePayroll(view) {
       if (patch.sin && patch.sin.length !== 9) { toast("The SIN is 9 digits."); return; }
     } else {
       const miss = [];
-      if (!patch.account_type) miss.push("account type");
+      if (!patch.account_type) miss.push("account type, which your admin sets");
       if (!patch.legal_first_name) miss.push("legal first name");
       if (!patch.legal_last_name) miss.push("legal last name");
       if (!patch.sin || patch.sin.length !== 9) miss.push("SIN, 9 digits");
@@ -2595,6 +2599,7 @@ async function renderOnboarding(view, team) {
   const profiles = await get("staff_profiles", { workspace_id: state.workspace.id });
   const payrolls = await get("payroll_details", { workspace_id: state.workspace.id });
   const payrollOf = (email) => payrolls.find((p) => String(p.email || "").toLowerCase() === String(email || "").toLowerCase()) || null;
+  const payOf = (email) => { const m = (team || []).find((x) => String(x.email || "").toLowerCase() === String(email || "").toLowerCase()); return m && m.pay_type ? String(m.pay_type) : ""; };
   const profOf = (email) => profiles.find((p) => String(p.email || "").toLowerCase() === String(email || "").toLowerCase()) || null;
   const byEmail = (email) => tasks.filter((t) => String(t.email || "").toLowerCase() === String(email || "").toLowerCase());
   const progress = (list) => (list.length ? list.filter((t) => t.status === "done").length + " of " + list.length + " done" : "no steps yet");
@@ -2675,7 +2680,7 @@ async function renderOnboarding(view, team) {
                 </div>
               </div>
             </div>` : ""}
-            ${prStep ? payrollPanelHtml(payrollOf(prEmail), prEmail, !!(isBoss && prEmail !== myEmail), t.id) : ""}
+            ${prStep ? payrollPanelHtml(payrollOf(prEmail), prEmail, !!(isBoss && prEmail !== myEmail), t.id, payOf(prEmail)) : ""}
             ${canManage ? `<div style="display:flex;gap:14px;margin-top:10px"><button class="link-btn" type="button" data-obedit="${esc(t.id)}">Edit</button><button class="link-btn" type="button" data-obdel="${esc(t.id)}">Remove</button></div>` : ""}
           </div>` : ""}
         </div>
@@ -3428,6 +3433,25 @@ function wireAccSave(view) {
   }));
 }
 
+const payWord = (t) => (t && t.pay_type === "contractor" ? "contractor" : t && t.pay_type === "employee" ? "employee" : "not set");
+
+/* The account type belongs to the admin: they pick it when they hand out
+   access, and the payroll form then shows it without letting the person change
+   it. Clicking the line flips it and saves straight away. */
+function wirePayType(view, team) {
+  view.querySelectorAll("[data-paytype]").forEach((b) => b.addEventListener("click", async () => {
+    const em = String(b.dataset.paytype || "").toLowerCase();
+    const row = (team || []).find((t) => String(t.email || "").toLowerCase() === em);
+    const next = row && row.pay_type === "employee" ? "contractor" : "employee";
+    b.disabled = true;
+    const { error } = await db.from("team_members").update({ pay_type: next }).eq("workspace_id", state.workspace.id).ilike("email", em);
+    if (error) { b.disabled = false; toast(error.message); return; }
+    Object.keys(state.cache).forEach((k) => { if (k.indexOf("team_members") === 0) delete state.cache[k]; });
+    toast(next === "contractor" ? "Their payroll form now says contractor." : "Their payroll form now says employee.");
+    renderView();
+  }));
+}
+
 async function renderAccess(view, team) {
   const isBoss = state.myRole === "owner" || state.myRole === "admin";
   if (!isBoss) {
@@ -3456,7 +3480,7 @@ async function renderAccess(view, team) {
         <span class="pill">${esc(owner ? "Owner, always sees everything" : summary(r))}</span>
       </div>
       ${owner ? `<div class="mini" style="margin-top:10px">Owners always see every section and every company.</div>`
-        : `<div style="margin-top:14px" data-accedit data-accemail="${esc(t.email)}">${accTickHtml(r)}${accSaveRow(t.email)}</div>`}
+        : `<div style="margin-top:10px"><button class="link-btn" data-paytype="${esc(t.email)}" type="button">Pays as: ${esc(payWord(t))} · change</button><span class="mini"> sets their payroll form</span></div><div style="margin-top:14px" data-accedit data-accemail="${esc(t.email)}">${accTickHtml(r)}${accSaveRow(t.email)}</div>`}
     </div>`;
   };
 
@@ -3475,6 +3499,7 @@ async function renderAccess(view, team) {
     </div>`;
 
   wireAccSave(view);
+  wirePayType(view, team);
 }
 
 /* ---------------- lead record (right-hand panel) ---------------- */
@@ -5262,7 +5287,7 @@ async function renderView() {
         const r = ruleFor(t.email);
         if (!canManage || t.role === "owner") return `<span>${esc(accLabel(r))}</span>`;
         const tag = accTag(t.email);
-        const scopeLine = `<div style="margin-top:6px"><button class="link-btn" data-leadscope="${esc(t.email)}" type="button">Leads: ${t.lead_scope === "own" ? "only their own" : "everyone"} · change</button></div>`;
+        const scopeLine = `<div style="margin-top:6px"><button class="link-btn" data-leadscope="${esc(t.email)}" type="button">Leads: ${t.lead_scope === "own" ? "only their own" : "everyone"} · change</button></div><div style="margin-top:6px"><button class="link-btn" data-paytype="${esc(t.email)}" type="button">Pays as: ${esc(payWord(t))} · change</button></div>`;
         return `<button class="link-btn" data-acctoggle="${esc(tag)}" type="button">${esc(accLabel(r))} · change</button>${scopeLine}
           <div class="accedit hide" data-accbox="${esc(tag)}" style="margin-top:10px">
             <div data-accedit data-accemail="${esc(t.email)}">${accTickHtml(r)}${accSaveRow(t.email)}</div>
@@ -5283,10 +5308,11 @@ async function renderView() {
             <input class="input" id="tmEmail" type="email" placeholder="name@company.com" style="max-width:260px" />
             <input class="input" id="tmName" placeholder="Name (optional)" style="max-width:200px" />
             <select class="input" id="tmRole" style="max-width:150px"><option value="member">Member</option><option value="admin">Admin</option></select>
+            <select class="input" id="tmPay" style="max-width:270px"><option value="employee">Employee, on payroll</option><option value="contractor">Contractor, invoices the company</option></select>
             <button class="btn btn-primary" id="tmAdd" type="button">Add person</button>
           </div>
           <div style="margin-top:14px" id="tmTicks">
-            <div class="mini" style="margin-bottom:8px">Access for this person. Tick what they should open, then add them. Every box ticked, or none ticked, means everything stays open.</div>
+            <div class="mini" style="margin-bottom:8px">Access for this person. Tick what they should open, then add them. Every box ticked, or none ticked, means everything stays open. The employee or contractor choice above sets the account type on their payroll form, and only an admin can change it.</div>
             ${accTickHtml(null)}
           </div>
           <div id="tmMsg" class="stat-sub" style="margin-top:10px">Adding someone here reserves their seat and emails their invite from clientsuccess@agiele.com. They sign up at the login page with that email and land in this plan straight away. If the mail cannot be sent, the note appears below to send by hand.</div>
@@ -5308,13 +5334,14 @@ async function renderView() {
         if (box) box.classList.toggle("hide");
       }));
       wireAccSave(view);
+      wirePayType(view, team);
       const msg = $("tmMsg");
       const addBtn = $("tmAdd");
       if (addBtn) addBtn.addEventListener("click", async () => {
         const email = ($("tmEmail").value || "").trim().toLowerCase();
         if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { msg.textContent = "That does not look like an email address."; return; }
         addBtn.disabled = true;
-        const { error } = await db.from("team_members").insert({ workspace_id: state.workspace.id, email, name: ($("tmName").value || "").trim() || null, role: $("tmRole").value, status: "invited", invited_by: state.user.id });
+        const { error } = await db.from("team_members").insert({ workspace_id: state.workspace.id, email, name: ($("tmName").value || "").trim() || null, role: $("tmRole").value, pay_type: ($("tmPay") ? $("tmPay").value : null), status: "invited", invited_by: state.user.id });
         addBtn.disabled = false;
         if (error) { msg.textContent = error.message; return; }
         Object.keys(state.cache).forEach((k) => { if (k.indexOf("team_members") === 0) delete state.cache[k]; });
