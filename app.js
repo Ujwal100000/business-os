@@ -2405,6 +2405,184 @@ function wireTaxForms(view, recs, team) {
   });
 }
 
+/* ---------------- payroll details ---------------- */
+/* One row per person, keyed by their work email. The employee fills it in on
+   the payroll step of their own onboarding. The database only returns a row to
+   the person it belongs to and the workspace owner or admin, and the void
+   cheque photo sits in the private payroll-docs bucket. The SIN and the account
+   number stay hidden behind Show until the reader asks for them. */
+const PR_ADMIN_EMAIL = "ujwaltimilsina1000@gmail.com";
+
+const prDay = (v) => {
+  if (!v) return "";
+  const d = new Date(v);
+  return isNaN(d.getTime()) ? "" : d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+};
+
+const prPill = (rec) => {
+  if (!rec || !rec.updated_at) return `<span class="pill amber">not filled in yet</span>`;
+  if (rec.status === "submitted") return `<span class="pill green">submitted ${esc(prDay(rec.submitted_at || rec.updated_at))}</span>`;
+  return `<span class="pill amber">draft saved ${esc(prDay(rec.updated_at))}</span>`;
+};
+
+function payrollPanelHtml(rec, email, readOnly, taskId) {
+  const r = rec || {};
+  const ro = readOnly ? "disabled" : "";
+  const v = (k) => esc(r[k] == null ? "" : String(r[k]));
+  const f = (label, inner, full) => `<div style="display:grid;gap:5px;${full ? "grid-column:1/-1;" : ""}"><span class="mini" style="font-weight:600;color:#334155">${esc(label)}</span>${inner}</div>`;
+  const inp = (k, attrs) => `<input class="input" data-pr="${k}" value="${v(k)}" ${ro} ${attrs || ""} />`;
+  const sel = (k, opts) => `<select class="input" data-pr="${k}" ${ro}>${opts.map((o) => `<option value="${esc(o[0])}"${String(r[k] || "") === o[0] ? " selected" : ""}>${esc(o[1])}</option>`).join("")}</select>`;
+  const secret = (k, word, ph) => `<div data-prrow="${k}" style="display:flex;gap:8px;align-items:center"><input class="input" type="password" data-pr="${k}" value="${v(k)}" ${ro} placeholder="${esc(ph)}" inputmode="numeric" autocomplete="off" style="flex:1;min-width:0" /><button class="btn btn-ghost" type="button" data-prshow="${k}" data-prword="${esc(word)}" style="flex:none;white-space:nowrap">Show ${esc(word)}</button></div>`;
+  const me = String(email || "").toLowerCase();
+  const who = readOnly ? esc(me) + " and the admin" : "you and the admin";
+  return `<div data-prpanel data-pemail="${esc(me)}" data-ptask="${esc(taskId || "")}" style="border:1px solid #e6ebf3;border-radius:12px;background:#fff;padding:14px;margin-top:12px">
+      <div style="display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap">
+        <div style="font-weight:640;font-size:14px">Payroll details${readOnly ? ` <span class="mini" style="font-weight:400">${esc(me)}</span>` : ""}</div>
+        <div>${prPill(rec)}</div>
+      </div>
+      <div class="mini" style="margin:6px 0 12px;line-height:1.5">${readOnly ? "Read only. Only " + who + " can see this page." : "Fill this in here instead of sending it by email. Only " + who + " can see it, and the SIN and the account number stay hidden until Show is pressed."}</div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px">
+        ${f("Account type", sel("account_type", [["employee", "Employee, on payroll"], ["contractor", "Contractor, invoices the company"]]), true)}
+        ${f("Legal first name", inp("legal_first_name", 'placeholder="As printed on your SIN or passport"'))}
+        ${f("Legal last name", inp("legal_last_name", 'placeholder="As printed on your SIN or passport"'))}
+        ${f("SIN, 9 digits. SSN or ITIN if you work from the United States", secret("sin", "SIN", "9 digits"), true)}
+        ${f("Date of birth", `<input class="input" type="date" data-pr="date_of_birth" value="${esc(String(r.date_of_birth || "").slice(0, 10))}" ${ro} />`)}
+        ${f("Unit, optional", inp("address_unit", 'placeholder="Unit or apartment"'))}
+        ${f("Street", inp("address_street", 'placeholder="Street address"'))}
+        ${f("City", inp("address_city", 'placeholder="City"'))}
+        ${f("Province or state", inp("address_region", 'placeholder="Province or state"'))}
+        ${f("Postal code or ZIP", inp("address_postal", 'placeholder="Postal code or ZIP"'))}
+        ${f("Country", sel("address_country", [["CA", "Canada"], ["US", "United States"]]))}
+        ${f("Phone", inp("phone", 'type="tel" placeholder="+1 (555) 555-5555"'))}
+        ${f("Personal email for pay notices", inp("personal_email", 'type="email" placeholder="you@example.com"'))}
+        ${f("Bank name", inp("bank_name", 'placeholder="Your bank"'))}
+        ${f("Transit number, 5 digits", inp("transit_number", 'inputmode="numeric" maxlength="5" placeholder="12345"'))}
+        ${f("Institution number, 3 digits", inp("institution_number", 'inputmode="numeric" maxlength="3" placeholder="123"'))}
+        ${f("Account number", secret("account_number", "account number", "Account number"), true)}
+        <div style="grid-column:1/-1;border-top:1px solid #eef2f7;padding-top:10px;display:grid;gap:8px">
+          <span class="mini" style="font-weight:600;color:#334155">Void cheque or bank letter</span>
+          <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+            ${readOnly ? "" : `<input type="file" accept="image/*,application/pdf" data-prfile style="font-size:12px" />`}
+            ${r.void_cheque_path ? `<button class="link-btn" type="button" data-prview="${esc(r.void_cheque_path)}">Open the file</button>` : `<span class="mini">none added yet</span>`}
+          </div>
+          <span class="mini">A photo of a void cheque or a bank letter showing the same bank details. Kept private for ${who} only. Up to 10 MB, PNG, JPG or PDF.</span>
+        </div>
+      </div>
+      ${readOnly ? "" : `<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:12px">
+        <button class="btn btn-primary" type="button" data-prsave="submit">Save my payroll details</button>
+        <button class="btn btn-ghost" type="button" data-prsave="draft">Save draft</button>
+        <span class="mini">Saving does not tick the step. Tick it once your first pay slip matches.</span>
+      </div>`}
+    </div>`;
+}
+
+/* Wires every payroll panel on the page: Show and Hide for the SIN and the
+   account number, the void cheque upload, the signed link, and saving. */
+function wirePayroll(view) {
+  const dropPay = () => { Object.keys(state.cache).forEach((k) => { if (k.indexOf("payroll_details") === 0) delete state.cache[k]; }); };
+
+  view.querySelectorAll("[data-prshow]").forEach((b) => b.addEventListener("click", () => {
+    const row = b.closest("[data-prrow]");
+    const field = row ? row.querySelector("input") : null;
+    if (!field) return;
+    const hiding = field.type === "password";
+    field.type = hiding ? "text" : "password";
+    b.textContent = (hiding ? "Hide " : "Show ") + (b.dataset.prword || "SIN");
+  }));
+
+  view.querySelectorAll("[data-prview]").forEach((b) => b.addEventListener("click", async () => {
+    const p = b.dataset.prview;
+    if (!p) return;
+    const { data, error } = await db.storage.from("payroll-docs").createSignedUrl(p, 3600);
+    if (error || !data) { toast(error ? error.message : "Could not open the file."); return; }
+    window.open(data.signedUrl, "_blank", "noopener");
+  }));
+
+  view.querySelectorAll("[data-prsave]").forEach((b) => b.addEventListener("click", async () => {
+    const panel = b.closest("[data-prpanel]");
+    if (!panel) return;
+    const email = String(panel.dataset.pemail || "").toLowerCase();
+    const mode = b.dataset.prsave === "draft" ? "draft" : "submitted";
+    const val = (k) => String((panel.querySelector('[data-pr="' + k + '"]') || {}).value || "").trim();
+    const digits = (s) => String(s || "").replace(/\D+/g, "");
+    const patch = {
+      account_type: val("account_type") || null,
+      legal_first_name: val("legal_first_name") || null,
+      legal_last_name: val("legal_last_name") || null,
+      sin: digits(val("sin")) || null,
+      date_of_birth: val("date_of_birth") || null,
+      address_unit: val("address_unit") || null,
+      address_street: val("address_street") || null,
+      address_city: val("address_city") || null,
+      address_region: val("address_region") || null,
+      address_postal: val("address_postal") || null,
+      address_country: val("address_country") || null,
+      phone: val("phone") || null,
+      personal_email: val("personal_email") || null,
+      bank_name: val("bank_name") || null,
+      transit_number: digits(val("transit_number")) || null,
+      institution_number: digits(val("institution_number")) || null,
+      account_number: val("account_number").replace(/\s+/g, "") || null,
+      status: mode,
+      updated_at: new Date().toISOString(),
+    };
+    if (mode === "draft") {
+      if (patch.sin && patch.sin.length !== 9) { toast("The SIN is 9 digits."); return; }
+    } else {
+      const miss = [];
+      if (!patch.account_type) miss.push("account type");
+      if (!patch.legal_first_name) miss.push("legal first name");
+      if (!patch.legal_last_name) miss.push("legal last name");
+      if (!patch.sin || patch.sin.length !== 9) miss.push("SIN, 9 digits");
+      if (!patch.date_of_birth) miss.push("date of birth");
+      if (!patch.address_street) miss.push("street");
+      if (!patch.address_city) miss.push("city");
+      if (!patch.address_region) miss.push("province or state");
+      if (!patch.address_postal) miss.push("postal code");
+      if (!patch.phone) miss.push("phone");
+      if (!patch.personal_email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(patch.personal_email)) miss.push("personal email");
+      if (!patch.bank_name) miss.push("bank name");
+      if (!patch.transit_number || patch.transit_number.length !== 5) miss.push("transit number, 5 digits");
+      if (!patch.institution_number || patch.institution_number.length !== 3) miss.push("institution number, 3 digits");
+      if (!patch.account_number) miss.push("account number");
+      if (miss.length) { toast("Still needed: " + miss.join(", ") + "."); return; }
+      patch.submitted_at = new Date().toISOString();
+    }
+    b.disabled = true;
+    const { error } = await db.from("payroll_details").upsert(
+      Object.assign({ workspace_id: state.workspace.id, email: email }, patch),
+      { onConflict: "workspace_id,email" }
+    );
+    b.disabled = false;
+    if (error) { toast(error.message); return; }
+    dropPay();
+    toast(mode === "draft" ? "Draft saved." : "Payroll details saved. Only you and the admin can see them.");
+    await renderView();
+  }));
+
+  view.querySelectorAll("[data-prfile]").forEach((el) => el.addEventListener("change", async () => {
+    const panel = el.closest("[data-prpanel]");
+    const f = el.files && el.files[0];
+    if (!panel || !f) return;
+    const email = String(panel.dataset.pemail || "").toLowerCase();
+    if (f.size > 10 * 1024 * 1024) { toast("That file is over 10 MB. Compress it first."); el.value = ""; return; }
+    const safe = String(f.name || "void-cheque").replace(/[^A-Za-z0-9._-]+/g, "_").slice(-40) || "void-cheque";
+    const path = state.workspace.id + "/payroll/" + email + "/" + Date.now() + "-" + safe;
+    toast("Uploading " + (f.name || "the file") + "...");
+    const up = await db.storage.from("payroll-docs").upload(path, f, { upsert: false });
+    if (up.error) { toast(up.error.message); el.value = ""; return; }
+    const { error } = await db.from("payroll_details").upsert(
+      { workspace_id: state.workspace.id, email: email, void_cheque_path: path, updated_at: new Date().toISOString() },
+      { onConflict: "workspace_id,email" }
+    );
+    el.value = "";
+    if (error) { toast(error.message); return; }
+    dropPay();
+    toast("Void cheque attached. Only you and the admin can open it.");
+    await renderView();
+  }));
+}
+
 async function renderOnboarding(view, team) {
   const isBoss = state.myRole === "owner" || state.myRole === "admin";
   const myEmail = String(state.user.email || "").toLowerCase();
@@ -2413,6 +2591,8 @@ async function renderOnboarding(view, team) {
   const dropCache = () => { Object.keys(state.cache).forEach((k) => { if (k.indexOf("onboarding_tasks") === 0) delete state.cache[k]; }); };
   const taxForms = await get("contractor_tax_forms", { workspace_id: state.workspace.id });
   const profiles = await get("staff_profiles", { workspace_id: state.workspace.id });
+  const payrolls = await get("payroll_details", { workspace_id: state.workspace.id });
+  const payrollOf = (email) => payrolls.find((p) => String(p.email || "").toLowerCase() === String(email || "").toLowerCase()) || null;
   const profOf = (email) => profiles.find((p) => String(p.email || "").toLowerCase() === String(email || "").toLowerCase()) || null;
   const byEmail = (email) => tasks.filter((t) => String(t.email || "").toLowerCase() === String(email || "").toLowerCase());
   const progress = (list) => (list.length ? list.filter((t) => t.status === "done").length + " of " + list.length + " done" : "no steps yet");
@@ -2459,6 +2639,8 @@ async function renderOnboarding(view, team) {
     }
     const gst = guideForStep(t);
     const g = (gst.steps.length || gst.previews.length) ? gst : null;
+    const prEmail = String(t.email || myEmail || "").toLowerCase();
+    const prStep = stepGuideKey(t.title) === "payroll" || /payroll details/i.test(String(t.title || ""));
     const num = idx == null ? "" : `<span style="display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;background:#fff;border:1px solid #e2e8f0;color:#16294A;font-size:12px;font-weight:700;flex:none">${idx + 1}</span>`;
     const doneStyle = t.status === "done" ? "text-decoration:line-through;color:#94a3b8" : "";
     const open = !!(state.obOpen && state.obOpen[t.id]);
@@ -2491,6 +2673,7 @@ async function renderOnboarding(view, team) {
                 </div>
               </div>
             </div>` : ""}
+            ${prStep ? payrollPanelHtml(payrollOf(prEmail), prEmail, !!(isBoss && prEmail !== myEmail), t.id) : ""}
             ${canManage ? `<div style="display:flex;gap:14px;margin-top:10px"><button class="link-btn" type="button" data-obedit="${esc(t.id)}">Edit</button><button class="link-btn" type="button" data-obdel="${esc(t.id)}">Remove</button></div>` : ""}
           </div>` : ""}
         </div>
@@ -2631,6 +2814,7 @@ async function renderOnboarding(view, team) {
     wireObTog();
     wireSig(myEmail, myProf);
     wireTaxForms(view, myTax, team);
+    wirePayroll(view);
     return;
   }
 
@@ -2676,6 +2860,7 @@ async function renderOnboarding(view, team) {
           <div class="mini">${esc(p.email)} · ${esc(p.role || "member")} · ${esc(p.status || "invited")}</div>
         ${mine.length ? `<div class="mini" style="margin-top:3px">Admin ${adminT.filter((t) => t.status === "done").length} of ${adminT.length} · Employee ${empT.filter((t) => t.status === "done").length} of ${empT.length}</div>` : ""}
           ${(() => { const pf = profOf(p.email); return `<div class="mini" style="margin-top:4px">Signature: ${pf && pf.phone ? `ready${pf.photo_url ? " with photo" : " (no photo yet)"} <button class="link-btn" type="button" data-sgcopyemail="${esc(p.email)}">Copy signature</button>` : "waiting for the person to add their phone and photo"}</div>`; })()}
+          ${(() => { const pr = payrollOf(p.email); return `<div class="mini" style="margin-top:4px">Payroll: ${pr ? (pr.status === "submitted" ? "submitted " + esc(prDay(pr.submitted_at || pr.updated_at)) : "draft saved " + esc(prDay(pr.updated_at))) : "waiting for the person to fill the payroll step"}</div>`; })()}
         </div>
         <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">${mine.length
           ? `<span class="pill ${allDone ? "green" : "amber"}">${esc(allDone ? "all steps done" : progress(mine))}</span>`
@@ -3163,6 +3348,7 @@ async function renderOnboarding(view, team) {
   wireSig(myEmail, ownProf);
   wireTicks();
   wireTaxForms(view, taxForms, team);
+  wirePayroll(view);
 }
 
 
