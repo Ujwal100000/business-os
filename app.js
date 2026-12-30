@@ -1534,7 +1534,9 @@ const guideForStep = (t) => {
   const hidden = !!(t && (t.guideHidden === true || t.guide_hidden === true));
   const steps = hidden ? [] : (own.length ? own : (codeG ? codeG.steps.slice() : []));
   const listed = stepPicsOf(t);
-  const keys = (listed === null ? (gk ? [gk] : []) : listed).slice(0, MAX_STEP_PICS);
+  /* An empty list falls back to the built in picture for this step, so the
+     template screen and the person's screen always show the same picture. */
+  const keys = ((listed && listed.length ? listed : (gk ? [gk] : []))).slice(0, MAX_STEP_PICS);
   const previews = keys.map((k) => picHtmlFor(k)).filter(Boolean);
   return { steps: steps, previews: previews, pictures: keys };
 };
@@ -2623,7 +2625,7 @@ async function renderOnboarding(view, team) {
            exactly the steps the person sees. Use the tick box to hide the list. */
         guide: (own && own.length) ? own : (codeG ? codeG.steps.slice() : []),
         guideHidden: x.guideHidden === true || x.guide_hidden === true,
-        pictures: (listed === null ? (gk ? [gk] : []) : listed).slice(0, MAX_STEP_PICS),
+        pictures: (listed && listed.length ? listed : (gk ? [gk] : [])).slice(0, MAX_STEP_PICS),
       };
     }).filter((x) => x.title);
   };
@@ -2666,6 +2668,7 @@ async function renderOnboarding(view, team) {
           ${open ? `<div style="margin-top:6px">
             <div class="mini" style="line-height:1.55">${t.detail ? stepDetailHtml(t.detail) : "No description yet. Use Edit to add one."}</div>
             ${t.status === "done" && t.done_by ? `<div class="mini" style="margin-top:2px">Ticked by ${esc(t.done_by)}</div>` : ""}
+            ${prStep ? payrollPanelHtml(payrollOf(prEmail), prEmail, !!(isBoss && prEmail !== myEmail), t.id, payOf(prEmail)) : ""}
             ${g ? `<div style="margin-top:10px">
               <div data-obpanel style="border:1px solid #e6ebf3;border-radius:12px;padding:14px;background:#fff">
                 <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:18px">
@@ -2674,13 +2677,12 @@ async function renderOnboarding(view, team) {
                     <ol style="margin:0;padding-left:18px;display:grid;gap:7px;font-size:14px;line-height:1.5">${g.steps.map((x) => `<li>${linkify(x)}</li>`).join("")}</ol>
                   </div>` : ""}
                   ${gst.previews.length ? `<div>
-                    <div class="mini" style="text-transform:uppercase;letter-spacing:.04em;font-weight:600;margin-bottom:8px">How it should look${gst.previews.length > 1 ? " (" + gst.previews.length + " pictures)" : ""}</div>
+                    <div class="mini" style="text-transform:uppercase;letter-spacing:.04em;font-weight:600;margin-bottom:8px">How it should look${prStep ? " (example only)" : ""}${gst.previews.length > 1 ? " (" + gst.previews.length + " pictures)" : ""}</div>
                     <div style="display:grid;gap:14px">${gst.previews.join("")}</div>
                   </div>` : ""}
                 </div>
               </div>
             </div>` : ""}
-            ${prStep ? payrollPanelHtml(payrollOf(prEmail), prEmail, !!(isBoss && prEmail !== myEmail), t.id, payOf(prEmail)) : ""}
             ${canManage ? `<div style="display:flex;gap:14px;margin-top:10px"><button class="link-btn" type="button" data-obedit="${esc(t.id)}">Edit</button><button class="link-btn" type="button" data-obdel="${esc(t.id)}">Remove</button></div>` : ""}
           </div>` : ""}
         </div>
@@ -2927,7 +2929,7 @@ async function renderOnboarding(view, team) {
     return { url: db.storage.from("onboarding-pictures").getPublicUrl(path).data.publicUrl };
   };
   const picImgHtml = (url) => `<img src="${esc(url)}" alt="How it should look" style="display:block;width:100%;max-width:560px;border:1px solid #e2e8f0;border-radius:10px" />`;
-  const picName = (v) => (/^https?:/i.test(String(v || "")) ? "Uploaded picture" : ((guideForKey(v) || {}).label || String(v || "")));
+  const picName = (v) => (/^https?:/i.test(String(v || "")) ? "Uploaded picture" : ((guideForKey(v) || {}).label || String(v || "")) + " (built in picture)");
   const tplPicOpts = () => `<option value="">Add a picture from the built in set...</option>` + ONBOARD_GUIDE.map((g) => `<option value="${esc(g.key)}">${esc(g.label)}</option>`).join("");
   const tplPicsHtml = (list) => (list || []).length ? `<div style="display:grid;gap:6px">${list.map((v, n) => `<div style="display:flex;gap:10px;align-items:center;justify-content:space-between;border:1px solid #e2e8f0;border-radius:8px;padding:6px 10px;background:#fff">
       <span style="font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${n + 1}. ${esc(picName(v))}</span>
