@@ -4787,8 +4787,14 @@ async function renderView() {
       const kSales = (whoK.job_role || "").toLowerCase().indexOf("ceo") >= 0
         ? krows.filter((r) => r.id !== whoK.id && String(r.job_role || "").toLowerCase().indexOf("sales") >= 0)
         : [];
+      /* Two seats with the same first name get their role beside the name. */
+      const kTab = (r) => {
+        const f = String(r.person_name || r.email || "Person").trim().split(/\s+/)[0];
+        const clash = kpeople.filter((x) => String(x.person_name || x.email || "").trim().split(/\s+/)[0] === f).length > 1;
+        return clash && r.job_role ? f + " (" + r.job_role + ")" : f;
+      };
       const kTabs = canEditKpi
-        ? `<div class="tabs">${kpeople.map((r) => `<button class="tab${r.id === whoK.id ? " on" : ""}" data-kpiwho="${esc(r.id)}" type="button">${esc((r.person_name || r.email || "Person").split(/\s+/)[0])}</button>`).join("")}${kavail.length ? `<button class="tab" id="kpiAddOpen" type="button">+ Add a seat</button>` : ""}</div>`
+        ? `<div class="tabs">${kpeople.map((r) => `<button class="tab${r.id === whoK.id ? " on" : ""}" data-kpiwho="${esc(r.id)}" type="button">${esc(kTab(r))}</button>`).join("")}${kavail.length ? `<button class="tab" id="kpiAddOpen" type="button">+ Add a seat</button>` : ""}</div>`
         : `<div class="mini" style="margin-bottom:12px">This is your own KPI. Other seats are only visible to owners and admins.</div>`;
       view.innerHTML = `
         ${kTabs}
