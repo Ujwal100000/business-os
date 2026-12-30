@@ -1522,6 +1522,16 @@ const stepPicsOf = (t) => {
   }
   return null;
 };
+/* "none" in the picture list means the admin took every picture off this step
+   on purpose, so the built in picture must not come back. */
+const picsOffOf = (t) => {
+  if (!t) return false;
+  if (Array.isArray(t.pictures)) {
+    const a = t.pictures.map((x) => String(x || "").trim()).filter(Boolean);
+    return !!(a.length && a.every((x) => x === "none"));
+  }
+  return String(t.picture || "").trim() === "none";
+};
 const picHtmlFor = (v) => {
   if (/^https?:\/\//i.test(String(v || ""))) return `<img src="${esc(v)}" alt="How it should look" style="display:block;width:100%;max-width:560px;border:1px solid #e2e8f0;border-radius:10px" />`;
   const g = guideForKey(v);
@@ -1535,8 +1545,9 @@ const guideForStep = (t) => {
   const steps = hidden ? [] : (own.length ? own : (codeG ? codeG.steps.slice() : []));
   const listed = stepPicsOf(t);
   /* An empty list falls back to the built in picture for this step, so the
-     template screen and the person's screen always show the same picture. */
-  const keys = ((listed && listed.length ? listed : (gk ? [gk] : []))).slice(0, MAX_STEP_PICS);
+     template screen and the person's screen always show the same picture,
+     unless the admin removed every picture on purpose. */
+  const keys = ((listed && listed.length ? listed : ((picsOffOf(t) || !gk) ? [] : [gk]))).slice(0, MAX_STEP_PICS);
   const previews = keys.map((k) => picHtmlFor(k)).filter(Boolean);
   return { steps: steps, previews: previews, pictures: keys };
 };
@@ -2625,7 +2636,7 @@ async function renderOnboarding(view, team) {
            exactly the steps the person sees. Use the tick box to hide the list. */
         guide: (own && own.length) ? own : (codeG ? codeG.steps.slice() : []),
         guideHidden: x.guideHidden === true || x.guide_hidden === true,
-        pictures: (listed && listed.length ? listed : (gk ? [gk] : [])).slice(0, MAX_STEP_PICS),
+        pictures: (listed && listed.length ? listed.slice(0, MAX_STEP_PICS) : (picsOffOf(x) ? ["none"] : (gk ? [gk] : []))),
       };
     }).filter((x) => x.title);
   };
@@ -2988,13 +2999,13 @@ async function renderOnboarding(view, team) {
           <label style="display:flex;gap:8px;align-items:center;font-size:13px;cursor:pointer"><input type="checkbox" data-tplguideshow ${x.guideHidden ? "" : "checked"} style="width:15px;height:15px;flex:none" /> Show this Do this list on the person's step</label>
           ${gl.length ? "" : `<button class="link-btn" type="button" data-tplguidefill style="justify-self:start">Fill this box with the built in list for this step</button>`}
           <div class="mini" style="margin-top:4px">How it should look, up to ${MAX_STEP_PICS} pictures on this step</div>
-          <div data-tplpics>${tplPicsHtml(x.pictures)}</div>
+          <div data-tplpics>${tplPicsHtml(stepPicsOf(x) || [])}</div>
           <select class="input" data-tplpicadd>${tplPicOpts()}</select>
           <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:2px">
             <input type="file" data-tplpicfile accept="image/*" style="font-size:12px" />
             <span class="mini" data-tplpicmsg>Or upload your own picture: PNG or JPG, up to 10 MB. You can also paste an image here.</span>
           </div>
-          <div data-tplpicprev>${tplPicPrev(x.pictures)}</div>
+          <div data-tplpicprev>${tplPicPrev(stepPicsOf(x) || [])}</div>
         </div>
       </div>
     </div>`;
@@ -3157,9 +3168,15 @@ async function renderOnboarding(view, team) {
       });
       const pm = row.querySelector("[data-tplpicmsg]");
       if (!Array.isArray(tplWork[i].pictures)) tplWork[i].pictures = [];
-      const pics = tplWork[i].pictures;
-      const redraw = () => { tplWork[i].open = true; renderTplRows(); };
-      const delPic = (n) => { pics.splice(Number(n), 1); redraw(); };
+      let picsOff = picsOffOf(tplWork[i]);
+      const pics = tplWork[i].pictures.filter((v) => String(v || "").trim() && String(v).trim() !== "none");
+      tplWork[i].pictures = pics;
+      const redraw = () => {
+        tplWork[i].pictures = pics.length ? pics : (picsOff ? ["none"] : []);
+        tplWork[i].open = true;
+        renderTplRows();
+      };
+      const delPic = (n) => { pics.splice(Number(n), 1); if (!pics.length) picsOff = true; redraw(); };
       row.querySelectorAll("[data-tplpicrm]").forEach((b) => b.addEventListener("click", () => delPic(b.dataset.tplpicrm)));
       row.querySelectorAll("[data-tplpicdel]").forEach((b) => b.addEventListener("click", () => delPic(b.dataset.tplpicdel)));
       const movePic = (n, by) => {
@@ -3176,6 +3193,7 @@ async function renderOnboarding(view, team) {
         addSel.value = "";
         if (!v) return;
         if (pics.length >= MAX_STEP_PICS) { if (pm) pm.textContent = "A step holds up to " + MAX_STEP_PICS + " pictures."; return; }
+        picsOff = false;
         if (pics.indexOf(v) < 0) pics.push(v);
         redraw();
       });
@@ -3187,6 +3205,7 @@ async function renderOnboarding(view, team) {
         if (pm) pm.textContent = "Uploading...";
         const out = await uploadStepPic(file);
         if (out.error) { if (pm) pm.textContent = "Upload failed: " + out.error; return; }
+        picsOff = false;
         pics.push(out.url);
         redraw();
         toast("Picture added. Save as template or Apply to everyone to keep it.");
