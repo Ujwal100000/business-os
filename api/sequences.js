@@ -320,6 +320,7 @@ async function aiWrite(seq, step, ctx, briefs, needSubject, fixedText, totalStep
     "6. Show evidence of a little research: mention something specific and fair about the business from the facts given, never flattery and never a made up detail.",
     "7. Each block is one to three sentences. Keep the whole body between 60 and 115 words.",
     "8. A subject line, when asked for: proper case, under 60 characters, no 'Re:', no emoji. Name the company when you know it.",
+    "9. When there is no business name, or the business name is just the person's own name, do not call it a company and never write things like running the name independently. Write about their work, their books and their deadlines instead, and put their name, not a company, in the subject line.",
     "Reply with JSON only, no commentary: {\"subject\":\"...\",\"blocks\":[\"...\"]}. blocks holds exactly one string per brief, same order.",
   ].join("\n");
   const user = {
