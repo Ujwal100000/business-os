@@ -187,39 +187,46 @@ async function geminiModels(key) {
     .filter(Boolean);
 }
 
-function pickGeminiModel(names) {
-  const skip = /tts|vision|embed|image|audio|live|native|thinking/i;
+function rankGeminiModels(names) {
+  const skip = /tts|vision|embed|image|audio|live|native|thinking|learnlm/i;
   const flash = names.filter((n) => /flash/i.test(n) && !skip.test(n));
   const pool = flash.length ? flash : names.filter((n) => !skip.test(n));
   const score = (n) => {
     const m = String(n).match(/(\d+(?:\.\d+)?)/);
-    const v = m ? parseFloat(m[1]) : 0;
-    return v - (/preview|exp/i.test(n) ? 0.5 : 0);
+    return (m ? parseFloat(m[1]) : 0) - (/preview|exp/i.test(n) ? 0.5 : 0);
   };
-  return pool.slice().sort((a, b) => score(b) - score(a))[0] || "";
+  return pool.slice().sort((a, b) => score(b) - score(a));
+}
+
+function geminiGone(e) {
+  const msg = String((e && e.message) || "");
+  return (e && e.status === 404) || /no longer available|not found|not supported|unsupported|deprecated|unknown model|invalid model|no such model/i.test(msg);
+}
+
+function geminiBusy(e) {
+  const msg = String((e && e.message) || "");
+  return (e && e.status >= 500) || /high demand|overload|temporarily|try again/i.test(msg);
 }
 
 async function geminiText(key, rules, userText) {
-  const wanted = [process.env.GEMINI_MODEL, "gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash"].filter(Boolean);
-  const tried = [];
-  let lastErr = null;
-  for (const m of wanted) {
-    if (tried.indexOf(m) >= 0) continue;
-    tried.push(m);
-    try { return await geminiGenerate(key, m, rules, userText); }
-    catch (e) {
-      lastErr = e;
-      const msg = String(e.message || "");
-      const gone = e.status === 404 || /no longer available|not found|not supported|unsupported|deprecated|unknown model|invalid model|no such model/i.test(msg);
-      if (!gone) throw e; /* quota, bad key and the like: say it as it is */
-    }
-  }
-  /* Model names move. Ask the key which models it actually has. */
   let names = [];
   try { names = await geminiModels(key); } catch (e) { names = []; }
-  const best = pickGeminiModel(names.filter((n) => tried.indexOf(n) < 0));
-  if (best) return await geminiGenerate(key, best, rules, userText);
-  throw lastErr || new Error("The AI service did not answer.");
+  const order = [];
+  const push = (m) => { if (m && order.indexOf(m) < 0) order.push(String(m)); };
+  if (process.env.GEMINI_MODEL) push(process.env.GEMINI_MODEL);
+  rankGeminiModels(names).slice(0, 3).forEach(push);
+  ["gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash"].forEach(push);
+  let goneErr = null;
+  let busyErr = null;
+  for (const m of order.slice(0, 4)) {
+    try { return await geminiGenerate(key, m, rules, userText); }
+    catch (e) {
+      if (geminiGone(e)) goneErr = e;
+      else if (geminiBusy(e)) { if (!busyErr) busyErr = e; }
+      else throw e; /* quota, bad key and the like: say it as it is */
+    }
+  }
+  throw busyErr || goneErr || new Error("The AI service did not answer.");
 }
 
 async function openAiCompat(url, key, model, rules, userText) {
