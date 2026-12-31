@@ -3830,7 +3830,7 @@ const assignPeople = (extra) => {
   const seen = {}, out = [];
   const add = (email) => { const e = String(email || "").toLowerCase(); if (!e || seen[e]) return; seen[e] = 1; out.push({ email: e, name: repName(e) }); };
   (state.team || []).forEach((t) => { if (t.role !== "owner" && (t.status === "active" || t.status === "invited")) add(t.email); });
-  (extra || []).forEach((l) => add(l && l.assigned_to ? l.assigned_to : l));
+  (extra || []).forEach((l) => add(l && l.assigned_to ? l.assigned_to : typeof l === "string" ? l : ""));
   return out.sort((a, b) => a.name.localeCompare(b.name));
 };
 const assignLeads = async (ids, email) => {
