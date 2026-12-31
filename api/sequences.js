@@ -665,6 +665,13 @@ async function runDue(workspaceId) {
         continue;
       }
 
+      /* Claim the row before writing, so two runs at the same time (a cron
+         tick and a hand run) can never mail the same lead twice: the claim
+         only lands while the row still says it is due today. */
+      const claim = await srv("/rest/v1/sequence_enrollments?id=eq." + en.id + "&step_position=eq." + en.step_position + "&status=eq.active&next_send_on=lte." + today, "PATCH", { next_send_on: dayStr(dayNum(today) + 86400000) }, { Prefer: "return=representation" });
+      if (!Array.isArray(claim.data) || !claim.data.length) { log.skipped++; continue; }
+      const giveBack = () => srv("/rest/v1/sequence_enrollments?id=eq." + en.id, "PATCH", { next_send_on: today, updated_at: now });
+
       let mail = null;
       try {
         const lead = await leadFor(en);
@@ -674,6 +681,7 @@ async function runDue(workspaceId) {
         await saveSend({ workspace_id: en.workspace_id, sequence_id: seq.id, enrollment_id: en.id, step_position: en.step_position, to_email: en.email, status: "failed", error: msg, scheduled_for: now });
         log.failed++;
         if (log.errors.length < 5) log.errors.push(msg);
+        await giveBack();
         /* Out of free AI for today: leave the rest for the next run instead of
            failing each one in turn. */
         if (e && e.quota) { log.note = msg; return Object.assign({ ok: true }, log); }
@@ -689,6 +697,7 @@ async function runDue(workspaceId) {
         await saveSend({ workspace_id: en.workspace_id, sequence_id: seq.id, enrollment_id: en.id, step_position: en.step_position, to_email: en.email, subject: mail.subject, body_text: mail.text, body_html: mail.html, status: "failed", error: msg, scheduled_for: now });
         log.failed++;
         if (log.errors.length < 5) log.errors.push(msg);
+        await giveBack();
         continue;
       }
 
