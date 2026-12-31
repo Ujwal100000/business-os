@@ -156,25 +156,39 @@ function aiProvider() {
   return "";
 }
 
-async function geminiGenerate(key, model, rules, userText) {
+async function geminiCall(key, model, body) {
   const url = "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent";
-  const gen = { temperature: 0.7, maxOutputTokens: 1200, responseMimeType: "application/json" };
-  if (/2\.5/.test(model)) gen.thinkingConfig = { thinkingBudget: 0 };
+  const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json", "x-goog-api-key": key }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  return { ok: r.ok, status: r.status, j: j };
+}
+
+async function geminiGenerate(key, model, rules, userText) {
+  const gen = { temperature: 0.7, maxOutputTokens: 2048, responseMimeType: "application/json" };
+  if (/2\.5|gemini-3/i.test(model)) gen.thinkingConfig = { thinkingBudget: 0 };
   const body = {
     systemInstruction: { parts: [{ text: rules }] },
     contents: [{ role: "user", parts: [{ text: userText }] }],
     generationConfig: gen,
   };
-  const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json", "x-goog-api-key": key }, body: JSON.stringify(body) });
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok) {
-    const msg = clean((j.error && j.error.message) || j.message || "") || ("The AI service said " + r.status);
+  let res = await geminiCall(key, model, body);
+  if (!res.ok && res.status === 400 && gen.thinkingConfig) {
+    /* some models do not take a thinking budget */
+    delete gen.thinkingConfig;
+    res = await geminiCall(key, model, body);
+  }
+  if (!res.ok) {
+    const j = res.j || {};
+    const msg = clean((j.error && j.error.message) || j.message || "") || ("The AI service said " + res.status);
     const err = new Error(msg);
-    err.status = r.status;
+    err.status = res.status;
     throw err;
   }
-  const parts = (j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts) || [];
-  return parts.map((p) => (p && p.text) || "").join("");
+  const cand = res.j && res.j.candidates && res.j.candidates[0];
+  const parts = (cand && cand.content && cand.content.parts) || [];
+  const txt = parts.filter((x) => x && x.thought !== true).map((x) => x.text || "").join("");
+  if (!txt && cand && cand.finishReason) throw new Error("The AI stopped early (" + cand.finishReason + "). Try again in a moment.");
+  return txt;
 }
 
 async function geminiModels(key) {
@@ -288,7 +302,7 @@ async function aiWrite(seq, step, ctx, briefs, needSubject, fixedText, totalStep
   };
   const raw = await aiText(rules, JSON.stringify(user));
   const out = parseJsonLoose(raw);
-  if (!out) throw new Error("The AI reply was not readable. Try again in a moment.");
+  if (!out) throw new Error("The AI reply was not readable: " + String(raw).slice(0, 300).replace(/\s+/g, " "));
   return {
     subject: clean(out.subject || "").replace(/^re:\s*/i, "").slice(0, 110),
     blocks: Array.isArray(out.blocks) ? out.blocks.map((x) => String(x == null ? "" : x).trim()) : [],
