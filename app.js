@@ -264,7 +264,7 @@ $("prospectForm").addEventListener("submit", async (e) => {
   if (prospectEditId) {
     const { error: e2 } = await db.from("leads").update({
       name,
-      company: web || (email.split("@")[1] || null),
+      company: name || web || null,
       contact_name: $("pContact").value.trim() || null,
       title: $("pTitle").value.trim() || null,
       email,
@@ -288,7 +288,7 @@ $("prospectForm").addEventListener("submit", async (e) => {
     workspace_id: state.workspace.id,
     company_id: c.id,
     name,
-    company: web || (email.split("@")[1] || null),
+    company: name || web || null,
     contact_name: $("pContact").value.trim() || null,
     title: $("pTitle").value.trim() || null,
     email,
