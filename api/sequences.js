@@ -222,6 +222,10 @@ function geminiBusy(e) {
   return (e && e.status >= 500) || /high demand|overload|temporarily|try again/i.test(msg);
 }
 
+function sleepMs(ms) {
+  return new Promise((r) => setTimeout(r, ms));
+}
+
 async function geminiText(key, rules, userText) {
   let names = [];
   try { names = await geminiModels(key); } catch (e) { names = []; }
@@ -232,13 +236,22 @@ async function geminiText(key, rules, userText) {
   ["gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash"].forEach(push);
   let goneErr = null;
   let busyErr = null;
+  let calls = 0;
   for (const m of order.slice(0, 4)) {
-    try { return await geminiGenerate(key, m, rules, userText); }
-    catch (e) {
-      if (geminiGone(e)) goneErr = e;
-      else if (geminiBusy(e)) { if (!busyErr) busyErr = e; }
-      else throw e; /* quota, bad key and the like: say it as it is */
+    for (let k = 0; k < 2; k++) {
+      calls++;
+      try { return await geminiGenerate(key, m, rules, userText); }
+      catch (e) {
+        if (geminiGone(e)) { goneErr = e; break; }
+        if (geminiBusy(e)) {
+          if (!busyErr) busyErr = e;
+          if (k === 0) { await sleepMs(1200); continue; } /* busy spikes are short, give it one more go */
+          break;
+        }
+        throw e; /* quota, bad key and the like: say it as it is */
+      }
     }
+    if (calls >= 5) break;
   }
   throw busyErr || goneErr || new Error("The AI service did not answer.");
 }
@@ -430,6 +443,7 @@ async function runDue(workspaceId) {
   const hol = await loadHolidays();
   const today = localDate(new Date());
   const log = { sent: 0, failed: 0, skipped: 0, stopped: 0, errors: [] };
+  const t0 = Date.now();
   if (!isBiz(today, hol)) { log.note = "Not a business day, nothing sent."; return Object.assign({ ok: true }, log); }
   const wf = workspaceId ? "&workspace_id=eq." + encodeURIComponent(workspaceId) : "";
   const sqR = await srv("/rest/v1/email_sequences?select=*&status=eq.active" + wf + "&order=created_at.asc");
@@ -453,6 +467,7 @@ async function runDue(workspaceId) {
     const due = Array.isArray(dueR.data) ? dueR.data : [];
     for (let di = 0; di < due.length; di++) {
       const en = due[di];
+      if (Date.now() - t0 > 45000) { log.note = "Time is up for this run. The rest go out on the next run."; return Object.assign({ ok: true }, log); }
       const now = new Date().toISOString();
       const step = byPos[en.step_position];
       if (!step) {
