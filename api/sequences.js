@@ -302,7 +302,7 @@ async function aiWrite(seq, step, ctx, briefs, needSubject, fixedText, totalStep
   };
   const raw = await aiText(rules, JSON.stringify(user));
   const out = parseJsonLoose(raw);
-  if (!out) throw new Error("The AI reply was not readable: " + String(raw).slice(0, 300).replace(/\s+/g, " "));
+  if (!out) throw new Error("The AI reply was not readable. Try again in a moment.");
   return {
     subject: clean(out.subject || "").replace(/^re:\s*/i, "").slice(0, 110),
     blocks: Array.isArray(out.blocks) ? out.blocks.map((x) => String(x == null ? "" : x).trim()) : [],
