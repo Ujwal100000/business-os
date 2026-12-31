@@ -5064,6 +5064,9 @@ async function renderView() {
   const ga = await get("ga_metrics", { company_id: c.id }, { column: "month", asc: true });
   const keywords = await get("keywords", { company_id: c.id });
   const clients = await get("clients", { company_id: c.id });
+  /* The pipeline is edited from other screens and from the API too, so it
+     always reads the leads fresh instead of trusting the page cache. */
+  if (state.module === "pipeline") dropLeadCache();
   const leads = await get("leads", { company_id: c.id });
   const tech = await get("tech_stack", { company_id: c.id });
   const plan = await get("content_plan", { company_id: c.id });
@@ -5664,6 +5667,7 @@ async function renderView() {
             <div style="display:flex;gap:8px;margin-bottom:8px;align-items:center">
               <input class="input" id="leadSearch" placeholder="Search company or contact" value="${esc(state.leadQ || "")}" style="flex:1;min-width:0" />
               <button class="btn btn-primary" type="button" id="addProspectBtn" title="Add a prospect by hand">Add prospect</button>
+              <button class="btn" type="button" id="refreshProspects" title="Read the list again">Refresh</button>
             </div>
             ${ownScope ? "" : `<div class="sel-bar" id="selBar"${selCount ? "" : " hidden"}><div class="mini" style="width:100%"><strong id="selN">${n0(selCount)}</strong> ticked. Assign them to:</div>${asgAll.map((r) => `<button class="btn" type="button" data-selto="${esc(r.email)}">${esc(asgLabel(r))}</button>`).join("")}${seqPick.length ? `<div class="mini" style="width:100%;margin-top:8px">Send them a sequence:</div>${seqPick.map((sq) => `<button class="btn" type="button" data-seqto="${esc(sq.id)}">${esc(sq.name)}${sq.status === "paused" ? " (paused)" : ""}</button>`).join("")}` : ""}</div>`}
             <div class="lead-list" id="leadList">${shown.length ? shown.slice(0, 300).map((l) => ownScope ? leadRowHtml(l, l.id === state.leadId) : pickRowHtml(l, l.id === state.leadId, (state.leadSel || []).indexOf(l.id) >= 0)).join("") : `<div class="mini" style="padding:12px 4px">${list.length ? "No match." : "Nothing in this stage."}</div>`}</div>
@@ -5675,6 +5679,8 @@ async function renderView() {
       const searchEl = view.querySelector("#leadSearch");
       const apBtn = view.querySelector("#addProspectBtn");
       if (apBtn) apBtn.addEventListener("click", openProspectModal);
+      const rfBtn = view.querySelector("#refreshProspects");
+      if (rfBtn) rfBtn.addEventListener("click", () => { dropLeadCache(); renderView(); });
       if (state.pipelineScroll) { listEl.scrollTop = state.pipelineScroll; state.pipelineScroll = 0; }
       const selectLead = (id) => {
         state.leadId = id;
