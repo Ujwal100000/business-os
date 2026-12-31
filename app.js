@@ -22,6 +22,7 @@ const MODULES = [
     { key: "icp", label: "ICP" },
     { key: "forms", label: "Forms" },
     { key: "partners", label: "Partners" },
+    { key: "sequences", label: "Email sequences" },
   ] },
   { key: "finance", label: "Finance" },
   { key: "marketing", label: "Marketing", sub: [
@@ -4573,6 +4574,389 @@ function renderPlaybook(view, moduleKey, c) {
   }
 }
 
+/* ---------------- email sequences ---------------- */
+
+/* What a brand new sequence starts with: three emails on the days 0, 4 and 9,
+   written in the house style. The sections marked ai are filled in for each
+   business from its lead record; the fixed text stays the same for everyone. */
+const SEQ_NEW_STEPS = [
+  { day_offset: 0, subject: "Bookkeeping Help for {{company}}", blocks: [
+    { kind: "ai", text: "One or two sentences that show we looked closely at their business. Name something specific and fair about them from the facts given (what they do, their sector, their title). Calm and factual, no flattery." },
+    { kind: "ai", text: "One sentence that connects what you just wrote to their books and tax filing, without overclaiming." },
+    { kind: "fixed", text: "I am Steven, Sales and Marketing Analyst at Agiele Finance. We handle bookkeeping, tax filing and part time CFO work for small businesses in the US and Canada.\n\nWe will look at one client's books for 30 minutes and send you a short list of what we would clean up. It is free and there is no obligation.\n\nIf a short call is useful, pick a time here: {{cta}}" },
+  ] },
+  { day_offset: 4, subject: "A Follow Up for {{company}}", blocks: [
+    { kind: "ai", text: "One short sentence that shows you remember their business, then one line on how the small details slip as a business grows." },
+    { kind: "fixed", text: "Following up on my note last week. If the books are in good shape, tell me and I will stop writing.\n\nIf a quick look at one client's books is useful, pick a time here: {{cta}}" },
+  ] },
+  { day_offset: 9, subject: "Closing the Loop With {{company}}", blocks: [
+    { kind: "ai", text: "One short sentence that shows you remember what their business does." },
+    { kind: "fixed", text: "Last note from me. If bookkeeping or tax filing is on your list this quarter, the offer stands: 30 minutes on one client's books, then a short written list of what we would fix.\n\nPick a time here: {{cta}}" },
+  ] },
+];
+
+async function seqApi(action, payload) {
+  try {
+    const { data } = await db.auth.getSession();
+    const token = data && data.session ? data.session.access_token : "";
+    if (!token) return { ok: false, error: "Sign in again and retry." };
+    const r = await fetch("/api/sequences", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(Object.assign({ action: action, token: token, workspaceId: state.workspace.id }, payload || {})),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.ok) return Object.assign({ ok: false, error: j.error || ("The server said " + r.status) }, j);
+    return j;
+  } catch (e) {
+    return { ok: false, error: String((e && e.message) || e) };
+  }
+}
+
+function seqDraftFrom(seq, steps) {
+  return {
+    name: seq.name || "",
+    status: seq.status === "paused" ? "paused" : "active",
+    daily_cap: Number(seq.daily_cap) || 25,
+    ai_context: seq.ai_context || "",
+    cta_url: seq.cta_url || "",
+    from_name: seq.from_name || "Steven",
+    from_email: seq.from_email || "clientsuccess@agiele.com",
+    reply_to: seq.reply_to || seq.from_email || "clientsuccess@agiele.com",
+    sender_title: seq.sender_title || "",
+    sender_company: seq.sender_company || "",
+    sender_site: seq.sender_site || "",
+    sender_phone: seq.sender_phone || "",
+    sender_address: seq.sender_address || "",
+    steps: (steps || []).map((s) => ({
+      day_offset: Number(s.day_offset) || 0,
+      subject: s.subject || "",
+      blocks: (Array.isArray(s.blocks) ? s.blocks : []).map((b) => ({ kind: b && b.kind === "fixed" ? "fixed" : "ai", text: String((b && b.text) || "") })),
+    })),
+  };
+}
+
+async function seqEnrollTicked(seqId, ids) {
+  if (!ids || !ids.length) { toast("Tick the leads you want to add first."); return; }
+  toast("Adding " + n0(ids.length) + " leads to the sequence...");
+  const r = await seqApi("enroll", { sequenceId: seqId, leadIds: ids });
+  if (!r.ok) { toast(r.error || "Could not add the leads."); return; }
+  const sk = (r.skipped || []).length;
+  toast(n0(r.added) + " leads added. First email goes out on " + leadDay(r.start) + (sk ? ". " + n0(sk) + " skipped." : "."));
+  state.leadSel = [];
+  renderView();
+}
+
+async function seqSave(view, c) {
+  const d = state.seqDraft;
+  if (!d || !state.seqId) return;
+  if (!String(d.name || "").trim()) { toast("Give the sequence a name first."); return; }
+  const patch = {
+    name: String(d.name).trim().slice(0, 120),
+    status: d.status === "paused" ? "paused" : "active",
+    daily_cap: Math.max(1, Math.min(200, Number(d.daily_cap) || 25)),
+    ai_context: String(d.ai_context || "").slice(0, 4000),
+    cta_url: String(d.cta_url || "").trim().slice(0, 300),
+    from_name: String(d.from_name || "").trim().slice(0, 80) || "Steven",
+    from_email: String(d.from_email || "").trim().slice(0, 120) || "clientsuccess@agiele.com",
+    reply_to: String(d.reply_to || "").trim().slice(0, 120) || "clientsuccess@agiele.com",
+    sender_title: String(d.sender_title || "").trim().slice(0, 80),
+    sender_company: String(d.sender_company || "").trim().slice(0, 80),
+    sender_site: String(d.sender_site || "").trim().slice(0, 120),
+    sender_phone: String(d.sender_phone || "").trim().slice(0, 40),
+    sender_address: String(d.sender_address || "").trim().slice(0, 160),
+    updated_at: new Date().toISOString(),
+  };
+  const { error } = await db.from("email_sequences").update(patch).eq("id", state.seqId);
+  if (error) { toast("Could not save: " + error.message); return; }
+  const rows = d.steps.map((s, i) => ({
+    workspace_id: state.workspace.id,
+    sequence_id: state.seqId,
+    position: i + 1,
+    day_offset: i === 0 ? 0 : Math.max(1, Math.min(90, Number(s.day_offset) || 1)),
+    subject: String(s.subject || "").trim().slice(0, 200),
+    blocks: (s.blocks || []).filter((b) => String(b.text || "").trim()).map((b) => ({ kind: b.kind === "fixed" ? "fixed" : "ai", text: String(b.text).trim() })),
+  }));
+  if (!rows.length) { toast("Add at least one email before saving."); return; }
+  if (!rows.some((r) => r.blocks.some((b) => b.kind === "fixed") || r.subject)) { toast("Every email needs a subject or some text."); return; }
+  const { error: ie } = await db.from("email_steps").upsert(rows, { onConflict: "sequence_id,position" });
+  if (ie) { toast("Could not save the emails: " + ie.message); return; }
+  const { error: de } = await db.from("email_steps").delete().eq("sequence_id", state.seqId).gt("position", rows.length);
+  if (de) { toast("Could not tidy the removed emails: " + de.message); return; }
+  state.seqDraft = null;
+  state.seqDraftFor = null;
+  toast("Sequence saved.");
+  await renderSequences(view, c);
+}
+
+async function seqCreate(view, c) {
+  const nameEl = document.getElementById("nsName");
+  const ctxEl = document.getElementById("nsContext");
+  const capEl = document.getElementById("nsCap");
+  const name = String((nameEl && nameEl.value) || "").trim();
+  if (!name) { toast("Give the sequence a name first."); return; }
+  const cap = Math.max(1, Math.min(200, Number((capEl && capEl.value) || 25) || 25));
+  const { data, error } = await db.from("email_sequences").insert({
+    workspace_id: state.workspace.id,
+    company_id: c.id,
+    name: name.slice(0, 120),
+    status: "active",
+    daily_cap: cap,
+    ai_context: String((ctxEl && ctxEl.value) || "").trim().slice(0, 4000) || null,
+    created_by: state.user.email || null,
+  }).select("id").single();
+  if (error) { toast("Could not create it: " + error.message); return; }
+  const seqId = data.id;
+  const rows = SEQ_NEW_STEPS.map((s, i) => ({ workspace_id: state.workspace.id, sequence_id: seqId, position: i + 1, day_offset: s.day_offset, subject: s.subject, blocks: s.blocks }));
+  const { error: e2 } = await db.from("email_steps").insert(rows);
+  if (e2) toast("Sequence made, but the starter emails did not save: " + e2.message);
+  state.seqId = seqId;
+  state.seqNew = false;
+  state.seqDraft = null;
+  state.seqDraftFor = null;
+  toast("Sequence created with 3 starter emails. Edit anything you like, then save.");
+  await renderSequences(view, c);
+}
+
+function seqPreviewCard(r) {
+  return `<div class="card" style="margin-top:10px"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px">
+      <strong>Preview for ${esc(r.to || "")}</strong><button class="link-btn" type="button" id="sqPrevClose">Close</button></div>
+    <div class="mini" style="margin-top:8px">Subject</div>
+    <div><strong>${esc(r.subject || "")}</strong></div>
+    <div class="mini" style="margin-top:8px">Text version</div>
+    <pre style="white-space:pre-wrap;font-family:inherit;font-size:13px;background:#f8fafc;border:1px solid #e3e7ef;border-radius:8px;padding:10px;margin:6px 0 0">${esc(r.text || "")}</pre>
+  </div>`;
+}
+
+async function renderSequences(view, c) {
+  if (!state.isBoss) {
+    view.innerHTML = `<div class="empty"><strong>Email sequences belong to owners and admins.</strong><p>Ask an owner or admin of this workspace to set them up.</p></div>`;
+    return;
+  }
+  const seqR = await db.from("email_sequences").select("*").eq("company_id", c.id).order("created_at", { ascending: true });
+  if (seqR.error) { view.innerHTML = `<div class="empty"><strong>Sequences could not load.</strong><p>${esc(seqR.error.message)}</p></div>`; return; }
+  const seqs = seqR.data || [];
+  if (state.seqId && !seqs.some((s) => s.id === state.seqId)) { state.seqId = null; state.seqDraft = null; state.seqDraftFor = null; }
+  if (!state.seqNew && !state.seqId && seqs.length) state.seqId = seqs[0].id;
+  const seq = seqs.find((s) => s.id === state.seqId) || null;
+
+  let steps = [];
+  let enr = [];
+  let sends = [];
+  let sentAll = 0;
+  if (seq) {
+    steps = ((await db.from("email_steps").select("*").eq("sequence_id", seq.id).order("position", { ascending: true })).data) || [];
+    enr = ((await db.from("sequence_enrollments").select("*").eq("sequence_id", seq.id).order("created_at", { ascending: false }).limit(300)).data) || [];
+    sends = ((await db.from("sequence_sends").select("id,step_position,status,sent_at,to_email,subject,error").eq("sequence_id", seq.id).order("created_at", { ascending: false }).limit(15)).data) || [];
+    const cnt = await db.from("sequence_sends").select("id", { count: "exact", head: true }).eq("sequence_id", seq.id).eq("status", "sent");
+    sentAll = cnt.count || 0;
+    if (!state.seqDraft || state.seqDraftFor !== seq.id) {
+      state.seqDraft = seqDraftFrom(seq, steps);
+      state.seqDraftFor = seq.id;
+    }
+  }
+  const activeN = enr.filter((e) => e.status === "active").length;
+  const unsubN = enr.filter((e) => e.status === "unsubscribed").length;
+  const d = state.seqDraft;
+
+  const tabs = seqs.length ? `<div class="tabs" style="margin-bottom:10px">${seqs.map((s) => `<button class="tab${s.id === state.seqId ? " on" : ""}" data-seqtab="${esc(s.id)}">${esc(s.name)}${s.status === "paused" ? " (paused)" : ""}</button>`).join("")}<button class="tab" data-seqnew="1">+ New sequence</button></div>` : "";
+
+  const newCard = state.seqNew || !seqs.length ? `<div class="card" style="margin-bottom:12px">
+      <div style="font-weight:600">New sequence</div>
+      <div class="mini" style="margin-top:4px">Three starter emails come with it: day 0, then 4 and 9 business days later. Weekends and public holidays are always skipped.</div>
+      <div style="margin-top:10px"><label class="mini">Name</label><input class="input" id="nsName" placeholder="Bookkeeping outreach" style="width:100%"></div>
+      <div style="margin-top:10px"><label class="mini">What the AI should know about the offer (it uses this when writing the AI sections)</label><textarea class="input" id="nsContext" rows="3" style="width:100%" placeholder="Agiele Finance does bookkeeping, tax filing and part time CFO work for small businesses in the US and Canada. We offer a free 30 minute review of one client's books."></textarea></div>
+      <div style="margin-top:10px"><label class="mini">Emails per day (keep it at 25 or under on the current mail plan)</label><input class="input" id="nsCap" type="number" min="1" max="200" value="25" style="width:110px"></div>
+      <div style="margin-top:12px;display:flex;gap:8px;align-items:center">
+        <button class="btn btn-primary" type="button" id="nsCreate">Create sequence</button>
+        ${seqs.length ? `<button class="link-btn" type="button" id="nsCancel">Cancel</button>` : ""}
+      </div>
+    </div>` : "";
+
+  const stepsHtml = d ? d.steps.map((st, si) => {
+    const blocksHtml = st.blocks.map((b, bi) => `<div style="margin-top:10px;padding:10px;border:1px solid #e3e7ef;border-radius:8px;background:#f8fafc">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+          <select class="input" data-sqblk="${si}:${bi}:kind" style="width:auto">
+            <option value="ai"${b.kind === "ai" ? " selected" : ""}>Written by AI for each business</option>
+            <option value="fixed"${b.kind === "fixed" ? " selected" : ""}>Same text for everyone</option>
+          </select>
+          <button class="link-btn" type="button" data-sqrmblk="${si}:${bi}">Remove</button>
+        </div>
+        <textarea class="input" rows="3" style="width:100%;margin-top:8px" data-sqblk="${si}:${bi}:text" placeholder="${b.kind === "fixed" ? "The text that stays the same. {{company}}, {{first_name}}, {{cta}} are allowed." : "What the AI should write here, in one line."}">${esc(b.text || "")}</textarea>
+      </div>`).join("");
+    return `<div class="card" style="margin-bottom:10px">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+        <strong>Email ${si + 1}</strong>
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+          ${si === 0 ? `<span class="mini">Goes out on the next business day after a lead is added</span>` : `<label class="mini">Business days after the email before it <input class="input" type="number" min="1" max="60" style="width:70px;display:inline-block;margin-left:6px" data-sqstep="${si}:day_offset" value="${esc(st.day_offset)}"></label>`}
+          ${d.steps.length > 1 ? `<button class="link-btn" type="button" data-sqrmstep="${si}">Remove this email</button>` : ""}
+        </div>
+      </div>
+      <div style="margin-top:8px"><label class="mini">Subject line (leave empty and the AI writes one per business)</label>
+        <input class="input" data-sqstep="${si}:subject" value="${esc(st.subject || "")}" placeholder="Leave empty and the AI writes it" style="width:100%"></div>
+      ${blocksHtml}
+      <div style="margin-top:10px"><button class="btn" type="button" data-sqaddblk="${si}">Add a section</button></div>
+    </div>`;
+  }).join("") : "";
+
+  const enrRows = enr.slice(0, 200).map((e) => `<tr>
+      <td><strong>${esc(e.company_name || e.email)}</strong><div class="mini">${esc(e.email)}</div></td>
+      <td>${esc(e.step_position)} of ${n0(steps.length || 0)}</td>
+      <td>${esc(e.next_send_on ? leadDay(e.next_send_on) : "")}</td>
+      <td><span class="pill${e.status === "active" ? " green" : (e.status === "unsubscribed" || e.status === "stopped") ? " amber" : ""}">${esc(e.status)}</span>${e.stopped_reason ? `<div class="mini">${esc(e.stopped_reason)}</div>` : ""}</td>
+      <td style="white-space:nowrap">${e.status === "active" ? `<button class="btn" type="button" data-sqprev="${esc(e.id)}">Preview</button> <button class="btn" type="button" data-sqstop="${esc(e.id)}">Stop</button>` : ""}</td>
+    </tr>`).join("");
+  const enrHtml = enr.length ? table(["Lead", "Step", "Next email", "Status", ""], [enrRows]) : `<div class="mini">Nobody in this sequence yet. Open Prospect Pipeline, tick the leads you want, then press this sequence's button in the ticked bar.</div>`;
+
+  const sendRows = sends.map((s) => `<tr>
+      <td>${esc(s.to_email || "")}</td>
+      <td>${esc(s.step_position)}</td>
+      <td><span class="pill${s.status === "sent" ? " green" : " red"}">${esc(s.status)}</span></td>
+      <td>${esc(s.sent_at ? leadWhen(s.sent_at) : "")}</td>
+      <td>${esc(s.subject || "")}${s.error ? `<div class="mini">${esc(s.error)}</div>` : ""}</td>
+    </tr>`).join("");
+
+  view.innerHTML = `<div class="grid g4">
+      ${kpi("Sequences", n0(seqs.length), "For " + esc(c.name))}
+      ${kpi("In sequence", n0(activeN), seq ? "Active leads in this sequence" : "Pick a sequence")}
+      ${kpi("Sent", n0(sentAll), "Emails sent by this sequence")}
+      ${kpi("Unsubscribed", n0(unsubN), "Removed from this sequence")}
+    </div>
+    ${tabs}
+    ${newCard}
+    ${seq && d ? `<div class="card" style="margin-bottom:12px">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+          <strong>Sequence settings</strong>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn" type="button" id="seqToggle">${d.status === "paused" ? "Resume this sequence" : "Pause this sequence"}</button>
+            <button class="btn btn-primary" type="button" id="seqSave">Save the sequence</button>
+          </div>
+        </div>
+        <div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:10px">
+          <div style="flex:1;min-width:220px"><label class="mini">Name</label><input class="input" data-sqf="name" value="${esc(d.name)}" style="width:100%"></div>
+          <div><label class="mini">Emails per day</label><input class="input" type="number" min="1" max="200" data-sqf="daily_cap" value="${esc(d.daily_cap)}" style="width:110px"></div>
+          <div><label class="mini">Status</label><div style="padding-top:8px"><span class="pill${d.status === "paused" ? " amber" : " green"}">${d.status === "paused" ? "Paused" : "Active"}</span></div></div>
+        </div>
+        <div style="margin-top:10px"><label class="mini">What the AI should know about the offer</label><textarea class="input" rows="2" data-sqf="ai_context" style="width:100%">${esc(d.ai_context || "")}</textarea></div>
+        <div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:10px">
+          <div style="flex:1;min-width:220px"><label class="mini">Call to action link</label><input class="input" data-sqf="cta_url" value="${esc(d.cta_url || "")}" style="width:100%"></div>
+          <div><label class="mini">From name</label><input class="input" data-sqf="from_name" value="${esc(d.from_name || "")}" style="width:140px"></div>
+          <div><label class="mini">From email</label><input class="input" data-sqf="from_email" value="${esc(d.from_email || "")}" style="width:230px"></div>
+        </div>
+        <div class="mini" style="margin-top:8px">Signature lines sit under every email, in this order: ${esc([d.from_name, d.sender_title, d.sender_company, d.sender_site, d.from_email, d.sender_phone, d.sender_address].filter(Boolean).join(" / "))}. An unsubscribe link and the list headers are added to every email automatically.</div>
+      </div>
+      ${stepsHtml}
+      <div class="card" style="margin-bottom:12px"><button class="btn" type="button" id="seqAddStep">+ Add another email to the sequence</button></div>
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+          <strong>Leads in this sequence (${n0(enr.length)})</strong>
+          <button class="btn" type="button" id="seqRun">Send due emails now</button>
+        </div>
+        <div class="mini" style="margin-top:4px">A daily job sends whatever is due, one step per lead, on business days only. The button sends today's due emails right away.</div>
+        <div id="seqPrevHost"></div>
+        <div style="margin-top:10px">${enrHtml}</div>
+      </div>
+      ${sends.length ? `<div class="card" style="margin-top:12px"><strong>Last sends</strong><div style="margin-top:8px">${table(["To", "Step", "Status", "When", "Subject"], [sendRows])}</div></div>` : ""}` : ""}`;
+
+  /* ---- wiring ---- */
+  view.querySelectorAll("[data-seqtab]").forEach((b) => b.addEventListener("click", () => {
+    state.seqId = b.dataset.seqtab; state.seqDraft = null; state.seqDraftFor = null; state.seqNew = false;
+    renderSequences(view, c);
+  }));
+  view.querySelectorAll("[data-seqnew]").forEach((b) => b.addEventListener("click", () => { state.seqNew = true; state.seqId = null; state.seqDraft = null; state.seqDraftFor = null; renderSequences(view, c); }));
+  const nsCreate = view.querySelector("#nsCreate");
+  if (nsCreate) nsCreate.addEventListener("click", () => seqCreate(view, c));
+  const nsCancel = view.querySelector("#nsCancel");
+  if (nsCancel) nsCancel.addEventListener("click", () => { state.seqNew = false; renderSequences(view, c); });
+
+  view.querySelectorAll("[data-sqf]").forEach((el) => el.addEventListener("input", () => {
+    if (!state.seqDraft) return;
+    state.seqDraft[el.dataset.sqf] = el.type === "number" ? Number(el.value) : el.value;
+  }));
+  view.querySelectorAll("[data-sqstep]").forEach((el) => el.addEventListener("input", () => {
+    if (!state.seqDraft) return;
+    const parts = el.dataset.sqstep.split(":");
+    const st = state.seqDraft.steps[Number(parts[0])];
+    if (!st) return;
+    st[parts[1]] = parts[1] === "day_offset" ? Number(el.value) : el.value;
+  }));
+  view.querySelectorAll("[data-sqblk]").forEach((el) => {
+    const h = () => {
+      if (!state.seqDraft) return;
+      const parts = el.dataset.sqblk.split(":");
+      const st = state.seqDraft.steps[Number(parts[0])];
+      if (!st) return;
+      const blk = st.blocks[Number(parts[1])];
+      if (blk) blk[parts[2]] = el.value;
+    };
+    el.addEventListener("input", h);
+    el.addEventListener("change", h);
+  });
+  view.querySelectorAll("[data-sqaddblk]").forEach((b) => b.addEventListener("click", () => {
+    if (!state.seqDraft) return;
+    const st = state.seqDraft.steps[Number(b.dataset.sqaddblk)];
+    if (!st) return;
+    st.blocks.push({ kind: "ai", text: "" });
+    renderSequences(view, c);
+  }));
+  view.querySelectorAll("[data-sqrmblk]").forEach((b) => b.addEventListener("click", () => {
+    if (!state.seqDraft) return;
+    const parts = b.dataset.sqrmblk.split(":");
+    const st = state.seqDraft.steps[Number(parts[0])];
+    if (!st) return;
+    st.blocks.splice(Number(parts[1]), 1);
+    renderSequences(view, c);
+  }));
+  view.querySelectorAll("[data-sqrmstep]").forEach((b) => b.addEventListener("click", () => {
+    if (!state.seqDraft) return;
+    if (state.seqDraft.steps.length <= 1) return;
+    state.seqDraft.steps.splice(Number(b.dataset.sqrmstep), 1);
+    renderSequences(view, c);
+  }));
+  const addStep = view.querySelector("#seqAddStep");
+  if (addStep) addStep.addEventListener("click", () => {
+    if (!state.seqDraft) return;
+    const last = state.seqDraft.steps[state.seqDraft.steps.length - 1];
+    state.seqDraft.steps.push({ day_offset: Math.min(60, (Number(last && last.day_offset) || 0) + 5), subject: "", blocks: [{ kind: "ai", text: "One short sentence that shows you remember their business." }, { kind: "fixed", text: "Short note here.\n\nPick a time here: {{cta}}" }] });
+    renderSequences(view, c);
+  });
+  const saveBtn = view.querySelector("#seqSave");
+  if (saveBtn) saveBtn.addEventListener("click", async () => { saveBtn.disabled = true; await seqSave(view, c); });
+  const toggleBtn = view.querySelector("#seqToggle");
+  if (toggleBtn) toggleBtn.addEventListener("click", async () => {
+    if (!state.seqDraft) return;
+    state.seqDraft.status = state.seqDraft.status === "paused" ? "active" : "paused";
+    await seqSave(view, c);
+  });
+  const runBtn = view.querySelector("#seqRun");
+  if (runBtn) runBtn.addEventListener("click", async () => {
+    runBtn.disabled = true;
+    runBtn.textContent = "Sending...";
+    const r = await seqApi("run", {});
+    if (!r.ok) { toast(r.error || "Could not send."); runBtn.disabled = false; runBtn.textContent = "Send due emails now"; return; }
+    if (r.note) toast(r.note);
+    else toast(n0(r.sent || 0) + " sent" + (r.failed ? ", " + n0(r.failed) + " failed" : "") + (r.skipped ? ", " + n0(r.skipped) + " skipped" : "") + "." + (r.errors && r.errors[0] ? " " + r.errors[0] : ""));
+    await renderSequences(view, c);
+  });
+  view.querySelectorAll("[data-sqprev]").forEach((b) => b.addEventListener("click", async () => {
+    const host = view.querySelector("#seqPrevHost");
+    if (!host) return;
+    host.innerHTML = `<div class="card" style="margin-top:10px"><div class="mini">Writing the preview...</div></div>`;
+    const r = await seqApi("preview", { sequenceId: state.seqId, enrollmentId: b.dataset.sqprev });
+    if (!r.ok) { host.innerHTML = `<div class="card" style="margin-top:10px"><div class="mini">${esc(r.error || "Could not make a preview.")}</div></div>`; return; }
+    host.innerHTML = seqPreviewCard(r);
+    const cl = host.querySelector("#sqPrevClose");
+    if (cl) cl.addEventListener("click", () => { host.innerHTML = ""; });
+  }));
+  view.querySelectorAll("[data-sqstop]").forEach((b) => b.addEventListener("click", async () => {
+    b.disabled = true;
+    const { error } = await db.from("sequence_enrollments").update({ status: "stopped", stopped_reason: "stopped by " + (state.user.email || "admin"), next_send_on: null, updated_at: new Date().toISOString() }).eq("id", b.dataset.sqstop);
+    if (error) { toast(error.message); b.disabled = false; return; }
+    toast("Stopped. They get no more emails from this sequence.");
+    await renderSequences(view, c);
+  }));
+}
+
 async function renderView() {
   const c = currentCompany();
   if (!moduleAllowed(state.module)) {
@@ -5131,6 +5515,9 @@ async function renderView() {
       const stages = LEAD_STAGES.concat(Object.keys(stageCounts).filter((s) => LEAD_STAGES.indexOf(s) < 0));
       const active = state.pipelineStage || "All";
       const list = active === "All" ? repPool : repPool.filter((l) => (l.stage || "Sourced") === active);
+      /* Sequences this company can send to: ticked leads go straight into one. */
+      const seqsR = await db.from("email_sequences").select("id,name,status").eq("company_id", c.id).order("created_at", { ascending: true });
+      const seqPick = seqsR.data || [];
       /* The sheet that feeds this pipeline, so the list and the board never
          drift apart. Hidden when no list is linked. */
       const src = c.prospect_url ? `<div class="card" style="margin-bottom:12px"><div class="mini">Source list</div><div style="margin-top:6px"><a href="${esc(c.prospect_url)}" target="_blank" rel="noopener">Open the prospect sheet</a></div>${c.prospect_note ? `<div class="mini" style="margin-top:6px">${esc(c.prospect_note)}</div>` : ""}</div>` : "";
@@ -5206,7 +5593,7 @@ async function renderView() {
         <div class="split">
           <div class="card split-list">
             <input class="input" id="leadSearch" placeholder="Search company or contact" value="${esc(state.leadQ || "")}" style="width:100%" />
-            ${ownScope ? "" : `<div class="sel-bar" id="selBar"${selCount ? "" : " hidden"}><div class="mini" style="width:100%"><strong id="selN">${n0(selCount)}</strong> ticked. Assign them to:</div>${asgAll.map((r) => `<button class="btn" type="button" data-selto="${esc(r.email)}">${esc(asgLabel(r))}</button>`).join("")}</div>`}
+            ${ownScope ? "" : `<div class="sel-bar" id="selBar"${selCount ? "" : " hidden"}><div class="mini" style="width:100%"><strong id="selN">${n0(selCount)}</strong> ticked. Assign them to:</div>${asgAll.map((r) => `<button class="btn" type="button" data-selto="${esc(r.email)}">${esc(asgLabel(r))}</button>`).join("")}${seqPick.length ? `<div class="mini" style="width:100%;margin-top:8px">Send them a sequence:</div>${seqPick.map((sq) => `<button class="btn" type="button" data-seqto="${esc(sq.id)}">${esc(sq.name)}${sq.status === "paused" ? " (paused)" : ""}</button>`).join("")}` : ""}</div>`}
             <div class="lead-list" id="leadList">${shown.length ? shown.slice(0, 300).map((l) => ownScope ? leadRowHtml(l, l.id === state.leadId) : pickRowHtml(l, l.id === state.leadId, (state.leadSel || []).indexOf(l.id) >= 0)).join("") : `<div class="mini" style="padding:12px 4px">${list.length ? "No match." : "Nothing in this stage."}</div>`}</div>
             ${shown.length > 300 ? `<div class="mini" style="margin-top:8px">Showing the first 300 of ${n0(shown.length)}. Search narrows it.</div>` : ""}
           </div>
@@ -5252,7 +5639,13 @@ async function renderView() {
       const selBar = view.querySelector("#selBar");
       if (selBar) selBar.addEventListener("click", (e) => {
         const b = e.target && e.target.closest ? e.target.closest("[data-selto]") : null;
-        if (b) assignTicked(b.dataset.selto);
+        if (b) { assignTicked(b.dataset.selto); return; }
+        const sq = e.target && e.target.closest ? e.target.closest("[data-seqto]") : null;
+        if (sq) {
+          const ids = selIds();
+          if (!ids.length) { toast("Tick the leads you want to add first."); return; }
+          seqEnrollTicked(sq.dataset.seqto, ids);
+        }
       });
       const selNoneBtn = view.querySelector("#selNone");
       if (selNoneBtn) selNoneBtn.addEventListener("click", () => {
@@ -5987,6 +6380,11 @@ async function renderView() {
       if (addBtn) addBtn.addEventListener("click", openRequestForm);
       const colAdd = view.querySelector('[data-add="requested"]');
       if (colAdd) colAdd.addEventListener("click", openRequestForm);
+      break;
+    }
+
+    case "sequences": {
+      await renderSequences(view, c);
       break;
     }
 
