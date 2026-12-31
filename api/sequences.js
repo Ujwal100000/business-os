@@ -354,10 +354,10 @@ async function aiWrite(seq, step, ctx, briefs, needSubject, fixedText, totalStep
    From address stays the one set on the sequence. */
 const sigSeen = {};
 async function withSigner(seq) {
-  const key = String(seq.workspace_id || "") + "|" + String(seq.from_email || "").toLowerCase();
+  const key = String(seq.workspace_id || "") + "|" + String(seq.signer_email || "") + "|" + String(seq.from_email || "").toLowerCase();
   if (sigSeen[key]) return sigSeen[key];
   let out = seq;
-  const em = clean(seq.from_email || "");
+  const em = clean(seq.signer_email || seq.from_email || "");
   if (em) {
     try {
       const r = await srv("/rest/v1/staff_profiles?select=full_name,title,work_email,phone,booking_url&workspace_id=eq." + encodeURIComponent(seq.workspace_id) + "&or=(work_email.eq." + encodeURIComponent(em) + ",email.eq." + encodeURIComponent(em) + ")&limit=1");
