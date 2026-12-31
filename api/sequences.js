@@ -348,6 +348,34 @@ async function aiWrite(seq, step, ctx, briefs, needSubject, fixedText, totalStep
   };
 }
 
+/* ---------------- the person who signs ---------------- */
+/* The signature under every email is the sender's own: the full name, title,
+   phone and booking link they saved under Onboarding, Email signature. The
+   From address stays the one set on the sequence. */
+const sigSeen = {};
+async function withSigner(seq) {
+  const key = String(seq.workspace_id || "") + "|" + String(seq.from_email || "").toLowerCase();
+  if (sigSeen[key]) return sigSeen[key];
+  let out = seq;
+  const em = clean(seq.from_email || "");
+  if (em) {
+    try {
+      const r = await srv("/rest/v1/staff_profiles?select=full_name,title,work_email,phone,booking_url&workspace_id=eq." + encodeURIComponent(seq.workspace_id) + "&or=(work_email.eq." + encodeURIComponent(em) + ",email.eq." + encodeURIComponent(em) + ")&limit=1");
+      const p = Array.isArray(r.data) ? r.data[0] : null;
+      if (p) {
+        out = Object.assign({}, seq, {
+          from_name: clean(p.full_name || "") || seq.from_name,
+          sender_title: clean(p.title || "") || seq.sender_title,
+          sender_phone: clean(p.phone || "") || seq.sender_phone,
+          cta_url: clean(p.booking_url || "") || seq.cta_url,
+        });
+      }
+    } catch (e) { /* no signature on file: keep what the sequence says */ }
+  }
+  sigSeen[key] = out;
+  return out;
+}
+
 /* ---------------- building one email ---------------- */
 
 function tidy(t) {
@@ -359,11 +387,34 @@ function tidy(t) {
     .trim();
 }
 
+/* The signature block in the HTML version: the same card the team uses in
+   Gmail, built from the signer's own details. */
+function sigBlockHtml(c) {
+  const F = "font-family:Arial,Helvetica,sans-serif;";
+  const tel = String(c.sender_phone || "").replace(/[^0-9+]/g, "");
+  const bits = [];
+  if (c.sender_phone) bits.push(`<a href="tel:${esc(tel)}" style="${F}font-size:12px;font-weight:bold;color:#16294A;text-decoration:none;">${esc(c.sender_phone)}</a>`);
+  if (c.sender_email) bits.push(`<a href="mailto:${esc(c.sender_email)}" style="${F}font-size:12px;font-weight:bold;color:#16294A;text-decoration:none;">${esc(c.sender_email)}</a>`);
+  if (c.sender_site) bits.push(`<a href="${esc(/^https?:/i.test(c.sender_site) ? c.sender_site : "https://" + c.sender_site)}" style="${F}font-size:12px;font-weight:bold;color:#16294A;text-decoration:none;">${esc(c.sender_site)}</a>`);
+  if (c.sender_address) bits.push(`<span style="${F}font-size:12px;font-weight:bold;color:#16294A;">${esc(c.sender_address)}</span>`);
+  const sep = `<span style="${F}font-size:12px;color:#C9D2E0;"> &nbsp;|&nbsp; </span>`;
+  return `<table cellpadding="0" cellspacing="0" border="0" role="presentation" width="560" style="border-collapse:collapse;width:100%;max-width:560px;margin-top:18px;${F}">`
+    + `<tr><td style="background:#16294A;padding:16px 20px;border-radius:10px 10px 0 0;">`
+    + `<div style="${F}font-size:19px;font-weight:bold;color:#FFFFFF;line-height:1.25;">${esc(c.my_name)}</div>`
+    + (c.sender_title || c.sender_company ? `<div style="${F}font-size:13px;color:#C7D4E8;padding-top:4px;">${esc([c.sender_title, c.sender_company].filter(Boolean).join(", "))}</div>` : "")
+    + `</td></tr>`
+    + `<tr><td style="background:#F1F5FB;padding:12px 20px;border-radius:0 0 10px 10px;">`
+    + (bits.length ? `<div>${bits.join(sep)}</div>` : "")
+    + (c.cta ? `<div style="padding-top:12px;"><a href="${esc(c.cta)}" style="display:inline-block;background:#E0A44A;color:#16294A;text-decoration:none;${F}font-size:12px;font-weight:bold;border-radius:16px;padding:9px 15px;">Schedule a Meeting &rarr;</a></div>` : "")
+    + `</td></tr></table>`;
+}
+
 function paragraphsOf(t) {
   return tidy(t).split(/\n\s*\n/).map((p) => p.replace(/\n/g, " ").replace(/\s{2,}/g, " ").trim()).filter(Boolean);
 }
 
 async function buildEmail(seq, step, lead, totalSteps) {
+  seq = await withSigner(seq);
   const ctx = leadCtx(lead, seq);
   const blocks = Array.isArray(step.blocks) ? step.blocks : [];
   const fixedParts = [];
@@ -415,7 +466,7 @@ async function buildEmail(seq, step, lead, totalSteps) {
     '<p style="' + P + 'color:#16294A;">' + esc(greeting) + "</p>",
   ].concat(paras.map((p) => '<p style="' + P + '">' + esc(p) + "</p>"))
     .concat([
-      '<p style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#334155;margin:18px 0 0;">' + sigLines.map(esc).join("<br>") + "</p>",
+      sigBlockHtml(ctx),
       '<div style="margin-top:16px;"><a href="' + esc(unsub) + '" style="display:inline-block;font-family:Arial,Helvetica,sans-serif;font-size:12px;color:#4A5A78;text-decoration:none;border:1px solid #C9D2E0;border-radius:6px;padding:6px 12px;background:#FFFFFF;">Unsubscribe</a></div>',
       "</div>",
     ]).join("\n");
@@ -475,7 +526,8 @@ async function runDue(workspaceId) {
   const sqR = await srv("/rest/v1/email_sequences?select=*&status=eq.active" + wf + "&order=created_at.asc");
   const seqs = Array.isArray(sqR.data) ? sqR.data : [];
   for (let si = 0; si < seqs.length; si++) {
-    const seq = seqs[si];
+    /* The signer's own signature, name and title go on every email. */
+    const seq = await withSigner(seqs[si]);
     const stR = await srv("/rest/v1/email_steps?select=*&sequence_id=eq." + seq.id + "&order=position.asc");
     const steps = Array.isArray(stR.data) ? stR.data : [];
     if (!steps.length) continue;
@@ -714,7 +766,7 @@ module.exports = async function handler(req, res) {
   if (!user) { res.status(401).json({ ok: false, error: "Sign in again and retry." }); return; }
 
   const role = await roleIn(token, user.id, workspaceId);
-  if (role !== "owner" && role !== "admin") { res.status(403).json({ ok: false, error: "Only an owner or admin can run email sequences." }); return; }
+  if (role !== "owner" && role !== "admin" && role !== "member") { res.status(403).json({ ok: false, error: "Only the owner, an admin or a team member can run email sequences." }); return; }
 
   try {
     if (action === "enroll") {
