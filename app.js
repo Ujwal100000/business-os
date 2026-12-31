@@ -3899,7 +3899,7 @@ const pickRowHtml = (l, on, ticked) => `<div class="pick-row">
     <div class="pick-body">${leadRowHtml(l, on)}</div>
   </div>`;
 
-function leadDetailHtml(lead, notes, docs) {
+function leadDetailHtml(lead, notes, docs, emails, enrolls, seqNames) {
   const site = lead.website || lead.company || "";
   const stages = LEAD_STAGES.concat(lead.stage && LEAD_STAGES.indexOf(lead.stage) < 0 ? [lead.stage] : []);
   const stageNow = lead.stage || "Sourced";
@@ -3924,6 +3924,21 @@ function leadDetailHtml(lead, notes, docs) {
       <button class="link-btn" type="button" data-lddocdel="${esc(d.id)}" data-lddocpath="${esc(path)}">Remove</button>
     </div>`;
   };
+  const mailList = emails || [];
+  const enrList = enrolls || [];
+  const seqName = (id) => (seqNames || {})[id] || "a sequence";
+  const mailRow = (m) => `<details class="ld-item">
+      <summary style="cursor:pointer"><strong>${esc(m.subject || "(no subject)")}</strong>
+        <span class="mini">${esc(m.sent_at ? leadWhen(m.sent_at) : (m.created_at ? leadWhen(m.created_at) : ""))} · email ${esc(m.step_position)} · <span class="pill${m.status === "sent" ? " green" : " red"}">${esc(m.status)}</span></span></summary>
+      <div class="ld-note" style="white-space:pre-wrap;margin-top:8px">${esc(m.body_text || m.error || "No copy was saved for this one.")}</div>
+    </details>`;
+  const enrLine = enrList.length ? `<div class="ld-item"><div class="mini">In a sequence</div>${enrList.map((e) => `<div><strong>${esc(seqName(e.sequence_id))}</strong> · email ${esc(e.step_position)} · <span class="pill${e.status === "active" ? " green" : " amber"}">${esc(e.status)}</span>${e.next_send_on && e.status === "active" ? `<span class="mini"> next ${esc(leadDay(e.next_send_on))}</span>` : ""}${e.stopped_reason ? `<div class="mini">${esc(e.stopped_reason)}</div>` : ""}</div>`).join("")}</div>` : "";
+  const emailsHtml = `<div class="ld-sec">
+      <div class="ld-lab">Emails <span class="ld-count">${n0(mailList.length)}</span></div>
+      ${enrLine}
+      <div style="margin-top:10px">${mailList.length ? mailList.map(mailRow).join("") : `<div class="ld-item mini">Nothing has gone out to this lead yet. Tick them in Prospect Pipeline and pick the sequence to start one.</div>`}</div>
+    </div>`;
+
   return `<div class="ld-head">
       <div>
         <h2 class="ld-title">${esc(lead.name || "Contact")}</h2>
@@ -3944,6 +3959,8 @@ function leadDetailHtml(lead, notes, docs) {
       ${cell("Website", `<div style="display:flex;gap:6px"><input class="input" id="ldWeb" placeholder="example.com" value="${esc(site)}" style="min-width:0" /><button class="btn" type="button" id="ldWebSave">Save</button></div>`)}
       ${cell("Next action", `<div style="display:flex;gap:6px"><input class="input" id="ldNext" placeholder="What happens next" value="${esc(lead.next_action || "")}" style="min-width:0" /><button class="btn" type="button" id="ldNextSave">Save</button></div>`, true)}
     </div>
+
+    ${emailsHtml}
 
     <div class="ld-sec">
       <div class="ld-lab">Notes and updates <span class="ld-count">${n0(notes.length)}</span></div>
@@ -3975,7 +3992,17 @@ async function loadLeadPanel(id) {
   ]);
   const notes = notesRes.data || [];
   const docs = docsRes.data || [];
-  panel.innerHTML = leadDetailHtml(lead, notes, docs);
+  /* Everything that went out to this lead, so the record tells the whole story. */
+  const emailsRes = lead.email
+    ? await db.from("sequence_sends").select("id,sequence_id,step_position,status,sent_at,created_at,subject,body_text,error").eq("workspace_id", state.workspace.id).eq("to_email", lead.email).order("created_at", { ascending: false }).limit(50)
+    : { data: [] };
+  const enrRes = lead.email
+    ? await db.from("sequence_enrollments").select("id,sequence_id,step_position,status,next_send_on,stopped_reason").eq("workspace_id", state.workspace.id).eq("email", lead.email)
+    : { data: [] };
+  const seqNameRes = await db.from("email_sequences").select("id,name").eq("company_id", lead.company_id);
+  const seqNames = {};
+  (seqNameRes.data || []).forEach((x) => { seqNames[x.id] = x.name; });
+  panel.innerHTML = leadDetailHtml(lead, notes, docs, emailsRes.data || [], enrRes.data || [], seqNames);
 
   const refreshRow = async () => {
     const { data: fresh } = await db.from("leads").select("*").eq("id", id).maybeSingle();
@@ -4848,13 +4875,16 @@ function seqPreviewCard(r) {
 }
 
 async function renderSequences(view, c) {
-  if (!state.isBoss) {
-    view.innerHTML = `<div class="empty"><strong>Email sequences belong to owners and admins.</strong><p>Ask an owner or admin of this workspace to set them up.</p></div>`;
+  if (!state.isBoss && state.myRole !== "member") {
+    view.innerHTML = `<div class="empty"><strong>Email sequences belong to the sales team.</strong><p>Ask an owner or admin of this workspace to set them up.</p></div>`;
     return;
   }
   const seqR = await db.from("email_sequences").select("*").eq("company_id", c.id).order("created_at", { ascending: true });
   if (seqR.error) { view.innerHTML = `<div class="empty"><strong>Sequences could not load.</strong><p>${esc(seqR.error.message)}</p></div>`; return; }
   const seqs = seqR.data || [];
+  /* Signature details each person filled in under Onboarding, Email signature. */
+  const profs = ((await db.from("staff_profiles").select("*").eq("workspace_id", state.workspace.id)).data) || [];
+  const teamRows = state.team || ((await db.from("team_members").select("*").eq("workspace_id", state.workspace.id)).data) || [];
   if (state.seqId && !seqs.some((s) => s.id === state.seqId)) { state.seqId = null; state.seqDraft = null; state.seqDraftFor = null; }
   if (!state.seqNew && !state.seqId && seqs.length) state.seqId = seqs[0].id;
   const seq = seqs.find((s) => s.id === state.seqId) || null;
@@ -4925,6 +4955,22 @@ async function renderSequences(view, c) {
       <td><span class="pill${e.status === "active" ? " green" : (e.status === "unsubscribed" || e.status === "stopped") ? " amber" : ""}">${esc(e.status)}</span>${e.stopped_reason ? `<div class="mini">${esc(e.stopped_reason)}</div>` : ""}</td>
       <td style="white-space:nowrap">${e.status === "active" ? `<button class="btn" type="button" data-sqprev="${esc(e.id)}">Preview</button> <button class="btn" type="button" data-sqstop="${esc(e.id)}">Stop</button>` : ""}</td>
     </tr>`).join("");
+  const profFor = (em) => {
+    const k = String(em || "").toLowerCase();
+    if (!k) return null;
+    return profs.find((p) => String(p.work_email || "").toLowerCase() === k) || profs.find((p) => String(p.email || "").toLowerCase() === k) || null;
+  };
+  const signerRows = teamRows.map((t) => {
+    const pr = profFor(t.email);
+    return { email: String(t.email || "").toLowerCase(), name: t.name || t.email, work: (pr && pr.work_email) || t.email, prof: pr };
+  }).filter((r) => r.email);
+  const signProf = d ? profFor(d.from_email) : null;
+  const signerHtml = d ? `<div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:10px;align-items:flex-end">
+          <div><label class="mini">Signed by (their signature from Onboarding)</label>
+            <select class="input" id="sqSigner" style="width:250px"><option value="">Pick the person who signs</option>${signerRows.map((r) => `<option value="${esc(r.work)}"${String(d.from_email || "").toLowerCase() === String(r.work || "").toLowerCase() ? " selected" : ""}>${esc(r.name)}${r.prof && r.prof.full_name ? " (signature saved)" : ""}</option>`).join("")}</select></div>
+          ${signProf ? `<div class="mini" style="max-width:420px">Every email ends with <strong>${esc(signProf.full_name || d.from_name)}</strong>${signProf.title ? ", " + esc(signProf.title) : ""}${signProf.phone ? ", " + esc(signProf.phone) : ""}${signProf.booking_url ? ", booking link " + esc(signProf.booking_url) : ""}, taken from their Onboarding signature. Change it there and emails follow.</div>` : `<div class="mini" style="max-width:420px">No signature saved for ${esc(d.from_email || "this address")} yet. That person can fill it in under Onboarding, Email signature, and these emails will pick it up.</div>`}
+        </div>` : "";
+
   const enrHtml = enr.length ? table(["Lead", "Step", "Next email", "Status", ""], [enrRows]) : `<div class="mini">Nobody in this sequence yet. Open Prospect Pipeline, tick the leads you want, then press this sequence's button in the ticked bar.</div>`;
 
   const sendRows = sends.map((s) => `<tr>
@@ -4957,6 +5003,7 @@ async function renderSequences(view, c) {
           <div><label class="mini">Status</label><div style="padding-top:8px"><span class="pill${d.status === "paused" ? " amber" : " green"}">${d.status === "paused" ? "Paused" : "Active"}</span></div></div>
         </div>
         <div style="margin-top:10px"><label class="mini">What the AI should know about the offer</label><textarea class="input" rows="2" data-sqf="ai_context" style="width:100%">${esc(d.ai_context || "")}</textarea></div>
+        ${signerHtml}
         <div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:10px">
           <div style="flex:1;min-width:220px"><label class="mini">Call to action link</label><input class="input" data-sqf="cta_url" value="${esc(d.cta_url || "")}" style="width:100%"></div>
           <div><label class="mini">From name</label><input class="input" data-sqf="from_name" value="${esc(d.from_name || "")}" style="width:140px"></div>
@@ -4988,6 +5035,20 @@ async function renderSequences(view, c) {
   const nsCancel = view.querySelector("#nsCancel");
   if (nsCancel) nsCancel.addEventListener("click", () => { state.seqNew = false; renderSequences(view, c); });
 
+  const signSel = view.querySelector("#sqSigner");
+  if (signSel) signSel.addEventListener("change", () => {
+    if (!state.seqDraft) return;
+    const row = signerRows.find((r) => String(r.work || "").toLowerCase() === String(signSel.value || "").toLowerCase());
+    if (!row) return;
+    state.seqDraft.from_email = row.work;
+    state.seqDraft.from_name = (row.prof && row.prof.full_name) || row.name;
+    if (row.prof) {
+      if (row.prof.title) state.seqDraft.sender_title = row.prof.title;
+      if (row.prof.phone) state.seqDraft.sender_phone = row.prof.phone;
+      if (row.prof.booking_url) state.seqDraft.cta_url = row.prof.booking_url;
+    }
+    renderSequences(view, c);
+  });
   view.querySelectorAll("[data-sqf]").forEach((el) => el.addEventListener("input", () => {
     if (!state.seqDraft) return;
     state.seqDraft[el.dataset.sqf] = el.type === "number" ? Number(el.value) : el.value;
