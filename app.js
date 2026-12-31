@@ -78,7 +78,7 @@ const LEAD_STAGES = ["Sourced", "Qualified", "Contacted", "Offer Made", "In Nego
 /* Leads arrive two ways: the outbound prospect list and the website's own
    organic form. Both belong in the pipeline; the source pill keeps them apart. */
 const isLead = (l) => l.source === "pipeline" || l.source === "seo";
-const leadSourceLabel = (l) => (l.source === "seo" ? "SEO" : "Outbound");
+const leadSourceLabel = (l) => (l.source === "seo" ? "SEO" : l.source === "manual" ? "Added" : "Outbound");
 const CONTENT_STAGES = ["Ideated", "Drafting", "In review", "Published", "Indexed", "Ranking"];
 /* Social posts share the content board with blog pieces and are told apart by
    their cluster. Blog views leave them out; Social posts shows them. */
@@ -201,6 +201,75 @@ function renderCompanies() {
   const addCo = $("addCompanyBtn");
   if (addCo) addCo.classList.toggle("hide", !state.isBoss);
 }
+
+/* ---------------- add prospect ---------------- */
+
+function openProspectModal() {
+  const f = $("prospectForm");
+  if (!f) return;
+  if (!state.workspace) { toast("Create your workspace first."); return; }
+  if (!currentCompany()) { toast("Add a company first."); return; }
+  f.reset();
+  $("pAlert").classList.remove("show");
+  const me = String((state.user && state.user.email) || "").toLowerCase();
+  const own = state.leadScope === "own";
+  const rows = own ? [{ email: me, name: "You" }] : [{ email: "", name: "Unassigned" }].concat(assignPeople([]));
+  $("pStage").innerHTML = LEAD_STAGES.map((t) => `<option${t === "Sourced" ? " selected" : ""}>${esc(t)}</option>`).join("");
+  $("pAssign").innerHTML = rows.map((r) => `<option value="${esc(r.email)}"${r.email && r.email === me ? " selected" : ""}>${esc(r.name)}</option>`).join("");
+  $("pAssign").disabled = false;
+  $("prospectModal").classList.remove("hide");
+  $("pName").focus();
+}
+
+function closeProspectModal() {
+  const m = $("prospectModal");
+  if (m) m.classList.add("hide");
+}
+
+$("prospectForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const fail = (m) => { $("pAlert").textContent = m; $("pAlert").classList.add("show"); };
+  const name = $("pName").value.trim();
+  const email = $("pEmail").value.trim().toLowerCase();
+  const web = $("pWeb").value.trim().replace(/^https?:\/\//i, "").replace(/\/+$/, "");
+  if (!name) return fail("Add the business name.");
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return fail("Add a valid email address for the prospect.");
+  const c = currentCompany();
+  if (!c) return fail("Add a company first.");
+  const me = String((state.user && state.user.email) || "").toLowerCase();
+  const assigned = state.leadScope === "own" ? me : ($("pAssign").value || null);
+  $("pSave").disabled = true;
+  const { data, error } = await db.from("leads").insert({
+    workspace_id: state.workspace.id,
+    company_id: c.id,
+    name,
+    company: web || (email.split("@")[1] || null),
+    contact_name: $("pContact").value.trim() || null,
+    title: $("pTitle").value.trim() || null,
+    email,
+    phone: $("pPhone").value.trim() || null,
+    website: web || null,
+    vertical: $("pVertical").value.trim() || null,
+    stage: $("pStage").value || "Sourced",
+    source: "manual",
+    owner: repName(state.user && state.user.email) || null,
+    assigned_to: assigned,
+    created_on: leadToday(),
+  }).select("id").single();
+  $("pSave").disabled = false;
+  if (error) return fail(error.message || "That did not save. Try again.");
+  closeProspectModal();
+  dropLeadCache();
+  state.pipelineStage = "All";
+  state.leadQ = "";
+  state.leadSel = [];
+  state.leadId = data && data.id ? data.id : null;
+  toast("Prospect added: " + name + ".");
+  renderView();
+});
+
+$("pCancel").addEventListener("click", closeProspectModal);
+$("prospectModal").addEventListener("click", (e) => { if (e.target.id === "prospectModal") closeProspectModal(); });
 
 /* ---------------- add company ---------------- */
 const slugify = (s) => String(s || "").toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60);
@@ -5592,7 +5661,10 @@ async function renderView() {
       ${src}${assignCard}<div class="sec">${repTabsHtml}<div class="tabs">${["All"].concat(stages).map((s) => `<button class="tab${s === active ? " on" : ""}" data-stage="${esc(s)}">${esc(s)}${s === "All" ? " " + n0(repPool.length) : " " + n0(stageCounts[s] || 0)}</button>`).join("")}</div>
         <div class="split">
           <div class="card split-list">
-            <input class="input" id="leadSearch" placeholder="Search company or contact" value="${esc(state.leadQ || "")}" style="width:100%" />
+            <div style="display:flex;gap:8px;margin-bottom:8px;align-items:center">
+              <input class="input" id="leadSearch" placeholder="Search company or contact" value="${esc(state.leadQ || "")}" style="flex:1;min-width:0" />
+              <button class="btn btn-primary" type="button" id="addProspectBtn" title="Add a prospect by hand">Add prospect</button>
+            </div>
             ${ownScope ? "" : `<div class="sel-bar" id="selBar"${selCount ? "" : " hidden"}><div class="mini" style="width:100%"><strong id="selN">${n0(selCount)}</strong> ticked. Assign them to:</div>${asgAll.map((r) => `<button class="btn" type="button" data-selto="${esc(r.email)}">${esc(asgLabel(r))}</button>`).join("")}${seqPick.length ? `<div class="mini" style="width:100%;margin-top:8px">Send them a sequence:</div>${seqPick.map((sq) => `<button class="btn" type="button" data-seqto="${esc(sq.id)}">${esc(sq.name)}${sq.status === "paused" ? " (paused)" : ""}</button>`).join("")}` : ""}</div>`}
             <div class="lead-list" id="leadList">${shown.length ? shown.slice(0, 300).map((l) => ownScope ? leadRowHtml(l, l.id === state.leadId) : pickRowHtml(l, l.id === state.leadId, (state.leadSel || []).indexOf(l.id) >= 0)).join("") : `<div class="mini" style="padding:12px 4px">${list.length ? "No match." : "Nothing in this stage."}</div>`}</div>
             ${shown.length > 300 ? `<div class="mini" style="margin-top:8px">Showing the first 300 of ${n0(shown.length)}. Search narrows it.</div>` : ""}
@@ -5601,6 +5673,8 @@ async function renderView() {
         </div></div>`;
       const listEl = view.querySelector("#leadList");
       const searchEl = view.querySelector("#leadSearch");
+      const apBtn = view.querySelector("#addProspectBtn");
+      if (apBtn) apBtn.addEventListener("click", openProspectModal);
       if (state.pipelineScroll) { listEl.scrollTop = state.pipelineScroll; state.pipelineScroll = 0; }
       const selectLead = (id) => {
         state.leadId = id;
