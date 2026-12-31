@@ -398,7 +398,7 @@ function sigBlockHtml(c) {
   if (c.sender_site) bits.push(`<a href="${esc(/^https?:/i.test(c.sender_site) ? c.sender_site : "https://" + c.sender_site)}" style="${F}font-size:12px;font-weight:bold;color:#16294A;text-decoration:none;">${esc(c.sender_site)}</a>`);
   if (c.sender_address) bits.push(`<span style="${F}font-size:12px;font-weight:bold;color:#16294A;">${esc(c.sender_address)}</span>`);
   const sep = `<span style="${F}font-size:12px;color:#C9D2E0;"> &nbsp;|&nbsp; </span>`;
-  return `<table cellpadding="0" cellspacing="0" border="0" role="presentation" width="560" style="border-collapse:collapse;width:100%;max-width:560px;margin-top:18px;${F}">`
+  return `<table cellpadding="0" cellspacing="0" border="0" role="presentation" width="720" style="border-collapse:collapse;width:100%;max-width:720px;margin-top:18px;${F}">`
     + `<tr><td style="background:#16294A;padding:16px 20px;border-radius:10px 10px 0 0;">`
     + `<div style="${F}font-size:19px;font-weight:bold;color:#FFFFFF;line-height:1.25;">${esc(c.my_name)}</div>`
     + (c.sender_title || c.sender_company ? `<div style="${F}font-size:13px;color:#C7D4E8;padding-top:4px;">${esc([c.sender_title, c.sender_company].filter(Boolean).join(", "))}</div>` : "")
@@ -462,7 +462,7 @@ async function buildEmail(seq, step, lead, totalSteps) {
   const P = "font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.55;color:#334155;margin:0 0 14px;";
   const paras = bodyParts.reduce((acc, part) => acc.concat(paragraphsOf(part)), []);
   const html = [
-    '<div style="font-family:Arial,Helvetica,sans-serif;max-width:560px;color:#334155;">',
+    '<div style="font-family:Arial,Helvetica,sans-serif;width:100%;color:#334155;">',
     '<p style="' + P + 'color:#16294A;">' + esc(greeting) + "</p>",
   ].concat(paras.map((p) => '<p style="' + P + '">' + esc(p) + "</p>"))
     .concat([
