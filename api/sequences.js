@@ -222,6 +222,17 @@ function geminiBusy(e) {
   return (e && e.status >= 500) || /high demand|overload|temporarily|try again/i.test(msg);
 }
 
+function geminiQuota(e) {
+  const msg = String((e && e.message) || "");
+  return (e && e.status === 429) || /quota|rate.?limit|too many requests|resource.?exhausted|exceeded your current/i.test(msg);
+}
+
+function quotaMessage(e) {
+  const msg = String((e && e.message) || "");
+  const m = msg.match(/retry in ([0-9]+h[0-9]+m)/i) || msg.match(/retry in ([0-9]+m)/i);
+  return "The free AI allowance for today is used up. Google reopens it" + (m ? " in " + m[1] : " after the daily reset") + ". Nothing is lost: emails that did not go out are sent on the first run after that.";
+}
+
 function sleepMs(ms) {
   return new Promise((r) => setTimeout(r, ms));
 }
@@ -236,22 +247,28 @@ async function geminiText(key, rules, userText) {
   ["gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash"].forEach(push);
   let goneErr = null;
   let busyErr = null;
-  let calls = 0;
+  let quotaErr = null;
+  /* Each model has its own free daily allowance, so a model that has run out
+     today is skipped and the next one gets the turn. */
   for (const m of order.slice(0, 4)) {
     for (let k = 0; k < 2; k++) {
-      calls++;
       try { return await geminiGenerate(key, m, rules, userText); }
       catch (e) {
         if (geminiGone(e)) { goneErr = e; break; }
+        if (geminiQuota(e)) { if (!quotaErr) quotaErr = e; break; }
         if (geminiBusy(e)) {
           if (!busyErr) busyErr = e;
           if (k === 0) { await sleepMs(1200); continue; } /* busy spikes are short, give it one more go */
           break;
         }
-        throw e; /* quota, bad key and the like: say it as it is */
+        throw e; /* bad key and the like: say it as it is */
       }
     }
-    if (calls >= 5) break;
+  }
+  if (quotaErr) {
+    const qe = new Error(quotaMessage(quotaErr));
+    qe.quota = true;
+    throw qe;
   }
   throw busyErr || goneErr || new Error("The AI service did not answer.");
 }
@@ -278,8 +295,16 @@ async function openAiCompat(url, key, model, rules, userText) {
 
 async function aiText(rules, userText) {
   const prov = aiProvider();
-  if (prov === "gemini") return await geminiText(process.env.GEMINI_API_KEY, rules, userText);
-  if (prov === "groq") return await openAiCompat("https://api.groq.com/openai/v1/chat/completions", process.env.GROQ_API_KEY, process.env.GROQ_MODEL || "llama-3.3-70b-versatile", rules, userText);
+  const groqCall = () => openAiCompat("https://api.groq.com/openai/v1/chat/completions", process.env.GROQ_API_KEY, process.env.GROQ_MODEL || "llama-3.3-70b-versatile", rules, userText);
+  if (prov === "gemini") {
+    try { return await geminiText(process.env.GEMINI_API_KEY, rules, userText); }
+    catch (e) {
+      /* Google's free daily allowance ran out: use Groq if a key is sitting there. */
+      if (e && e.quota && process.env.GROQ_API_KEY) return await groqCall();
+      throw e;
+    }
+  }
+  if (prov === "groq") return await groqCall();
   throw new Error("No AI key on the server yet. Add GEMINI_API_KEY (free from Google AI Studio) in Vercel for the business-os project, then redeploy.");
 }
 
@@ -500,6 +525,9 @@ async function runDue(workspaceId) {
         await saveSend({ workspace_id: en.workspace_id, sequence_id: seq.id, enrollment_id: en.id, step_position: en.step_position, to_email: en.email, status: "failed", error: msg, scheduled_for: now });
         log.failed++;
         if (log.errors.length < 5) log.errors.push(msg);
+        /* Out of free AI for today: leave the rest for the next run instead of
+           failing each one in turn. */
+        if (e && e.quota) { log.note = msg; return Object.assign({ ok: true }, log); }
         continue;
       }
 
