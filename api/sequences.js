@@ -187,22 +187,38 @@ async function geminiModels(key) {
     .filter(Boolean);
 }
 
+function pickGeminiModel(names) {
+  const skip = /tts|vision|embed|image|audio|live|native|thinking/i;
+  const flash = names.filter((n) => /flash/i.test(n) && !skip.test(n));
+  const pool = flash.length ? flash : names.filter((n) => !skip.test(n));
+  const score = (n) => {
+    const m = String(n).match(/(\d+(?:\.\d+)?)/);
+    const v = m ? parseFloat(m[1]) : 0;
+    return v - (/preview|exp/i.test(n) ? 0.5 : 0);
+  };
+  return pool.slice().sort((a, b) => score(b) - score(a))[0] || "";
+}
+
 async function geminiText(key, rules, userText) {
   const wanted = [process.env.GEMINI_MODEL, "gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash"].filter(Boolean);
+  const tried = [];
   let lastErr = null;
   for (const m of wanted) {
+    if (tried.indexOf(m) >= 0) continue;
+    tried.push(m);
     try { return await geminiGenerate(key, m, rules, userText); }
     catch (e) {
       lastErr = e;
-      if (!(e.status === 404 || /not found|not supported|not available|unknown model/i.test(String(e.message || "")))) break;
+      const msg = String(e.message || "");
+      const gone = e.status === 404 || /no longer available|not found|not supported|unsupported|deprecated|unknown model|invalid model|no such model/i.test(msg);
+      if (!gone) throw e; /* quota, bad key and the like: say it as it is */
     }
   }
-  /* The model names change now and then: ask Google which ones this key has. */
-  try {
-    const list = await geminiModels(key);
-    const pick = list.find((n) => /flash/i.test(n) && !/thinking|vision|embed|tts|image/i.test(n)) || list.find((n) => /flash/i.test(n)) || list[0];
-    if (pick) return await geminiGenerate(key, pick, rules, userText);
-  } catch (e) { /* keep the first error, it is the useful one */ }
+  /* Model names move. Ask the key which models it actually has. */
+  let names = [];
+  try { names = await geminiModels(key); } catch (e) { names = []; }
+  const best = pickGeminiModel(names.filter((n) => tried.indexOf(n) < 0));
+  if (best) return await geminiGenerate(key, best, rules, userText);
   throw lastErr || new Error("The AI service did not answer.");
 }
 
