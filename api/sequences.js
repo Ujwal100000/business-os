@@ -144,10 +144,96 @@ function parseJsonLoose(raw) {
   try { return JSON.parse(t); } catch (e) { return null; }
 }
 
+/* ---------------- AI writing ----------------
+
+   One writer, two free back ends. Gemini (Google AI Studio free tier) is used
+   when GEMINI_API_KEY is set, Groq when GROQ_API_KEY is set. No paid provider.
+   The prompt and the JSON reply contract are the same for both. */
+
+function aiProvider() {
+  if (process.env.GEMINI_API_KEY) return "gemini";
+  if (process.env.GROQ_API_KEY) return "groq";
+  return "";
+}
+
+async function geminiGenerate(key, model, rules, userText) {
+  const url = "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent";
+  const gen = { temperature: 0.7, maxOutputTokens: 1200, responseMimeType: "application/json" };
+  if (/2\.5/.test(model)) gen.thinkingConfig = { thinkingBudget: 0 };
+  const body = {
+    systemInstruction: { parts: [{ text: rules }] },
+    contents: [{ role: "user", parts: [{ text: userText }] }],
+    generationConfig: gen,
+  };
+  const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json", "x-goog-api-key": key }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    const msg = clean((j.error && j.error.message) || j.message || "") || ("The AI service said " + r.status);
+    const err = new Error(msg);
+    err.status = r.status;
+    throw err;
+  }
+  const parts = (j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts) || [];
+  return parts.map((p) => (p && p.text) || "").join("");
+}
+
+async function geminiModels(key) {
+  const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200", { headers: { "x-goog-api-key": key } });
+  const j = await r.json().catch(() => ({}));
+  const ms = Array.isArray(j.models) ? j.models : [];
+  return ms
+    .filter((m) => !m.supportedGenerationMethods || m.supportedGenerationMethods.indexOf("generateContent") >= 0)
+    .map((m) => String(m.name || "").replace(/^models\//, ""))
+    .filter(Boolean);
+}
+
+async function geminiText(key, rules, userText) {
+  const wanted = [process.env.GEMINI_MODEL, "gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash"].filter(Boolean);
+  let lastErr = null;
+  for (const m of wanted) {
+    try { return await geminiGenerate(key, m, rules, userText); }
+    catch (e) {
+      lastErr = e;
+      if (!(e.status === 404 || /not found|not supported|not available|unknown model/i.test(String(e.message || "")))) break;
+    }
+  }
+  /* The model names change now and then: ask Google which ones this key has. */
+  try {
+    const list = await geminiModels(key);
+    const pick = list.find((n) => /flash/i.test(n) && !/thinking|vision|embed|tts|image/i.test(n)) || list.find((n) => /flash/i.test(n)) || list[0];
+    if (pick) return await geminiGenerate(key, pick, rules, userText);
+  } catch (e) { /* keep the first error, it is the useful one */ }
+  throw lastErr || new Error("The AI service did not answer.");
+}
+
+async function openAiCompat(url, key, model, rules, userText) {
+  const r = await fetch(url, {
+    method: "POST",
+    headers: { Authorization: "Bearer " + key, "content-type": "application/json" },
+    body: JSON.stringify({
+      model: model,
+      temperature: 0.7,
+      max_tokens: 700,
+      response_format: { type: "json_object" },
+      messages: [
+        { role: "system", content: rules },
+        { role: "user", content: userText },
+      ],
+    }),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(clean((j.error && j.error.message) || j.message) || ("The AI service said " + r.status));
+  return j.choices && j.choices[0] && j.choices[0].message ? String(j.choices[0].message.content || "") : "";
+}
+
+async function aiText(rules, userText) {
+  const prov = aiProvider();
+  if (prov === "gemini") return await geminiText(process.env.GEMINI_API_KEY, rules, userText);
+  if (prov === "groq") return await openAiCompat("https://api.groq.com/openai/v1/chat/completions", process.env.GROQ_API_KEY, process.env.GROQ_MODEL || "llama-3.3-70b-versatile", rules, userText);
+  throw new Error("No AI key on the server yet. Add GEMINI_API_KEY (free from Google AI Studio) in Vercel for the business-os project, then redeploy.");
+}
+
 async function aiWrite(seq, step, ctx, briefs, needSubject, fixedText, totalSteps) {
-  const key = process.env.OPENAI_API_KEY;
-  if (!key) throw new Error("The AI key is not on the server yet. Add OPENAI_API_KEY in Vercel for the business-os project.");
-  const model = process.env.OPENAI_MODEL || "gpt-4o-mini";
   const rules = [
     "You write one to one cold emails for " + (seq.sender_company || "Agiele Finance") + ", signed by " + (seq.from_name || "Steven") + ", " + (seq.sender_title || "") + ".",
     "House rules, always:",
@@ -159,7 +245,7 @@ async function aiWrite(seq, step, ctx, briefs, needSubject, fixedText, totalStep
     "6. Show evidence of a little research: mention something specific and fair about the business from the facts given, never flattery and never a made up detail.",
     "7. Each block is one to three sentences. Keep the whole body between 60 and 115 words.",
     "8. A subject line, when asked for: proper case, under 60 characters, no 'Re:', no emoji. Name the company when you know it.",
-    "Reply with JSON only, no commentary: {\"subject\":\"...\",\"blocks\":[\"...\"]}. blocks holds exactly one string per brief, same order."
+    "Reply with JSON only, no commentary: {\"subject\":\"...\",\"blocks\":[\"...\"]}. blocks holds exactly one string per brief, same order.",
   ].join("\n");
   const user = {
     about_us: clean(seq.ai_context || ""),
@@ -177,23 +263,7 @@ async function aiWrite(seq, step, ctx, briefs, needSubject, fixedText, totalStep
     write_subject_line: !!needSubject,
     briefs: briefs.map((b, i) => ({ index: i + 1, brief: b })),
   };
-  const r = await fetch("https://api.openai.com/v1/chat/completions", {
-    method: "POST",
-    headers: { Authorization: "Bearer " + key, "content-type": "application/json" },
-    body: JSON.stringify({
-      model: model,
-      temperature: 0.7,
-      max_tokens: 700,
-      response_format: { type: "json_object" },
-      messages: [
-        { role: "system", content: rules },
-        { role: "user", content: JSON.stringify(user) },
-      ],
-    }),
-  });
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(clean((j.error && j.error.message) || j.message) || ("The AI service said " + r.status));
-  const raw = j.choices && j.choices[0] && j.choices[0].message ? j.choices[0].message.content : "";
+  const raw = await aiText(rules, JSON.stringify(user));
   const out = parseJsonLoose(raw);
   if (!out) throw new Error("The AI reply was not readable. Try again in a moment.");
   return {
