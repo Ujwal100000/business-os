@@ -1,0 +1,598 @@
+/* Email sequences for Business OS.
+
+   A sequence is a few emails written once: the standing copy stays fixed and
+   the sections marked "AI written" are filled in for each business from the
+   lead record. Ticked leads are enrolled by the browser, then this handler
+   sends whatever is due, one step per lead at a time, on business days only
+   (weekends and public holidays are skipped).
+
+   The browser posts the signed in person's Supabase access token. This handler
+   checks the token, checks the caller is an owner or admin of the workspace,
+   then works with the service key. No mail key and no model key ever reach
+   the browser.
+
+   Vercel cron calls GET once a day, with the CRON_SECRET or the Vercel cron
+   header, and that call sends every due step across all workspaces. */
+
+const crypto = require("crypto");
+
+const SB = "https://dprjqnonrnecrocbklcw.supabase.co";
+const ANON = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRwcmpxbm9ucm5lY3JvY2JrbGN3Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYxNDQxNzUsImV4cCI6MjExMTcyMDE3NX0.pTDp2DQlx5sQ9z__TC9l2RtAIAXyx4dQ_WrpMulQPcM";
+const TZ = "America/Edmonton";
+const ORIGIN = process.env.BOS_ORIGIN || "https://runbusinessos.vercel.app";
+
+const clean = (v) => String(v == null ? "" : v).replace(/[\r\n]+/g, " ").trim();
+const esc = (v) => String(v == null ? "" : v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+/* ---------------- dates ---------------- */
+
+function localDate(d) {
+  const f = new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" });
+  return f.format(d || new Date());
+}
+const dayNum = (s) => Date.parse(s + "T12:00:00Z");
+const dayStr = (ms) => new Date(ms).toISOString().slice(0, 10);
+function isBiz(s, hol) {
+  const dow = new Date(dayNum(s)).getUTCDay();
+  return dow !== 0 && dow !== 6 && !(hol && hol.has(s));
+}
+function nextBiz(s, hol) {
+  let t = dayNum(s);
+  for (let i = 0; i < 40; i++) {
+    const d = dayStr(t);
+    if (isBiz(d, hol)) return d;
+    t += 86400000;
+  }
+  return dayStr(t);
+}
+function addBiz(s, n, hol) {
+  let d = s;
+  let c = 0;
+  let guard = 0;
+  while (c < n && guard < 400) {
+    d = dayStr(dayNum(d) + 86400000);
+    if (isBiz(d, hol)) c++;
+    guard++;
+  }
+  return d;
+}
+
+/* ---------------- supabase helpers ---------------- */
+
+async function srv(path, method, body, extra) {
+  const srvc = process.env.SUPABASE_SERVICE_KEY;
+  const r = await fetch(SB + path, {
+    method: method || "GET",
+    headers: Object.assign({ apikey: srvc, Authorization: "Bearer " + srvc, "content-type": "application/json" }, extra || {}),
+    body: body === undefined || body === null ? undefined : JSON.stringify(body),
+  });
+  const text = await r.text();
+  let data = null;
+  try { data = text ? JSON.parse(text) : null; } catch (e) { data = null; }
+  return { ok: r.ok, status: r.status, data: data, text: text };
+}
+
+let HOL_CACHE = null;
+async function loadHolidays() {
+  if (HOL_CACHE) return HOL_CACHE;
+  const r = await srv("/rest/v1/email_holidays?select=day");
+  const set = new Set((Array.isArray(r.data) ? r.data : []).map((x) => String(x.day)));
+  HOL_CACHE = set;
+  return set;
+}
+
+/* ---------------- unsubscribe link ---------------- */
+
+function signEmail(ws, email) {
+  const key = process.env.SUPABASE_SERVICE_KEY || "";
+  return crypto.createHmac("sha256", key).update(String(ws) + "|" + String(email).toLowerCase()).digest("hex").slice(0, 32);
+}
+function unsubUrl(ws, email) {
+  const e = Buffer.from(String(email).toLowerCase(), "utf8").toString("base64url");
+  return ORIGIN + "/api/unsubscribe?w=" + encodeURIComponent(ws) + "&e=" + e + "&s=" + signEmail(ws, email);
+}
+
+/* ---------------- names and placeholders ---------------- */
+
+const JUNK_FIRST = /^(ceo|cfo|coo|cto|cmo|owner|founder|co-founder|president|vice|vp|manager|director|head|sales|contact|info|team|office|admin|accounts?|billing|support|hello|the|mr|mrs|ms|dr|sir|madam|and|of)$/i;
+
+function firstName(v) {
+  const t = clean(v).split(/\s+/)[0] || "";
+  if (t.length < 2 || t.length > 24) return "";
+  if (JUNK_FIRST.test(t)) return "";
+  if (!/^[A-Za-z][A-Za-z'.-]+$/.test(t)) return "";
+  return t;
+}
+
+function leadCtx(lead, seq) {
+  const first = firstName(lead && lead.contact_name);
+  const company = clean((lead && lead.name) || (lead && lead.company) || "your business");
+  const site = clean((lead && lead.website) || "");
+  const domain = clean((lead && lead.company && /\./.test(lead.company)) ? lead.company : "");
+  return {
+    first_name: first,
+    company: company,
+    title: clean((lead && lead.title) || ""),
+    vertical: clean((lead && lead.vertical) || ""),
+    website: site || domain,
+    cta: clean(seq.cta_url || ""),
+    my_name: clean(seq.from_name || "Steven"),
+    sender_company: clean(seq.sender_company || "Agiele Finance"),
+    sender_title: clean(seq.sender_title || ""),
+    sender_site: clean(seq.sender_site || ""),
+    sender_email: clean(seq.from_email || ""),
+    sender_phone: clean(seq.sender_phone || ""),
+    sender_address: clean(seq.sender_address || ""),
+  };
+}
+
+function fill(t, ctx) {
+  return String(t == null ? "" : t).replace(/\{\{\s*([a-z_]+)\s*\}\}/gi, (m, k) => {
+    const v = ctx[String(k).toLowerCase()];
+    return v == null ? "" : String(v);
+  });
+}
+
+/* ---------------- the AI writer ---------------- */
+
+function parseJsonLoose(raw) {
+  let t = String(raw || "").trim();
+  t = t.replace(/^```(?:json)?/i, "").replace(/```$/, "").trim();
+  const a = t.indexOf("{");
+  const b = t.lastIndexOf("}");
+  if (a >= 0 && b > a) t = t.slice(a, b + 1);
+  try { return JSON.parse(t); } catch (e) { return null; }
+}
+
+async function aiWrite(seq, step, ctx, briefs, needSubject, fixedText, totalSteps) {
+  const key = process.env.OPENAI_API_KEY;
+  if (!key) throw new Error("The AI key is not on the server yet. Add OPENAI_API_KEY in Vercel for the business-os project.");
+  const model = process.env.OPENAI_MODEL || "gpt-4o-mini";
+  const rules = [
+    "You write one to one cold emails for " + (seq.sender_company || "Agiele Finance") + ", signed by " + (seq.from_name || "Steven") + ", " + (seq.sender_title || "") + ".",
+    "House rules, always:",
+    "1. Short, plain sentences a busy stranger understands at once.",
+    "2. Write one plain text block per brief, in the order given. No headings, no markdown, no bullet points unless a brief asks for them.",
+    "3. Never invent facts. Use only the facts given about the recipient. If a fact is missing, write around it without guessing.",
+    "4. No em dashes, no emoji, no exclamation marks, no plus signs except inside a phone number, no ALL CAPS.",
+    "5. Do not repeat what the fixed text already says.",
+    "6. Show evidence of a little research: mention something specific and fair about the business from the facts given, never flattery and never a made up detail.",
+    "7. Each block is one to three sentences. Keep the whole body between 60 and 115 words.",
+    "8. A subject line, when asked for: proper case, under 60 characters, no 'Re:', no emoji. Name the company when you know it.",
+    "Reply with JSON only, no commentary: {\"subject\":\"...\",\"blocks\":[\"...\"]}. blocks holds exactly one string per brief, same order."
+  ].join("\n");
+  const user = {
+    about_us: clean(seq.ai_context || ""),
+    recipient: {
+      company: ctx.company || "",
+      first_name: ctx.first_name || "",
+      title: ctx.title || "",
+      sector: ctx.vertical || "",
+      website: ctx.website || "",
+    },
+    email_number: step.position,
+    emails_in_sequence: totalSteps,
+    fixed_text_already_in_this_email: fixedText || "",
+    subject_template: needSubject ? "" : clean(step.subject || ""),
+    write_subject_line: !!needSubject,
+    briefs: briefs.map((b, i) => ({ index: i + 1, brief: b })),
+  };
+  const r = await fetch("https://api.openai.com/v1/chat/completions", {
+    method: "POST",
+    headers: { Authorization: "Bearer " + key, "content-type": "application/json" },
+    body: JSON.stringify({
+      model: model,
+      temperature: 0.7,
+      max_tokens: 700,
+      response_format: { type: "json_object" },
+      messages: [
+        { role: "system", content: rules },
+        { role: "user", content: JSON.stringify(user) },
+      ],
+    }),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(clean((j.error && j.error.message) || j.message) || ("The AI service said " + r.status));
+  const raw = j.choices && j.choices[0] && j.choices[0].message ? j.choices[0].message.content : "";
+  const out = parseJsonLoose(raw);
+  if (!out) throw new Error("The AI reply was not readable. Try again in a moment.");
+  return {
+    subject: clean(out.subject || "").replace(/^re:\s*/i, "").slice(0, 110),
+    blocks: Array.isArray(out.blocks) ? out.blocks.map((x) => String(x == null ? "" : x).trim()) : [],
+  };
+}
+
+/* ---------------- building one email ---------------- */
+
+function tidy(t) {
+  return String(t == null ? "" : t)
+    .replace(/\r/g, "")
+    .replace(/[\u2014\u2013]/g, "-")
+    .replace(/\u00a0/g, " ")
+    .replace(/[ \t]+$/gm, "")
+    .trim();
+}
+
+function paragraphsOf(t) {
+  return tidy(t).split(/\n\s*\n/).map((p) => p.replace(/\n/g, " ").replace(/\s{2,}/g, " ").trim()).filter(Boolean);
+}
+
+async function buildEmail(seq, step, lead, totalSteps) {
+  const ctx = leadCtx(lead, seq);
+  const blocks = Array.isArray(step.blocks) ? step.blocks : [];
+  const fixedParts = [];
+  blocks.forEach((b) => {
+    if (!b || b.kind === "ai") return;
+    const t = fill(String(b.text || ""), ctx);
+    if (tidy(t)) fixedParts.push(tidy(t));
+  });
+  const fixedText = fixedParts.join("\n\n");
+  const aiSlots = [];
+  blocks.forEach((b, i) => {
+    if (b && b.kind === "ai" && tidy(b.text || "")) aiSlots.push({ at: i, brief: tidy(b.text) });
+  });
+  const needSubject = !tidy(step.subject || "");
+  let ai = { subject: "", blocks: [] };
+  if (aiSlots.length || needSubject) {
+    ai = await aiWrite(seq, step, ctx, aiSlots.length ? aiSlots.map((x) => x.brief) : ["Write one short line that proves we looked at their business."], needSubject, fixedText, totalSteps || 1);
+  }
+  const aiText = {};
+  aiSlots.forEach((s, k) => { aiText[s.at] = tidy(ai.blocks[k] || ""); });
+
+  const subject = tidy(needSubject ? ai.subject : fill(String(step.subject || ""), ctx)).slice(0, 120) || ("A note for " + ctx.company);
+
+  const bodyParts = [];
+  blocks.forEach((b, i) => {
+    if (!b) return;
+    const t = b.kind === "ai" ? (aiText[i] || "") : tidy(fill(String(b.text || ""), ctx));
+    if (t) bodyParts.push(t);
+  });
+
+  const greeting = ctx.first_name ? ("Hi " + ctx.first_name + ",") : "Hi there,";
+  const sigLines = [
+    ctx.my_name,
+    ctx.sender_title,
+    ctx.sender_company,
+    ctx.sender_site,
+    ctx.sender_email,
+    ctx.sender_phone,
+    ctx.sender_address,
+  ].filter(Boolean);
+  const unsub = unsubUrl(seq.workspace_id, lead.email);
+
+  const text = [greeting].concat(bodyParts.join("\n\n").split(/\n\s*\n/)).concat(["", sigLines.join("\n"), "", "Unsubscribe: " + unsub]).join("\n\n").replace(/\n{3,}/g, "\n\n");
+
+  const P = "font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.55;color:#334155;margin:0 0 14px;";
+  const paras = bodyParts.reduce((acc, part) => acc.concat(paragraphsOf(part)), []);
+  const html = [
+    '<div style="font-family:Arial,Helvetica,sans-serif;max-width:560px;color:#334155;">',
+    '<p style="' + P + 'color:#16294A;">' + esc(greeting) + "</p>",
+  ].concat(paras.map((p) => '<p style="' + P + '">' + esc(p) + "</p>"))
+    .concat([
+      '<p style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#334155;margin:18px 0 0;">' + sigLines.map(esc).join("<br>") + "</p>",
+      '<div style="margin-top:16px;"><a href="' + esc(unsub) + '" style="display:inline-block;font-family:Arial,Helvetica,sans-serif;font-size:12px;color:#4A5A78;text-decoration:none;border:1px solid #C9D2E0;border-radius:6px;padding:6px 12px;background:#FFFFFF;">Unsubscribe</a></div>',
+      "</div>",
+    ]).join("\n");
+
+  return { subject: subject, text: text, html: html, to: lead.email };
+}
+
+/* ---------------- sending ---------------- */
+
+async function sendOne(seq, to, subject, text, html, unsub) {
+  const key = process.env.RESEND_API_KEY;
+  if (!key) throw new Error("Mail is not configured on the server.");
+  const r = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: { Authorization: "Bearer " + key, "content-type": "application/json" },
+    body: JSON.stringify({
+      from: clean(seq.from_name || "Steven") + " <" + clean(seq.from_email || "clientsuccess@agiele.com") + ">",
+      to: [to],
+      reply_to: clean(seq.reply_to || seq.from_email || "clientsuccess@agiele.com"),
+      subject: subject,
+      text: text,
+      html: html,
+      headers: {
+        "List-Unsubscribe": "<" + unsub + ">, <mailto:unsubscribe@agiele.com?subject=unsubscribe>",
+        "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+      },
+    }),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(clean(j.message || (j.error && j.error.message)) || ("Mail service said " + r.status));
+  return j.id || "";
+}
+
+async function saveSend(row) {
+  return srv("/rest/v1/sequence_sends?on_conflict=enrollment_id,step_position", "POST", row, { Prefer: "resolution=merge-duplicates,return=minimal" });
+}
+
+async function leadFor(en) {
+  if (en.lead_id) {
+    const r = await srv("/rest/v1/leads?select=id,name,company,contact_name,title,vertical,website,email&id=eq." + encodeURIComponent(en.lead_id) + "&limit=1");
+    const l = Array.isArray(r.data) ? r.data[0] : null;
+    if (l) return Object.assign({ email: en.email }, l);
+  }
+  return { email: en.email, name: en.company_name || "", contact_name: en.first_name || "", company: "", title: "", vertical: "", website: "" };
+}
+
+/* ---------------- run every due step ---------------- */
+
+async function runDue(workspaceId) {
+  if (!process.env.RESEND_API_KEY) return { ok: false, error: "Mail is not configured on the server." };
+  const hol = await loadHolidays();
+  const today = localDate(new Date());
+  const log = { sent: 0, failed: 0, skipped: 0, stopped: 0, errors: [] };
+  if (!isBiz(today, hol)) { log.note = "Not a business day, nothing sent."; return Object.assign({ ok: true }, log); }
+  const wf = workspaceId ? "&workspace_id=eq." + encodeURIComponent(workspaceId) : "";
+  const sqR = await srv("/rest/v1/email_sequences?select=*&status=eq.active" + wf + "&order=created_at.asc");
+  const seqs = Array.isArray(sqR.data) ? sqR.data : [];
+  for (let si = 0; si < seqs.length; si++) {
+    const seq = seqs[si];
+    const stR = await srv("/rest/v1/email_steps?select=*&sequence_id=eq." + seq.id + "&order=position.asc");
+    const steps = Array.isArray(stR.data) ? stR.data : [];
+    if (!steps.length) continue;
+    const totalSteps = steps.length;
+    const byPos = {};
+    steps.forEach((s) => { byPos[s.position] = s; });
+
+    const dayStart = new Date().toISOString().slice(0, 10) + "T00:00:00Z";
+    const cR = await srv("/rest/v1/sequence_sends?select=id&sequence_id=eq." + seq.id + "&status=eq.sent&sent_at=gte." + encodeURIComponent(dayStart));
+    const sentToday = Array.isArray(cR.data) ? cR.data.length : 0;
+    const room = Math.max(0, (Number(seq.daily_cap) || 25) - sentToday);
+    if (room <= 0) continue;
+
+    const dueR = await srv("/rest/v1/sequence_enrollments?select=*&sequence_id=eq." + seq.id + "&status=eq.active&next_send_on=lte." + today + "&order=next_send_on.asc,created_at.asc&limit=" + Math.min(room, 100));
+    const due = Array.isArray(dueR.data) ? dueR.data : [];
+    for (let di = 0; di < due.length; di++) {
+      const en = due[di];
+      const now = new Date().toISOString();
+      const step = byPos[en.step_position];
+      if (!step) {
+        await srv("/rest/v1/sequence_enrollments?id=eq." + en.id, "PATCH", { status: "done", next_send_on: null, updated_at: now });
+        log.skipped++;
+        continue;
+      }
+      const supR = await srv("/rest/v1/email_suppressions?select=email&workspace_id=eq." + en.workspace_id + "&email=eq." + encodeURIComponent(en.email) + "&limit=1");
+      if (Array.isArray(supR.data) && supR.data.length) {
+        await srv("/rest/v1/sequence_enrollments?id=eq." + en.id, "PATCH", { status: "unsubscribed", stopped_reason: "on the unsubscribe list", next_send_on: null, updated_at: now });
+        log.stopped++;
+        continue;
+      }
+      const prevR = await srv("/rest/v1/sequence_sends?select=id,status&enrollment_id=eq." + en.id + "&step_position=eq." + en.step_position + "&limit=1");
+      const prev = Array.isArray(prevR.data) ? prevR.data[0] : null;
+      if (prev && prev.status === "sent") {
+        const nextStep0 = byPos[en.step_position + 1];
+        const p0 = nextStep0 ? { step_position: en.step_position + 1, next_send_on: addBiz(today, Number(nextStep0.day_offset) || 0, hol), updated_at: now } : { status: "done", next_send_on: null, updated_at: now };
+        await srv("/rest/v1/sequence_enrollments?id=eq." + en.id, "PATCH", p0);
+        log.skipped++;
+        continue;
+      }
+
+      let mail = null;
+      try {
+        const lead = await leadFor(en);
+        mail = await buildEmail(seq, step, lead, totalSteps);
+      } catch (e) {
+        const msg = clean((e && e.message) || e).slice(0, 300);
+        await saveSend({ workspace_id: en.workspace_id, sequence_id: seq.id, enrollment_id: en.id, step_position: en.step_position, to_email: en.email, status: "failed", error: msg, scheduled_for: now });
+        log.failed++;
+        if (log.errors.length < 5) log.errors.push(msg);
+        continue;
+      }
+
+      const unsub = unsubUrl(en.workspace_id, en.email);
+      let pid = "";
+      try {
+        pid = await sendOne(seq, en.email, mail.subject, mail.text, mail.html, unsub);
+      } catch (e) {
+        const msg = clean((e && e.message) || e).slice(0, 300);
+        await saveSend({ workspace_id: en.workspace_id, sequence_id: seq.id, enrollment_id: en.id, step_position: en.step_position, to_email: en.email, subject: mail.subject, body_text: mail.text, body_html: mail.html, status: "failed", error: msg, scheduled_for: now });
+        log.failed++;
+        if (log.errors.length < 5) log.errors.push(msg);
+        continue;
+      }
+
+      await saveSend({ workspace_id: en.workspace_id, sequence_id: seq.id, enrollment_id: en.id, step_position: en.step_position, to_email: en.email, subject: mail.subject, body_text: mail.text, body_html: mail.html, status: "sent", sent_at: now, provider_id: pid, error: null, scheduled_for: now });
+      const nextStep = byPos[en.step_position + 1];
+      const patch = nextStep
+        ? { step_position: en.step_position + 1, next_send_on: addBiz(today, Number(nextStep.day_offset) || 0, hol), updated_at: now }
+        : { status: "done", next_send_on: null, updated_at: now };
+      await srv("/rest/v1/sequence_enrollments?id=eq." + en.id, "PATCH", patch);
+      if (en.step_position === 1 && en.lead_id) {
+        await srv("/rest/v1/leads?id=eq." + encodeURIComponent(en.lead_id) + "&stage=eq.Sourced", "PATCH", { stage: "Contacted", contacted_on: today });
+      }
+      log.sent++;
+    }
+  }
+  return Object.assign({ ok: true }, log);
+}
+
+/* ---------------- who is calling ---------------- */
+
+async function callUser(token) {
+  const r = await fetch(SB + "/auth/v1/user", { headers: { apikey: ANON, Authorization: "Bearer " + token } });
+  if (!r.ok) return null;
+  const u = await r.json().catch(() => null);
+  return u && u.id ? u : null;
+}
+
+async function roleIn(token, userId, ws) {
+  const r = await fetch(SB + "/rest/v1/memberships?select=role&workspace_id=eq." + encodeURIComponent(ws) + "&user_id=eq." + encodeURIComponent(userId), { headers: { apikey: ANON, Authorization: "Bearer " + token } });
+  const rows = await r.json().catch(() => null);
+  const role = Array.isArray(rows) && rows.length ? rows[0].role : "";
+  return role;
+}
+
+/* ---------------- add ticked leads to a sequence ---------------- */
+
+async function enroll(ws, body, user) {
+  const sequenceId = clean(body.sequenceId);
+  const ids = Array.isArray(body.leadIds) ? body.leadIds.filter((x) => typeof x === "string" && x).slice(0, 300) : [];
+  if (!sequenceId || !ids.length) return { ok: false, error: "Pick a sequence and tick at least one lead." };
+
+  const sqR = await srv("/rest/v1/email_sequences?select=*&id=eq." + encodeURIComponent(sequenceId) + "&workspace_id=eq." + encodeURIComponent(ws) + "&limit=1");
+  const seq = Array.isArray(sqR.data) ? sqR.data[0] : null;
+  if (!seq) return { ok: false, error: "That sequence was not found in this workspace." };
+
+  const stR = await srv("/rest/v1/email_steps?select=position&sequence_id=eq." + encodeURIComponent(sequenceId) + "&limit=1");
+  if (!Array.isArray(stR.data) || !stR.data.length) return { ok: false, error: "Add at least one step to the sequence first." };
+
+  const ldR = await srv("/rest/v1/leads?select=id,name,company,contact_name,email&workspace_id=eq." + encodeURIComponent(ws) + "&id=in.(" + ids.map(encodeURIComponent).join(",") + ")");
+  const leads = Array.isArray(ldR.data) ? ldR.data : [];
+  if (!leads.length) return { ok: false, error: "Those leads were not found." };
+
+  const exR = await srv("/rest/v1/sequence_enrollments?select=email,sequence_id,status&workspace_id=eq." + encodeURIComponent(ws));
+  const existing = Array.isArray(exR.data) ? exR.data : [];
+  const activeEmails = new Set(existing.filter((e) => e.status === "active").map((e) => String(e.email).toLowerCase()));
+  const inThis = new Set(existing.filter((e) => e.sequence_id === sequenceId).map((e) => String(e.email).toLowerCase()));
+  const supR = await srv("/rest/v1/email_suppressions?select=email&workspace_id=eq." + encodeURIComponent(ws));
+  const sup = new Set((Array.isArray(supR.data) ? supR.data : []).map((e) => String(e.email).toLowerCase()));
+
+  const hol = await loadHolidays();
+  const start = nextBiz(localDate(new Date()), hol);
+  const rows = [];
+  const skipped = [];
+  leads.forEach((l) => {
+    const email = clean(l.email).toLowerCase();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { skipped.push({ lead: l.name, reason: "no valid email" }); return; }
+    if (sup.has(email)) { skipped.push({ lead: l.name, reason: "on the unsubscribe list" }); return; }
+    if (inThis.has(email)) { skipped.push({ lead: l.name, reason: "already in this sequence" }); return; }
+    if (activeEmails.has(email)) { skipped.push({ lead: l.name, reason: "already in another active sequence" }); return; }
+    rows.push({
+      workspace_id: ws,
+      sequence_id: sequenceId,
+      lead_id: l.id,
+      email: email,
+      first_name: firstName(l.contact_name) || null,
+      company_name: clean(l.name) || null,
+      status: "active",
+      step_position: 1,
+      next_send_on: start,
+      created_by: clean(user.email || user.id),
+    });
+    activeEmails.add(email);
+  });
+  if (!rows.length) return { ok: false, error: "No new leads to add.", skipped: skipped };
+  const ir = await srv("/rest/v1/sequence_enrollments", "POST", rows, { Prefer: "return=minimal" });
+  if (!ir.ok) return { ok: false, error: "Could not add the leads: " + String(ir.text || ir.status).slice(0, 200) };
+  return { ok: true, added: rows.length, skipped: skipped, start: start };
+}
+
+/* ---------------- preview one email for one lead ---------------- */
+
+async function preview(ws, body) {
+  const sequenceId = clean(body.sequenceId);
+  const sqR = await srv("/rest/v1/email_sequences?select=*&id=eq." + encodeURIComponent(sequenceId) + "&workspace_id=eq." + encodeURIComponent(ws) + "&limit=1");
+  const seq = Array.isArray(sqR.data) ? sqR.data[0] : null;
+  if (!seq) return { ok: false, error: "That sequence was not found in this workspace." };
+  const stR = await srv("/rest/v1/email_steps?select=*&sequence_id=eq." + encodeURIComponent(sequenceId) + "&order=position.asc");
+  const steps = Array.isArray(stR.data) ? stR.data : [];
+  if (!steps.length) return { ok: false, error: "Add at least one step to the sequence first." };
+  const wantPos = Number(body.stepPosition) || 1;
+  const step = steps.find((s) => s.position === wantPos) || steps[0];
+
+  let lead = null;
+  let stepForEmail = step;
+  if (body.enrollmentId) {
+    const enR = await srv("/rest/v1/sequence_enrollments?select=*&id=eq." + encodeURIComponent(clean(body.enrollmentId)) + "&workspace_id=eq." + encodeURIComponent(ws) + "&limit=1");
+    const en = Array.isArray(enR.data) ? enR.data[0] : null;
+    if (!en) return { ok: false, error: "That lead is not in the sequence any more." };
+    lead = await leadFor(en);
+    const pos = Number(body.stepPosition) || en.step_position || 1;
+    stepForEmail = steps.find((s) => s.position === pos) || step;
+    lead.email = en.email;
+  } else if (body.leadId) {
+    const r = await srv("/rest/v1/leads?select=id,name,company,contact_name,title,vertical,website,email&id=eq." + encodeURIComponent(clean(body.leadId)) + "&workspace_id=eq." + encodeURIComponent(ws) + "&limit=1");
+    lead = Array.isArray(r.data) ? r.data[0] : null;
+    if (!lead) return { ok: false, error: "That lead was not found." };
+  } else {
+    return { ok: false, error: "Pick a lead to preview." };
+  }
+
+  try {
+    const mail = await buildEmail(seq, stepForEmail, lead, steps.length);
+    return { ok: true, subject: mail.subject, text: mail.text, html: mail.html, to: lead.email || "" };
+  } catch (e) {
+    return { ok: false, error: clean((e && e.message) || e) };
+  }
+}
+
+/* ---------------- handler ---------------- */
+
+module.exports = async function handler(req, res) {
+  res.setHeader("Access-Control-Allow-Origin", "*");
+  res.setHeader("Access-Control-Allow-Headers", "content-type, authorization");
+  res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+  if (req.method === "OPTIONS") { res.status(204).end(); return; }
+
+  const cronSecret = process.env.CRON_SECRET || "";
+  const auth = String(req.headers["authorization"] || "");
+  const isCron = String(req.headers["x-vercel-cron"] || "") === "1" || (!!cronSecret && auth === "Bearer " + cronSecret);
+
+  if (req.method === "GET") {
+    if (!isCron) { res.status(401).json({ ok: false, error: "Not allowed." }); return; }
+    try {
+      const r = await runDue();
+      console.log(JSON.stringify({ at: new Date().toISOString(), evt: "sequences_cron", r: r }));
+      res.status(200).json(r);
+    } catch (e) {
+      console.log(JSON.stringify({ at: new Date().toISOString(), evt: "sequences_cron", error: String((e && e.message) || e) }));
+      res.status(500).json({ ok: false, error: String((e && e.message) || e) });
+    }
+    return;
+  }
+
+  if (req.method !== "POST") { res.status(405).json({ ok: false, error: "method" }); return; }
+
+  let body = req.body;
+  if (typeof body === "string") { try { body = JSON.parse(body); } catch (e) { body = {}; } }
+  body = body || {};
+  const action = clean(body.action).toLowerCase();
+
+  if (action === "run" && isCron) {
+    try { const r = await runDue(clean(body.workspaceId) || null); res.status(200).json(r); return; }
+    catch (e) { res.status(500).json({ ok: false, error: String((e && e.message) || e) }); return; }
+  }
+
+  const token = clean(body.token);
+  const workspaceId = clean(body.workspaceId);
+  if (!token || !workspaceId) { res.status(401).json({ ok: false, error: "Sign in again and retry." }); return; }
+
+  const user = await callUser(token);
+  if (!user) { res.status(401).json({ ok: false, error: "Sign in again and retry." }); return; }
+
+  const role = await roleIn(token, user.id, workspaceId);
+  if (role !== "owner" && role !== "admin") { res.status(403).json({ ok: false, error: "Only an owner or admin can run email sequences." }); return; }
+
+  try {
+    if (action === "enroll") {
+      const r = await enroll(workspaceId, body, user);
+      console.log(JSON.stringify({ at: new Date().toISOString(), evt: "sequences_enroll", ws: workspaceId, by: user.email || user.id, ok: r.ok, added: r.added || 0, skipped: (r.skipped || []).length, error: r.error || null }));
+      res.status(r.ok ? 200 : 400).json(r);
+      return;
+    }
+    if (action === "preview") {
+      const r = await preview(workspaceId, body);
+      res.status(r.ok ? 200 : 400).json(r);
+      return;
+    }
+    if (action === "run") {
+      const r = await runDue(workspaceId);
+      console.log(JSON.stringify({ at: new Date().toISOString(), evt: "sequences_run", ws: workspaceId, by: user.email || user.id, r: r }));
+      res.status(r.ok ? 200 : 400).json(r);
+      return;
+    }
+    res.status(400).json({ ok: false, error: "Unknown action." });
+  } catch (e) {
+    console.log(JSON.stringify({ at: new Date().toISOString(), evt: "sequences_error", ws: workspaceId, action: action, error: String((e && e.message) || e) }));
+    res.status(500).json({ ok: false, error: String((e && e.message) || e) });
+  }
+};
+
+module.exports.buildEmail = buildEmail;
+module.exports.firstName = firstName;
+module.exports.isBiz = isBiz;
+module.exports.nextBiz = nextBiz;
+module.exports.addBiz = addBiz;
+module.exports.unsubUrl = unsubUrl;
