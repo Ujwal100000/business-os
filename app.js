@@ -77,7 +77,7 @@ function moduleAllowed(key) {
 const LEAD_STAGES = ["Sourced", "Qualified", "Contacted", "Offer Made", "In Negotiation", "Won", "Nurture", "Lost"];
 /* Leads arrive two ways: the outbound prospect list and the website's own
    organic form. Both belong in the pipeline; the source pill keeps them apart. */
-const isLead = (l) => l.source === "pipeline" || l.source === "seo";
+const isLead = (l) => l.source === "pipeline" || l.source === "seo" || l.source === "manual";
 const leadSourceLabel = (l) => (l.source === "seo" ? "SEO" : l.source === "manual" ? "Added" : "Outbound");
 const CONTENT_STAGES = ["Ideated", "Drafting", "In review", "Published", "Indexed", "Ranking"];
 /* Social posts share the content board with blog pieces and are told apart by
@@ -204,12 +204,17 @@ function renderCompanies() {
 
 /* ---------------- add prospect ---------------- */
 
-function openProspectModal() {
+let prospectEditId = null;
+
+function openProspectModal(lead) {
   const f = $("prospectForm");
   if (!f) return;
   if (!state.workspace) { toast("Create your workspace first."); return; }
   if (!currentCompany()) { toast("Add a company first."); return; }
   f.reset();
+  prospectEditId = lead && lead.id ? lead.id : null;
+  $("pHead").textContent = prospectEditId ? "Edit prospect" : "Add a prospect";
+  $("pSave").textContent = prospectEditId ? "Save changes" : "Add prospect";
   $("pAlert").classList.remove("show");
   const me = String((state.user && state.user.email) || "").toLowerCase();
   const own = state.leadScope === "own";
@@ -217,6 +222,17 @@ function openProspectModal() {
   $("pStage").innerHTML = LEAD_STAGES.map((t) => `<option${t === "Sourced" ? " selected" : ""}>${esc(t)}</option>`).join("");
   $("pAssign").innerHTML = rows.map((r) => `<option value="${esc(r.email)}"${r.email && r.email === me ? " selected" : ""}>${esc(r.name)}</option>`).join("");
   $("pAssign").disabled = false;
+  if (prospectEditId) {
+    $("pName").value = lead.name || "";
+    $("pContact").value = lead.contact_name || "";
+    $("pTitle").value = lead.title || "";
+    $("pEmail").value = lead.email || "";
+    $("pPhone").value = lead.phone || "";
+    $("pWeb").value = lead.website || "";
+    $("pVertical").value = lead.vertical || "";
+    $("pStage").value = lead.stage || "Sourced";
+    $("pAssign").value = String(lead.assigned_to || "").toLowerCase();
+  }
   $("prospectModal").classList.remove("hide");
   $("pName").focus();
 }
@@ -239,6 +255,35 @@ $("prospectForm").addEventListener("submit", async (e) => {
   const me = String((state.user && state.user.email) || "").toLowerCase();
   const assigned = state.leadScope === "own" ? me : ($("pAssign").value || null);
   $("pSave").disabled = true;
+  const dupR = await db.from("leads").select("id,name").eq("company_id", c.id).eq("email", email).limit(2);
+  const dup = (dupR.data || []).find((x) => x.id !== prospectEditId);
+  if (dup) {
+    $("pSave").disabled = false;
+    return fail(email + " is already on the list as " + (dup.name || "a lead") + ". Open it on the left and use Edit details.");
+  }
+  if (prospectEditId) {
+    const { error: e2 } = await db.from("leads").update({
+      name,
+      company: web || (email.split("@")[1] || null),
+      contact_name: $("pContact").value.trim() || null,
+      title: $("pTitle").value.trim() || null,
+      email,
+      phone: $("pPhone").value.trim() || null,
+      website: web || null,
+      vertical: $("pVertical").value.trim() || null,
+      stage: $("pStage").value || "Sourced",
+      assigned_to: assigned,
+    }).eq("id", prospectEditId);
+    $("pSave").disabled = false;
+    if (e2) return fail(e2.message || "That did not save. Try again.");
+    const kept = prospectEditId;
+    closeProspectModal();
+    dropLeadCache();
+    state.leadId = kept;
+    toast("Details saved.");
+    renderView();
+    return;
+  }
   const { data, error } = await db.from("leads").insert({
     workspace_id: state.workspace.id,
     company_id: c.id,
@@ -3884,7 +3929,10 @@ function leadDetailHtml(lead, notes, docs) {
         <h2 class="ld-title">${esc(lead.name || "Contact")}</h2>
         <div class="mini" id="ldSub">${site ? `<a href="${esc(leadLink(site))}" target="_blank" rel="noopener">${esc(site)}</a>` : "no website yet"} · ${esc(leadSourceLabel(lead))} lead${lead.vertical ? " · " + esc(lead.vertical) : ""}</div>
       </div>
-      ${lead.email ? `<a class="btn btn-ghost" href="mailto:${esc(lead.email)}">Email</a>` : ""}
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn btn-ghost" type="button" id="ldEdit">Edit details</button>
+        ${lead.email ? `<a class="btn btn-ghost" href="mailto:${esc(lead.email)}">Email</a>` : ""}
+      </div>
     </div>
     <div class="ld-grid">
       ${cell("Assigned to", state.leadScope === "own" ? `<div>You</div>` : `<select class="input" id="ldAssign" style="width:100%"><option value="">Unassigned</option>${assignPeople([lead.assigned_to]).map((r) => `<option value="${esc(r.email)}"${String(lead.assigned_to || "").toLowerCase() === r.email ? " selected" : ""}>${esc(r.name)}</option>`).join("")}</select>`)}
@@ -3942,6 +3990,8 @@ async function loadLeadPanel(id) {
     return true;
   };
 
+  const ldEdit = panel.querySelector("#ldEdit");
+  if (ldEdit) ldEdit.addEventListener("click", () => openProspectModal(lead));
   const asgEl = panel.querySelector("#ldAssign");
   if (asgEl) asgEl.addEventListener("change", async (ev) => {
     const who = ev.target.value || null;
