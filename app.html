@@ -94,7 +94,62 @@
   </form>
 </div>
 
+
+<div id="prospectModal" class="modal hide">
+  <form id="prospectForm" class="modal-card" style="max-width:520px;max-height:92vh;overflow:auto">
+    <h3>Add a prospect</h3>
+    <p class="muted">One person or business you want to reach. It shows up in the list on the left straight away.</p>
+    <div class="field">
+      <label for="pName">Business name</label>
+      <input class="input" id="pName" required placeholder="Northwind Dental" />
+    </div>
+    <div class="field" style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+      <div>
+        <label for="pContact">Contact name</label>
+        <input class="input" id="pContact" placeholder="Jane Doe" />
+      </div>
+      <div>
+        <label for="pTitle">Their title</label>
+        <input class="input" id="pTitle" placeholder="Owner" />
+      </div>
+    </div>
+    <div class="field">
+      <label for="pEmail">Email</label>
+      <input class="input" id="pEmail" type="email" required placeholder="jane@northwinddental.com" />
+    </div>
+    <div class="field" style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+      <div>
+        <label for="pPhone">Phone</label>
+        <input class="input" id="pPhone" placeholder="(555) 123-4567" />
+      </div>
+      <div>
+        <label for="pWeb">Website</label>
+        <input class="input" id="pWeb" placeholder="northwinddental.com" />
+      </div>
+    </div>
+    <div class="field">
+      <label for="pVertical">Industry or sector</label>
+      <input class="input" id="pVertical" placeholder="Dental clinic" />
+    </div>
+    <div class="field" style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+      <div>
+        <label for="pStage">Stage</label>
+        <select class="input" id="pStage"></select>
+      </div>
+      <div>
+        <label for="pAssign">Assigned to</label>
+        <select class="input" id="pAssign"></select>
+      </div>
+    </div>
+    <div class="modal-actions">
+      <button class="btn btn-primary" type="submit" id="pSave">Add prospect</button>
+      <button class="link-btn" type="button" id="pCancel">Cancel</button>
+    </div>
+    <div id="pAlert" class="alert"></div>
+  </form>
+</div>
+
 <script src="playbooks.js?v=2"></script>
-<script src="app.js?v=119"></script>
+<script src="app.js?v=120"></script>
 </body>
 </html>
