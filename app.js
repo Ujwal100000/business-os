@@ -4769,6 +4769,7 @@ function seqDraftFrom(seq, steps) {
     from_name: seq.from_name || "Steven",
     from_email: seq.from_email || "clientsuccess@agiele.com",
     reply_to: seq.reply_to || seq.from_email || "clientsuccess@agiele.com",
+    signer_email: seq.signer_email || "",
     sender_title: seq.sender_title || "",
     sender_company: seq.sender_company || "",
     sender_site: seq.sender_site || "",
@@ -4806,6 +4807,7 @@ async function seqSave(view, c) {
     from_name: String(d.from_name || "").trim().slice(0, 80) || "Steven",
     from_email: String(d.from_email || "").trim().slice(0, 120) || "clientsuccess@agiele.com",
     reply_to: String(d.reply_to || "").trim().slice(0, 120) || "clientsuccess@agiele.com",
+    signer_email: String(d.signer_email || "").trim().slice(0, 120) || null,
     sender_title: String(d.sender_title || "").trim().slice(0, 80),
     sender_company: String(d.sender_company || "").trim().slice(0, 80),
     sender_site: String(d.sender_site || "").trim().slice(0, 120),
@@ -4964,11 +4966,11 @@ async function renderSequences(view, c) {
     const pr = profFor(t.email);
     return { email: String(t.email || "").toLowerCase(), name: t.name || t.email, work: (pr && pr.work_email) || t.email, prof: pr };
   }).filter((r) => r.email);
-  const signProf = d ? profFor(d.from_email) : null;
+  const signProf = d ? profFor(d.signer_email || d.from_email) : null;
   const signerHtml = d ? `<div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:10px;align-items:flex-end">
           <div><label class="mini">Signed by (their signature from Onboarding)</label>
-            <select class="input" id="sqSigner" style="width:250px"><option value="">Pick the person who signs</option>${signerRows.map((r) => `<option value="${esc(r.work)}"${String(d.from_email || "").toLowerCase() === String(r.work || "").toLowerCase() ? " selected" : ""}>${esc(r.name)}${r.prof && r.prof.full_name ? " (signature saved)" : ""}</option>`).join("")}</select></div>
-          ${signProf ? `<div class="mini" style="max-width:420px">Every email ends with <strong>${esc(signProf.full_name || d.from_name)}</strong>${signProf.title ? ", " + esc(signProf.title) : ""}${signProf.phone ? ", " + esc(signProf.phone) : ""}${signProf.booking_url ? ", booking link " + esc(signProf.booking_url) : ""}, taken from their Onboarding signature. Change it there and emails follow.</div>` : `<div class="mini" style="max-width:420px">No signature saved for ${esc(d.from_email || "this address")} yet. That person can fill it in under Onboarding, Email signature, and these emails will pick it up.</div>`}
+            <select class="input" id="sqSigner" style="width:250px"><option value="">Pick the person who signs</option>${signerRows.map((r) => `<option value="${esc(r.email)}"${String(d.signer_email || "").toLowerCase() === r.email || (!d.signer_email && String(d.from_email || "").toLowerCase() === String(r.work || "").toLowerCase()) ? " selected" : ""}>${esc(r.name)}${r.prof && r.prof.full_name ? " (signature saved)" : ""}</option>`).join("")}</select></div>
+          ${signProf ? `<div class="mini" style="max-width:420px">Every email ends with <strong>${esc(signProf.full_name || d.from_name)}</strong>${signProf.title ? ", " + esc(signProf.title) : ""}${signProf.phone ? ", " + esc(signProf.phone) : ""}${signProf.booking_url ? ", booking link " + esc(signProf.booking_url) : ""}, taken from their Onboarding signature. Change it there and emails follow.</div>` : `<div class="mini" style="max-width:420px">No signature saved for ${esc(d.signer_email || d.from_email || "this address")} yet. That person can fill it in under Onboarding, Email signature, and these emails will pick it up.</div>`}
         </div>` : "";
 
   const enrHtml = enr.length ? table(["Lead", "Step", "Next email", "Status", ""], [enrRows]) : `<div class="mini">Nobody in this sequence yet. Open Prospect Pipeline, tick the leads you want, then press this sequence's button in the ticked bar.</div>`;
@@ -5038,9 +5040,11 @@ async function renderSequences(view, c) {
   const signSel = view.querySelector("#sqSigner");
   if (signSel) signSel.addEventListener("change", () => {
     if (!state.seqDraft) return;
-    const row = signerRows.find((r) => String(r.work || "").toLowerCase() === String(signSel.value || "").toLowerCase());
-    if (!row) return;
-    state.seqDraft.from_email = row.work;
+    const pick = String(signSel.value || "").toLowerCase();
+    const row = signerRows.find((r) => r.email === pick);
+    if (!row) { state.seqDraft.signer_email = ""; renderSequences(view, c); return; }
+    state.seqDraft.signer_email = row.email;
+    if (row.work) state.seqDraft.from_email = row.work;
     state.seqDraft.from_name = (row.prof && row.prof.full_name) || row.name;
     if (row.prof) {
       if (row.prof.title) state.seqDraft.sender_title = row.prof.title;
