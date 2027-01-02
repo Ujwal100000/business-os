@@ -5482,6 +5482,7 @@ async function renderView() {
           <div class="kwopen">${on ? "Hide keywords" : "Show " + n0(s.t) + " keywords"} <span aria-hidden="true">${on ? "\u2191" : "\u2193"}</span></div>
         </article>`;
       };
+      const kwN = (v) => (v == null ? "-" : n0(v));
       const kwTable = (cat) => {
         const rows = ktRows.filter((r) => r.category === cat).slice().sort((a, b) => {
           const av = a.volume == null ? -1 : Number(a.volume);
@@ -5491,7 +5492,7 @@ async function renderView() {
           const bp = b.position == null ? 999 : Number(b.position);
           return ap - bp;
         });
-        const body = rows.map((r) => `<tr><td>${esc(r.keyword)}</td><td>${rankPill(r.position)}</td><td class="num">${n0(r.volume)}</td><td class="num">${n0(r.impressions)}</td><td class="num">${n0(r.clicks)}</td><td class="mini">${esc(r.target_page || "not mapped")}</td></tr>`);
+        const body = rows.map((r) => `<tr><td>${esc(r.keyword)}</td><td>${rankPill(r.position)}</td><td class="num">${kwN(r.volume)}</td><td class="num">${kwN(r.impressions)}</td><td class="num">${kwN(r.clicks)}</td><td class="mini">${esc(r.target_page || "not mapped")}</td></tr>`);
         return table(["Keyword", "Google position", "Volume/mo", "Impressions", "Clicks", "Page"], body, 2);
       };
       const kwDraw = () => {
@@ -5508,7 +5509,7 @@ async function renderView() {
             <span class="mini">${n0(selRows.length)} keywords, highest search volume first</span></div>
             <div class="card">${kwTable(kwSel)}</div></div>`
           : `<div class="sec"><div class="empty">Click a card to open its keyword list: every tracked keyword with its Google position, monthly searches, impressions and clicks.</div></div>`}
-          <div class="mini" style="margin-top:14px">Positions and impressions: Google Search Console, ${esc(kwWindow)}. Search volume: Google Ads monthly average. Not seen in Google yet means Search Console showed no impressions for that keyword in the window.</div>`;
+          <div class="mini" style="margin-top:14px">Positions and impressions: Google Search Console, ${esc(kwWindow)}. Search volume: Google Ads monthly average. A dash means that number has not been measured yet. Not seen in Google yet means Search Console showed no impressions for that keyword in the window.</div>`;
         view.querySelectorAll(".kwcard").forEach((el) => {
           const open = () => {
             kwSel = kwSel === el.dataset.kwcat ? null : el.dataset.kwcat;
