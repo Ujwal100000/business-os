@@ -506,3 +506,32 @@ tr.totrow td { font-weight: 650; background: #f8fafc; border-top: 1px solid var(
 .kpi-editgrid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
 .kpi-editgrid label, .kpi-editgrid span { display: block; }
 @media (max-width: 900px) { .kpi-editgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .kpi-msrow { grid-template-columns: 1fr 1fr; } }
+
+/* Keyword tracker */
+.kwgrid { align-items: start; }
+.kwcard { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 15px 16px; cursor: pointer; transition: border-color .15s, box-shadow .15s; }
+.kwcard:hover { border-color: #b9c6da; box-shadow: 0 6px 18px rgba(11,21,38,.07); }
+.kwcard:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.kwcard.on { border-color: var(--navy); box-shadow: 0 0 0 1px var(--navy) inset; }
+.kwhead { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.kwhead h3 { margin: 0; font-size: 14px; letter-spacing: 0; text-transform: none; color: var(--navy); font-weight: 650; }
+.kwlines { display: flex; gap: 16px; margin: 10px 0 8px; font-size: 12.5px; color: var(--muted); }
+.kwlines b { color: var(--ink); font-size: 14px; margin-right: 4px; }
+.kwbar { display: flex; height: 8px; border-radius: 99px; overflow: hidden; background: #eef2f7; }
+.kwbar span { display: block; height: 100%; }
+.kwbar .s3 { background: #E0A44A; }
+.kwbar .s10 { background: #16294a; }
+.kwbar .s20 { background: #7C8CA3; }
+.kwbar .snr { background: #DCE3EC; }
+.kwlegend { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 10px; margin-top: 10px; font-size: 12px; color: var(--muted); }
+.kwlegend b { color: var(--ink); margin-left: 3px; }
+.kwdot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
+.kwdot.d3 { background: #E0A44A; }
+.kwdot.d10 { background: #16294a; }
+.kwdot.d20 { background: #7C8CA3; }
+.kwdot.dnr { background: #DCE3EC; }
+.kwfoot { font-size: 12px; color: var(--muted); margin-top: 10px; }
+.kwfoot b { color: var(--ink); }
+.kwmetrics { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--muted); margin-top: 8px; }
+.kwmetrics b { color: var(--ink); }
+.kwopen { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--navy); font-weight: 600; }
