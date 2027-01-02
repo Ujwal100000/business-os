@@ -15,6 +15,7 @@ const companiesLabel = (n) => n + (Number(n) === 1 ? " company" : " companies");
 const MODULES = [
   { key: "overview", label: "Overview" },
   { key: "search", label: "Search Console" },
+  { key: "keywords", label: "Keyword tracker", noPlaybook: true },
   { key: "analytics", label: "Google Analytics" },
   { key: "clients", label: "Clients" },
   { key: "sales", label: "Sales", sub: [
@@ -5178,6 +5179,7 @@ async function renderView() {
   const search = await get("search_metrics", { company_id: c.id }, { column: "month", asc: true });
   const ga = await get("ga_metrics", { company_id: c.id }, { column: "month", asc: true });
   const keywords = await get("keywords", { company_id: c.id });
+  const ktRows = await get("keyword_tracker", { company_id: c.id });
   const clients = await get("clients", { company_id: c.id });
   /* The pipeline is edited from other screens and from the API too, so it
      always reads the leads fresh instead of trusting the page cache. */
@@ -5417,6 +5419,108 @@ async function renderView() {
       if (kEditCard) kWireForm(kEditCard, "edit", whoK);
       const kAddBox = $("kpiAddBox");
       if (kAddBox) kWireForm(kAddBox, "add", null);
+      break;
+    }
+
+    case "keywords": {
+      /* Keyword tracker: the most searched terms in the company's area, one card
+         per keyword group. Rows live in Supabase keyword_tracker: Google Search
+         Console position, impressions and clicks, Google Ads monthly volume.
+         Clicking a card opens the full keyword list for that group. */
+      const KW_CATS = ["hire", "question", "service"];
+      let kwSel = null;
+      const inTop = (r, n) => r.position != null && Number(r.position) > 0 && Number(r.position) <= n;
+      const rankPill = (p) => {
+        if (p == null || !(Number(p) > 0)) return `<span class="pill">not ranking</span>`;
+        const n = Math.round(Number(p));
+        return `<span class="pill ${n <= 10 ? "green" : n <= 20 ? "amber" : ""}">#${n}</span>`;
+      };
+      if (!ktRows.length) {
+        view.innerHTML = `<div class="empty"><strong>No keywords tracked for ${esc(c.name)} yet.</strong>
+          <p>Nothing is recorded in the keyword tracker for this company so far.</p></div>`;
+        break;
+      }
+      const kwCats = [];
+      ktRows.forEach((r) => { if (kwCats.indexOf(r.category) < 0) kwCats.push(r.category); });
+      kwCats.sort((a, b) => (KW_CATS.indexOf(a) < 0 ? 9 : KW_CATS.indexOf(a)) - (KW_CATS.indexOf(b) < 0 ? 9 : KW_CATS.indexOf(b)));
+      const kwTitle = {};
+      ktRows.forEach((r) => { if (!kwTitle[r.category]) kwTitle[r.category] = r.card_title || r.category; });
+      const kwStats = (rows) => {
+        const t = rows.length;
+        const top3 = rows.filter((r) => inTop(r, 3)).length;
+        const top10 = rows.filter((r) => inTop(r, 10)).length;
+        const top20 = rows.filter((r) => inTop(r, 20)).length;
+        return {
+          t, top3, top10, top20, mid: top10 - top3, low: top20 - top10, nr: t - top20,
+          nodata: rows.filter((r) => r.position == null).length,
+          vol: rows.reduce((s, r) => s + Number(r.volume || 0), 0),
+          imp: rows.reduce((s, r) => s + Number(r.impressions || 0), 0),
+          clk: rows.reduce((s, r) => s + Number(r.clicks || 0), 0),
+        };
+      };
+      const kwAll = kwStats(ktRows);
+      const kwFrom = ktRows.map((r) => r.window_start).filter(Boolean).sort()[0];
+      const kwTo = ktRows.map((r) => r.window_end).filter(Boolean).sort().slice(-1)[0];
+      const kwDay = (d) => new Date(d + "T00:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+      const kwWindow = kwFrom && kwTo ? kwDay(kwFrom) + " to " + kwDay(kwTo) : "";
+      const kwSeg = (n, t, cls, label) => `<span class="${cls}" style="width:${((n / Math.max(1, t)) * 100).toFixed(2)}%" title="${label} ${n0(n)}"></span>`;
+      const kwCard = (cat) => {
+        const s = kwStats(ktRows.filter((r) => r.category === cat));
+        const on = kwSel === cat;
+        return `<article class="kwcard${on ? " on" : ""}" data-kwcat="${esc(cat)}" role="button" tabindex="0" aria-expanded="${on ? "true" : "false"}">
+          <div class="kwhead"><h3>${esc(kwTitle[cat])}</h3><span class="pill">${n0(s.t)} tracked</span></div>
+          <div class="kwlines"><span><b>${n0(s.top10)}</b> in the top 10</span><span><b>${n0(s.top20)}</b> in the top 20</span></div>
+          <div class="kwbar">${kwSeg(s.top3, s.t, "s3", "Top 3")}${kwSeg(s.mid, s.t, "s10", "4 to 10")}${kwSeg(s.low, s.t, "s20", "11 to 20")}${kwSeg(s.nr, s.t, "snr", "Not ranking")}</div>
+          <div class="kwlegend">
+            <div><i class="kwdot d3"></i>Top 3 <b>${n0(s.top3)}</b></div>
+            <div><i class="kwdot d10"></i>4 to 10 <b>${n0(s.mid)}</b></div>
+            <div><i class="kwdot d20"></i>11 to 20 <b>${n0(s.low)}</b></div>
+            <div><i class="kwdot dnr"></i>Not ranking <b>${n0(s.nr)}</b></div>
+          </div>
+          <div class="kwfoot"><b>${n0(s.nodata)}</b> not seen in Google yet</div>
+          <div class="kwmetrics"><span>Search volume <b>${n0(s.vol)}</b>/mo</span><span>Impressions <b>${n0(s.imp)}</b></span><span>Clicks <b>${n0(s.clk)}</b></span></div>
+          <div class="kwopen">${on ? "Hide keywords" : "Show " + n0(s.t) + " keywords"} <span aria-hidden="true">${on ? "\u2191" : "\u2193"}</span></div>
+        </article>`;
+      };
+      const kwTable = (cat) => {
+        const rows = ktRows.filter((r) => r.category === cat).slice().sort((a, b) => {
+          const av = a.volume == null ? -1 : Number(a.volume);
+          const bv = b.volume == null ? -1 : Number(b.volume);
+          if (bv !== av) return bv - av;
+          const ap = a.position == null ? 999 : Number(a.position);
+          const bp = b.position == null ? 999 : Number(b.position);
+          return ap - bp;
+        });
+        const body = rows.map((r) => `<tr><td>${esc(r.keyword)}</td><td>${rankPill(r.position)}</td><td class="num">${n0(r.volume)}</td><td class="num">${n0(r.impressions)}</td><td class="num">${n0(r.clicks)}</td><td class="mini">${esc(r.target_page || "not mapped")}</td></tr>`);
+        return table(["Keyword", "Google position", "Volume/mo", "Impressions", "Clicks", "Page"], body, 2);
+      };
+      const kwDraw = () => {
+        const selRows = kwSel ? ktRows.filter((r) => r.category === kwSel) : [];
+        view.innerHTML = `<div class="grid g4">
+            ${kpi("Keywords tracked", n0(kwAll.t), "in " + kwCats.length + " groups")}
+            ${kpi("In the top 10", n0(kwAll.top10), n0(kwAll.top3) + " in the top 3")}
+            ${kpi("In the top 20", n0(kwAll.top20), n0(kwAll.nr) + " not ranking")}
+            ${kpi("Searches a month", n0(kwAll.vol), n0(kwAll.imp) + " impressions, " + n0(kwAll.clk) + " clicks")}
+          </div>
+          <div class="sec"><div class="sec-head"><h2>Keyword groups</h2><span class="mini">Click a card to see every keyword in it</span></div>
+            <div class="grid g3 kwgrid">${kwCats.map(kwCard).join("")}</div></div>
+          ${kwSel ? `<div class="sec" id="kwDetail"><div class="sec-head"><h2>${esc(kwTitle[kwSel])}</h2>
+            <span class="mini">${n0(selRows.length)} keywords, highest search volume first</span></div>
+            <div class="card">${kwTable(kwSel)}</div></div>`
+          : `<div class="sec"><div class="empty">Click a card to open its keyword list: every tracked keyword with its Google position, monthly searches, impressions and clicks.</div></div>`}
+          <div class="mini" style="margin-top:14px">Positions and impressions: Google Search Console, ${esc(kwWindow)}. Search volume: Google Ads monthly average. Not seen in Google yet means Search Console showed no impressions for that keyword in the window.</div>`;
+        view.querySelectorAll(".kwcard").forEach((el) => {
+          const open = () => {
+            kwSel = kwSel === el.dataset.kwcat ? null : el.dataset.kwcat;
+            kwDraw();
+            const d = $("kwDetail");
+            if (d) d.scrollIntoView({ behavior: "smooth", block: "start" });
+          };
+          el.addEventListener("click", open);
+          el.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } });
+        });
+      };
+      kwDraw();
       break;
     }
 
